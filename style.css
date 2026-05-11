@@ -556,6 +556,16 @@ body.dark-theme .mode-panel select option {
   gap: 8px;
 }
 
+.controls button,
+.board-theme-anchor > button {
+  min-width: 0;
+  padding-inline: 12px;
+  font-size: 14px;
+  line-height: 1.15;
+  text-align: center;
+  white-space: nowrap;
+}
+
 .board-theme-anchor {
   position: relative;
 }

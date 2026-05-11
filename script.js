@@ -1,6 +1,30 @@
 console.log("script.js loaded");
 
+let preventAccidentalZoomInstalled = false;
+
+function installPreventAccidentalZoom() {
+  if (preventAccidentalZoomInstalled || typeof window === "undefined") {
+    return;
+  }
+  preventAccidentalZoomInstalled = true;
+
+  window.addEventListener("wheel", function (event) {
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault();
+    }
+  }, { passive: false });
+
+  window.addEventListener("keydown", function (event) {
+    const isZoomKey = event.key === "+" || event.key === "-" || event.key === "=" || event.key === "0";
+    if ((event.ctrlKey || event.metaKey) && isZoomKey) {
+      event.preventDefault();
+    }
+  });
+}
+
 document.addEventListener("DOMContentLoaded", function () {
+  installPreventAccidentalZoom();
+
   if (typeof Chess === "undefined") {
     console.error("chess.js is not loaded. Check the local chess.js file.");
     document.getElementById("status").textContent = "Lỗi: không tải được chess.js";
@@ -104,6 +128,10 @@ document.addEventListener("DOMContentLoaded", function () {
   let lastBotMove = null;
   let turtleEndStatusKey = "turtleKingLost";
   let turtleEndStatusParams = {};
+  let awaitingTurtleLastResistance = false;
+  let turtleLastResistanceState = null;
+  let awaitingTurtleKingCapture = false;
+  let turtleKingCaptureState = null;
   let turtle2LeftKingCount = 0;
   let turtle2WarningHistory = [];
   let turtle2WarningRedoStack = [];
@@ -305,13 +333,13 @@ document.addEventListener("DOMContentLoaded", function () {
       reset: "Chơi lại",
       undo: "Hoàn tác",
       redo: "Làm lại",
-      soundOn: "Âm thanh Bật",
-      soundOff: "Âm thanh Tắt",
+      soundOn: "Âm thanh: Bật",
+      soundOff: "Âm thanh: Tắt",
       themeLight: "Giao diện: Sáng",
       themeDark: "Giao diện: Tối",
       flipBoard: "Lật bàn cờ",
-      flipBoardWhite: "Lật bàn cờ: Trắng",
-      flipBoardBlack: "Lật bàn cờ: Đen",
+      flipBoardWhite: "Góc nhìn: Trắng",
+      flipBoardBlack: "Góc nhìn: Đen",
       moves: "Biên bản trận đấu",
       materialTitle: "Chênh lệch quân",
       materialEqual: "Cân bằng",
@@ -345,8 +373,8 @@ document.addEventListener("DOMContentLoaded", function () {
       bishop: "Tượng",
       knight: "Mã",
       notation: "Ký hiệu: {locale}",
-      legalMovesOn: "Nước hợp lệ: Bật",
-      legalMovesOff: "Nước hợp lệ: Tắt",
+      legalMovesOn: "Gợi ý nước: Bật",
+      legalMovesOff: "Gợi ý nước: Tắt",
       languageButton: "Ngôn ngữ: VI",
       invalidPremove: "Nước đi trước chưa hợp lệ",
       turtleKingLost: "Ôi mất Vua rồi :< Lần sau nhớ quan sát trước khi đi nha!",
@@ -382,13 +410,13 @@ document.addEventListener("DOMContentLoaded", function () {
       reset: "Reset",
       undo: "Undo",
       redo: "Redo",
-      soundOn: "Sound On",
-      soundOff: "Sound Off",
+      soundOn: "Sound: On",
+      soundOff: "Sound: Off",
       themeLight: "Theme: Light",
       themeDark: "Theme: Dark",
       flipBoard: "Flip Board",
-      flipBoardWhite: "Flip Board: White",
-      flipBoardBlack: "Flip Board: Black",
+      flipBoardWhite: "View: White",
+      flipBoardBlack: "View: Black",
       moves: "Moves",
       materialTitle: "Material advantage",
       materialEqual: "Equal",
@@ -422,8 +450,8 @@ document.addEventListener("DOMContentLoaded", function () {
       bishop: "Bishop",
       knight: "Knight",
       notation: "Notation: {locale}",
-      legalMovesOn: "Legal moves: On",
-      legalMovesOff: "Legal moves: Off",
+      legalMovesOn: "Hints: On",
+      legalMovesOff: "Hints: Off",
       languageButton: "Language: EN",
       invalidPremove: "Invalid premove",
       turtleKingLost: "Oh no, the King was captured :< Remember to observe before moving!",
@@ -935,6 +963,16 @@ document.addEventListener("DOMContentLoaded", function () {
       if (turtleGameOver) {
         status.textContent = t(turtleEndStatusKey, turtleEndStatusParams);
         status.classList.add("warning");
+      } else if (awaitingTurtleLastResistance) {
+        status.textContent = language === "vi" ? "Turtle bị dồn vào đường cùng... nhưng vẫn cố chống trả!" : "Turtle is cornered... but still tries one last move!";
+        status.classList.add("warning");
+      } else if (awaitingTurtleKingCapture) {
+        status.textContent = language === "vi" ? "Turtle đã chống trả lần cuối. Hãy ăn Vua để kết thúc." : "Turtle made its last stand. Capture the King to finish.";
+        status.classList.add("warning");
+      } else if (isTurtle1CheckmateKingCapturePending()) {
+        const attackerColor = getTurtle1KingCaptureAttackerColor();
+        status.textContent = attackerColor === "w" ? t("whiteToMove") : t("blackToMove");
+        status.classList.add(attackerColor === "w" ? "white-turn" : "black-turn");
       } else if (game.turn() === "w") {
         status.textContent = t("whiteToMove");
         status.classList.add("white-turn");
@@ -1061,6 +1099,10 @@ document.addEventListener("DOMContentLoaded", function () {
     return getCurrentMode() === "bot" || isTurtle1Mode() || isTurtle2Mode() || isTurtle3Mode() || isBee1Mode() || isBee2Mode() || isBee3Mode();
   }
 
+  function isKingCaptureAllowedMode() {
+    return isTurtle1Mode();
+  }
+
   function isCheckmatePosition(chessGame) {
     if (typeof chessGame.isCheckmate === "function") {
       return chessGame.isCheckmate();
@@ -1157,7 +1199,19 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function shouldScheduleBotMove() {
-    return !isReplayMode && !getGameOverInfo(game).isGameOver && isBotTurn() && (getCurrentMode() === "bot" || isTurtle1NewbornMode() || isTurtle1StandardMode() || isTurtle2Mode() || isTurtle3Mode() || isBee1Mode() || isBee2Mode() || isBee3Mode());
+    if (awaitingTurtleLastResistance && turtleLastResistanceState) {
+      return !isReplayMode && turtleLastResistanceState.loserColor !== playerColor;
+    }
+
+    const turtle1Pending = isTurtle1CheckmateKingCapturePending();
+    if (turtle1Pending) {
+      return !isReplayMode && getTurtle1KingCaptureAttackerColor() !== playerColor;
+    }
+
+    return !isReplayMode &&
+      !getGameOverInfo(game).isGameOver &&
+      isBotTurn() &&
+      (getCurrentMode() === "bot" || isTurtle1NewbornMode() || isTurtle1StandardMode() || isTurtle2Mode() || isTurtle3Mode() || isBee1Mode() || isBee2Mode() || isBee3Mode());
   }
 
   function usesPairedBotUndoMode() {
@@ -1380,6 +1434,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     const scheduledToken = ++botThinkToken;
+    const delayMs = awaitingTurtleLastResistance && turtleLastResistanceState ? 3000 : 300;
     botTimer = setTimeout(function () {
       botTimer = null;
       if (scheduledToken !== botThinkToken || !shouldScheduleBotMove() || isBotThinking) {
@@ -1402,7 +1457,7 @@ document.addEventListener("DOMContentLoaded", function () {
           }
         }
       }, 0);
-    }, 300);
+    }, delayMs);
   }
 
   function hideGameOverOverlay() {
@@ -1732,6 +1787,318 @@ document.addEventListener("DOMContentLoaded", function () {
     return moves;
   }
 
+  function getTurtle1KingCaptureAttackerColor() {
+    if (awaitingTurtleKingCapture && turtleKingCaptureState) {
+      return turtleKingCaptureState.winnerColor;
+    }
+
+    if (!isKingCaptureAllowedMode() || turtleGameOver || !isCheckmatePosition(game)) {
+      return null;
+    }
+
+    return oppositeColor(game.turn());
+  }
+
+  function getTurtle1KingCaptureCandidates(attackerColor, kingColor) {
+    if (!isKingCaptureAllowedMode() || !attackerColor || !kingColor) {
+      return [];
+    }
+
+    const kingSquare = getKingSquare(kingColor);
+    if (!kingSquare) {
+      return [];
+    }
+
+    return getAllTurtlePseudoMoves(attackerColor).filter(function (move) {
+      return move.to === kingSquare && move.captured === "k";
+    });
+  }
+
+  function getTurtle1FallbackKingCaptureCandidate(attackerColor, kingColor) {
+    const kingSquare = kingColor ? getKingSquare(kingColor) : null;
+    if (!attackerColor || !kingSquare) {
+      return null;
+    }
+
+    const pieces = [];
+    game.board().forEach(function (row, rowIndex) {
+      row.forEach(function (piece, colIndex) {
+        if (piece && piece.color === attackerColor) {
+          const from = boardArraySquare(rowIndex, colIndex);
+          pieces.push({
+            from: from,
+            to: kingSquare,
+            piece: piece.type,
+            color: attackerColor,
+            captured: "k",
+            capturedColor: kingColor,
+            forcedKingCapture: true
+          });
+        }
+      });
+    });
+
+    return pieces.sort(function (a, b) {
+      const distanceDiff = turtleSquareDistance(a.from, kingSquare) - turtleSquareDistance(b.from, kingSquare);
+      if (distanceDiff) {
+        return distanceDiff;
+      }
+
+      const keyA = a.from + a.to;
+      const keyB = b.from + b.to;
+      return keyA < keyB ? -1 : keyA > keyB ? 1 : 0;
+    })[0] || null;
+  }
+
+  function getTurtle1PendingKingCaptureInfo() {
+    if (awaitingTurtleKingCapture && turtleKingCaptureState) {
+      const attackerColor = turtleKingCaptureState.winnerColor;
+      const kingColor = turtleKingCaptureState.loserColor;
+      let candidates = getTurtle1KingCaptureCandidates(attackerColor, kingColor);
+      if (!candidates.length) {
+        const fallbackCandidate = getTurtle1FallbackKingCaptureCandidate(attackerColor, kingColor);
+        if (fallbackCandidate) {
+          candidates = [fallbackCandidate];
+        }
+      }
+      return {
+        pending: true,
+        attackerColor: attackerColor,
+        kingColor: kingColor,
+        kingSquare: getKingSquare(kingColor),
+        candidates: candidates
+      };
+    }
+
+    if (awaitingTurtleLastResistance) {
+      return {
+        pending: false,
+        attackerColor: null,
+        kingColor: null,
+        kingSquare: null,
+        candidates: []
+      };
+    }
+
+    const attackerColor = getTurtle1KingCaptureAttackerColor();
+    const kingColor = attackerColor ? oppositeColor(attackerColor) : null;
+    const candidates = getTurtle1KingCaptureCandidates(attackerColor, kingColor);
+
+    return {
+      pending: Boolean(attackerColor && candidates.length),
+      attackerColor: attackerColor,
+      kingColor: kingColor,
+      kingSquare: kingColor ? getKingSquare(kingColor) : null,
+      candidates: candidates
+    };
+  }
+
+  function clearTurtle1KingCaptureFlow() {
+    awaitingTurtleLastResistance = false;
+    turtleLastResistanceState = null;
+    awaitingTurtleKingCapture = false;
+    turtleKingCaptureState = null;
+  }
+
+  function isTurtle1BotColor(color) {
+    return isTurtle1Mode() && isBotGameMode() && color !== playerColor;
+  }
+
+  function enterTurtle1LastResistanceState(loserColor, winnerColor) {
+    if (!isTurtle1Mode() || !loserColor || !winnerColor) {
+      return false;
+    }
+
+    awaitingTurtleKingCapture = false;
+    turtleKingCaptureState = null;
+    awaitingTurtleLastResistance = true;
+    turtleLastResistanceState = {
+      loserColor: loserColor,
+      winnerColor: winnerColor,
+      reason: "checkmate",
+      mustAllowKingCaptureAfterResistance: true
+    };
+    clearSelection();
+    clearPremove();
+    return true;
+  }
+
+  function enterTurtle1KingCaptureState(winnerColor, loserColor) {
+    if (!isTurtle1Mode() || !winnerColor || !loserColor) {
+      return false;
+    }
+
+    awaitingTurtleLastResistance = false;
+    turtleLastResistanceState = null;
+    awaitingTurtleKingCapture = true;
+    turtleKingCaptureState = {
+      winnerColor: winnerColor,
+      loserColor: loserColor,
+      reason: "after_last_resistance",
+      kingSquare: getKingSquare(loserColor)
+    };
+    clearSelection();
+    clearPremove();
+    return true;
+  }
+
+  function isTurtle1CheckmateKingCapturePending() {
+    return getTurtle1PendingKingCaptureInfo().pending;
+  }
+
+  function isTurtle1KingCaptureMove(from, to) {
+    const info = getTurtle1PendingKingCaptureInfo();
+    return info.pending && info.candidates.some(function (move) {
+      return move.from === from && move.to === to;
+    });
+  }
+
+  function chooseTurtle1KingCaptureMove() {
+    const info = getTurtle1PendingKingCaptureInfo();
+    if (!info.pending) {
+      return null;
+    }
+
+    return info.candidates.slice().sort(function (a, b) {
+      const valueDiff = (pieceValues[b.captured] || 0) - (pieceValues[a.captured] || 0);
+      if (valueDiff) {
+        return valueDiff;
+      }
+
+      const keyA = a.from + a.to + (a.promotion || "");
+      const keyB = b.from + b.to + (b.promotion || "");
+      return keyA < keyB ? -1 : keyA > keyB ? 1 : 0;
+    })[0];
+  }
+
+  function turtleSquareDistance(left, right) {
+    const leftCoords = coordsFromSquare(left);
+    const rightCoords = coordsFromSquare(right);
+    if (!leftCoords || !rightCoords) {
+      return 99;
+    }
+
+    return Math.max(Math.abs(leftCoords.file - rightCoords.file), Math.abs(leftCoords.rank - rightCoords.rank));
+  }
+
+  function turtle1PseudoMoveAllowsKingCaptureAfter(move, state) {
+    if (!move || !state) {
+      return false;
+    }
+
+    const movingPiece = game.get(move.from);
+    const capturedPiece = game.get(move.to);
+    const promotion = move.promotion || (movingPiece && movingPiece.type);
+
+    if (!movingPiece) {
+      return false;
+    }
+
+    game.remove(move.from);
+    if (capturedPiece) {
+      game.remove(move.to);
+    }
+    game.put({ type: promotion, color: movingPiece.color }, move.to);
+
+    let canCapture = false;
+    try {
+      canCapture = getTurtle1KingCaptureCandidates(state.winnerColor, state.loserColor).length > 0;
+    } finally {
+      game.remove(move.to);
+      if (capturedPiece) {
+        game.put(capturedPiece, move.to);
+      }
+      game.put(movingPiece, move.from);
+    }
+
+    return canCapture;
+  }
+
+  function getTurtle1LastResistancePseudoMoves(state) {
+    if (!state || !state.loserColor) {
+      return [];
+    }
+
+    const kingSquare = getKingSquare(state.loserColor);
+    const kingMoves = kingSquare ? getTurtlePseudoMovesFrom(kingSquare).filter(function (move) {
+      return move.captured !== "k";
+    }) : [];
+    if (kingMoves.length) {
+      return kingMoves;
+    }
+
+    const moves = getAllTurtlePseudoMoves(state.loserColor).filter(function (move) {
+      return move.captured !== "k";
+    });
+    return moves.sort(function (a, b) {
+      const aDistance = kingSquare ? turtleSquareDistance(a.from, kingSquare) : 99;
+      const bDistance = kingSquare ? turtleSquareDistance(b.from, kingSquare) : 99;
+      if (aDistance !== bDistance) {
+        return aDistance - bDistance;
+      }
+
+      const keyA = a.from + a.to + (a.promotion || "");
+      const keyB = b.from + b.to + (b.promotion || "");
+      return keyA < keyB ? -1 : keyA > keyB ? 1 : 0;
+    });
+  }
+
+  function chooseTurtle1LastResistanceMove() {
+    if (!awaitingTurtleLastResistance || !turtleLastResistanceState) {
+      return null;
+    }
+
+    const moves = getTurtle1LastResistancePseudoMoves(turtleLastResistanceState);
+    if (!moves.length) {
+      console.warn("Turtle last resistance has no pseudo move; entering king capture state.", turtleLastResistanceState);
+      enterTurtle1KingCaptureState(turtleLastResistanceState.winnerColor, turtleLastResistanceState.loserColor);
+      return null;
+    }
+
+    const keepingKingCapturable = moves.filter(function (move) {
+      return turtle1PseudoMoveAllowsKingCaptureAfter(move, turtleLastResistanceState);
+    });
+    const candidates = keepingKingCapturable.length ? keepingKingCapturable : moves;
+    return candidates.slice().sort(function (a, b) {
+      const aKing = a.piece === "k" ? 0 : 1;
+      const bKing = b.piece === "k" ? 0 : 1;
+      if (aKing !== bKing) {
+        return aKing - bKing;
+      }
+
+      const keyA = a.from + a.to + (a.promotion || "");
+      const keyB = b.from + b.to + (b.promotion || "");
+      return keyA < keyB ? -1 : keyA > keyB ? 1 : 0;
+    })[0];
+  }
+
+  function resolveTurtle1CheckmateWithoutKingCaptureFallback() {
+    if (!isTurtle1Mode() || turtleGameOver || awaitingTurtleLastResistance || awaitingTurtleKingCapture || !isCheckmatePosition(game)) {
+      return false;
+    }
+
+    const loserColor = game.turn();
+    const winnerColor = oppositeColor(loserColor);
+    if (isTurtle1BotColor(loserColor)) {
+      enterTurtle1LastResistanceState(loserColor, winnerColor);
+      scheduleBotMove();
+      return true;
+    }
+
+    const info = getTurtle1PendingKingCaptureInfo();
+    if (info.pending) {
+      return false;
+    }
+
+    console.warn("Turtle 1 checkmate reached without a king-capture candidate; ending with Turtle 1 fallback.", {
+      winnerColor: winnerColor,
+      loserColor: loserColor,
+      fen: game.fen()
+    });
+    endByKingCapture(winnerColor);
+    return true;
+  }
+
   window.Turtle1BotContext = {
     game: game,
     pieceValues: pieceValues,
@@ -1790,6 +2157,7 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
+    clearTurtle1KingCaptureFlow();
     turtleGameOver = true;
     turtleWinner = winnerColor;
     clearPremove();
@@ -1815,6 +2183,7 @@ document.addEventListener("DOMContentLoaded", function () {
     lastBotMove = null;
     turtleEndStatusKey = "turtleKingLost";
     turtleEndStatusParams = {};
+    clearTurtle1KingCaptureFlow();
     turtle2LeftKingCount = 0;
     turtle2WarningHistory = [];
     turtle2WarningRedoStack = [];
@@ -1973,16 +2342,47 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function makeBotMove() {
-    if (isReplayMode || getGameOverInfo(game).isGameOver) {
+    if (isReplayMode || getGameOverInfo(game).isGameOver && !isTurtle1CheckmateKingCapturePending()) {
+      if (!(awaitingTurtleLastResistance && turtleLastResistanceState)) {
+        return;
+      }
+    }
+
+    if (awaitingTurtleLastResistance && turtleLastResistanceState) {
+      if (turtleLastResistanceState.loserColor === playerColor) {
+        return;
+      }
+
+      const resistanceMove = chooseTurtle1LastResistanceMove();
+      if (!resistanceMove) {
+        renderBoard();
+        return;
+      }
+
+      makeTurtleMove({
+        from: resistanceMove.from,
+        to: resistanceMove.to,
+        promotion: resistanceMove.promotion
+      }, { isLastResistance: true });
+      lastBotMove = {
+        piece: resistanceMove.piece,
+        from: resistanceMove.from,
+        to: resistanceMove.to
+      };
+      renderBoard();
       return;
     }
 
-    if (!isBotTurn()) {
+    if (isTurtle1CheckmateKingCapturePending()) {
+      if (getTurtle1KingCaptureAttackerColor() === playerColor) {
+        return;
+      }
+    } else if (!isBotTurn()) {
       return;
     }
 
     if (isTurtle1Mode()) {
-      const turtleMove = isTurtle1NewbornMode() ? chooseTurtle1NewbornBotMove() : chooseTurtle1StandardBotMove();
+      const turtleMove = chooseTurtle1KingCaptureMove() || (isTurtle1NewbornMode() ? chooseTurtle1NewbornBotMove() : chooseTurtle1StandardBotMove());
 
       if (!turtleMove) {
         renderBoard();
@@ -2151,6 +2551,7 @@ document.addEventListener("DOMContentLoaded", function () {
       clearTimeout(botTimer);
       botTimer = null;
     }
+    clearTurtle1KingCaptureFlow();
     isBotThinking = false;
     botThinkToken++;
   }
@@ -2193,7 +2594,14 @@ document.addEventListener("DOMContentLoaded", function () {
   function selectSquare(square) {
     selectedSquare = square;
     premoveSource = null;
-    legalMoves = getLegalMoves(square);
+    if (isTurtle1Mode()) {
+      const pendingKingCapture = getTurtle1PendingKingCaptureInfo();
+      legalMoves = pendingKingCapture.pending ?
+        pendingKingCapture.candidates.filter(function (move) { return move.from === square; }) :
+        getTurtlePseudoMovesFrom(square);
+    } else {
+      legalMoves = getLegalMoves(square);
+    }
     if (DEBUG_CLICK_TO_MOVE) {
       console.log("[ClickMove] selectSquare", square, legalMoves);
     }
@@ -2892,6 +3300,9 @@ document.addEventListener("DOMContentLoaded", function () {
     const captureText = capturedPiece ? "x" : "";
     const pawnFile = move.piece === "p" && capturedPiece ? move.from[0] : "";
     const promotionText = move.promotion ? "=" + move.promotion.toUpperCase() : "";
+    if (capturedPiece && capturedPiece.type === "k") {
+      return pieceLetter + pawnFile + "xK";
+    }
     return pieceLetter + pawnFile + captureText + move.to + promotionText;
   }
 
@@ -2906,7 +3317,15 @@ document.addEventListener("DOMContentLoaded", function () {
       return false;
     }
 
-    const legalMove = getTurtlePseudoMovesFrom(moveData.from).find(function (move) {
+    if (isTurtle1CheckmateKingCapturePending() && !isTurtle1KingCaptureMove(moveData.from, moveData.to)) {
+      return false;
+    }
+
+    const pendingKingCaptureInfo = getTurtle1PendingKingCaptureInfo();
+    const forcedKingCaptureMove = pendingKingCaptureInfo.pending ? pendingKingCaptureInfo.candidates.find(function (move) {
+      return move.from === moveData.from && move.to === moveData.to;
+    }) : null;
+    const legalMove = forcedKingCaptureMove || getTurtlePseudoMovesFrom(moveData.from).find(function (move) {
       return move.to === moveData.to;
     });
 
@@ -2944,6 +3363,7 @@ document.addEventListener("DOMContentLoaded", function () {
       color: movingPiece.color,
       captured: capturedPiece ? capturedPiece.type : undefined,
       promotion: promotion,
+      isLastResistance: Boolean(settings.isLastResistance),
       san: buildTurtleSan({
         from: moveData.from,
         to: moveData.to,
@@ -2968,7 +3388,29 @@ document.addEventListener("DOMContentLoaded", function () {
     playMoveSound(capturedPiece && capturedPiece.type === "k" ? "check" : capturedPiece ? "capture" : "move");
 
     if (capturedPiece && capturedPiece.type === "k") {
+      clearTurtle1KingCaptureFlow();
       endByKingCapture(movingPiece.color);
+    } else if (settings.isLastResistance) {
+      const state = turtleLastResistanceState || {
+        loserColor: movingPiece.color,
+        winnerColor: nextColor
+      };
+      enterTurtle1KingCaptureState(state.winnerColor, state.loserColor);
+      const captureInfo = getTurtle1PendingKingCaptureInfo();
+      if (!captureInfo.candidates.length) {
+        console.warn("Turtle last resistance completed without a king-capture candidate; using fallback state.", state);
+      }
+    } else if (isCheckmatePosition(game)) {
+      const loserColor = game.turn();
+      const winnerColor = oppositeColor(loserColor);
+      if (isTurtle1BotColor(loserColor)) {
+        enterTurtle1LastResistanceState(loserColor, winnerColor);
+      } else {
+        enterTurtle1KingCaptureState(winnerColor, loserColor);
+      }
+      if (!settings.skipBotSchedule) {
+        scheduleBotMove();
+      }
     } else if (!settings.skipBotSchedule) {
       scheduleBotMove();
     }
@@ -3097,6 +3539,7 @@ document.addEventListener("DOMContentLoaded", function () {
       undoCount += 1;
       turtleGameOver = false;
       turtleWinner = null;
+      clearTurtle1KingCaptureFlow();
       clearTemporaryStatus();
       showTemporaryStatus("undoCounter", { count: undoCount }, 1400);
       clearSelection();
@@ -3208,6 +3651,7 @@ document.addEventListener("DOMContentLoaded", function () {
       const moves = Array.isArray(redoItem) ? redoItem.slice().reverse() : [redoItem];
       turtleGameOver = false;
       turtleWinner = null;
+      clearTurtle1KingCaptureFlow();
 
       moves.forEach(function (move) {
         game.load(move.fenAfter);
@@ -3215,6 +3659,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
         if (move.captured === "k") {
           endByKingCapture(move.color);
+        } else if (move.isLastResistance) {
+          enterTurtle1KingCaptureState(oppositeColor(move.color), move.color);
         }
 
         lastMove = {
@@ -3390,6 +3836,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function renderMoveHistory() {
     const history = isTurtle1Mode() ? turtleMoveHistory : game.history({ verbose: true });
+    const locale = getCurrentNotationLocale();
     moveHistory.innerHTML = "";
 
     for (let index = 0; index < history.length; index += 2) {
@@ -3403,7 +3850,7 @@ document.addEventListener("DOMContentLoaded", function () {
       moveNumber.textContent = Math.floor(index / 2) + 1 + ".";
       whiteMove.className = "move-history-item";
       whiteMove.dataset.ply = String(index + 1);
-      whiteMove.textContent = formatMoveSAN(history[index].san, notationLocale);
+      whiteMove.textContent = formatMoveSAN(history[index].san, locale);
 
       if (replayPly === index + 1) {
         whiteMove.classList.add("active");
@@ -3417,7 +3864,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
       if (history[index + 1]) {
         blackMove.dataset.ply = String(index + 2);
-        blackMove.textContent = formatMoveSAN(history[index + 1].san, notationLocale);
+        blackMove.textContent = formatMoveSAN(history[index + 1].san, locale);
 
         if (replayPly === index + 2) {
           blackMove.classList.add("active");
@@ -3441,8 +3888,13 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   }
 
-  function formatMoveSAN(san, locale) {
-    if (locale !== "VI") {
+  function getCurrentNotationLocale() {
+    return notationLocale === "VI" ? "VI" : "EN";
+  }
+
+  function formatMoveForNotation(san, locale) {
+    const targetLocale = locale || getCurrentNotationLocale();
+    if (targetLocale !== "VI") {
       return san;
     }
 
@@ -3459,13 +3911,13 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   }
 
-  function getCopyMoveLocale() {
-    return language === "vi" ? "VI" : "EN";
+  function formatMoveSAN(san, locale) {
+    return formatMoveForNotation(san, locale);
   }
 
   function buildMoveHistoryCopyText() {
     const history = isTurtle1Mode() ? turtleMoveHistory : game.history({ verbose: true });
-    const locale = getCopyMoveLocale();
+    const locale = getCurrentNotationLocale();
     const lines = [];
 
     for (let index = 0; index < history.length; index += 2) {
@@ -3629,6 +4081,7 @@ document.addEventListener("DOMContentLoaded", function () {
     updateReplayBanner();
 
     if (!isReplayMode) {
+      resolveTurtle1CheckmateWithoutKingCaptureFallback();
       checkAndShowGameOver();
       drawAnnotations();
     }
@@ -3651,7 +4104,14 @@ document.addEventListener("DOMContentLoaded", function () {
 
     const piece = game.get(square);
 
-    if (pendingPromotion || isBotTurn() || turtleGameOver || turtle2PenaltyGameOver) {
+    const turtle1KingCaptureInfo = getTurtle1PendingKingCaptureInfo();
+    const turtle1HumanKingCaptureTurn = turtle1KingCaptureInfo.pending && turtle1KingCaptureInfo.attackerColor === playerColor;
+
+    if (pendingPromotion ||
+      turtle1KingCaptureInfo.pending && !turtle1HumanKingCaptureTurn ||
+      isBotTurn() && !turtle1HumanKingCaptureTurn ||
+      turtleGameOver ||
+      turtle2PenaltyGameOver) {
       return;
     }
 
@@ -3679,7 +4139,7 @@ document.addEventListener("DOMContentLoaded", function () {
         return;
       }
 
-      if (piece.color === game.turn()) {
+      if (piece.color === game.turn() || turtle1HumanKingCaptureTurn && piece.color === turtle1KingCaptureInfo.attackerColor) {
         selectSquare(square);
       } else if (getCurrentMode() === "local") {
         selectPremoveSource(square);
@@ -3689,7 +4149,7 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
-    if (piece && piece.color === game.turn()) {
+    if (piece && (piece.color === game.turn() || turtle1HumanKingCaptureTurn && piece.color === turtle1KingCaptureInfo.attackerColor)) {
       if (square === selectedSquare) {
         clearSelection();
       } else {
@@ -3701,6 +4161,12 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     if (isTurtle1Mode()) {
+      if (turtle1KingCaptureInfo.pending && !isTurtle1KingCaptureMove(selectedSquare, square)) {
+        clearSelection();
+        renderBoard();
+        return;
+      }
+
       if (!getTurtlePseudoMovesFrom(selectedSquare).some(function (move) {
         return move.to === square;
       })) {
@@ -3882,7 +4348,9 @@ document.addEventListener("DOMContentLoaded", function () {
     suppressNextClick = true;
 
     if (targetSquare) {
-      if (draggedPiece.color === game.turn()) {
+      const turtle1KingCaptureInfo = getTurtle1PendingKingCaptureInfo();
+      const turtle1HumanKingCaptureTurn = turtle1KingCaptureInfo.pending && turtle1KingCaptureInfo.attackerColor === playerColor;
+      if (draggedPiece.color === game.turn() || turtle1HumanKingCaptureTurn && draggedPiece.color === turtle1KingCaptureInfo.attackerColor) {
         makeMove({
           from: dragFromSquare,
           to: targetSquare
@@ -3958,7 +4426,14 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
-    if (!square || pendingPromotion || isBotTurn() || turtleGameOver) {
+    const turtle1KingCaptureInfo = getTurtle1PendingKingCaptureInfo();
+    const turtle1HumanKingCaptureTurn = turtle1KingCaptureInfo.pending && turtle1KingCaptureInfo.attackerColor === playerColor;
+
+    if (!square ||
+      pendingPromotion ||
+      turtle1KingCaptureInfo.pending && !turtle1HumanKingCaptureTurn ||
+      isBotTurn() && !turtle1HumanKingCaptureTurn ||
+      turtleGameOver) {
       return;
     }
 
@@ -3975,7 +4450,9 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
-    if ((getCurrentMode() === "bot" || isTurtle1Mode() || isTurtle2Mode() || isTurtle3Mode() || isBee1Mode() || isBee2Mode() || isBee3Mode()) && piece.color !== playerColor) {
+    if ((getCurrentMode() === "bot" || isTurtle1Mode() || isTurtle2Mode() || isTurtle3Mode() || isBee1Mode() || isBee2Mode() || isBee3Mode()) &&
+      piece.color !== playerColor &&
+      !(turtle1HumanKingCaptureTurn && piece.color === turtle1KingCaptureInfo.attackerColor)) {
       return;
     }
 

@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Phân tích ván</title>
+  <link rel="stylesheet" href="replay.css">
+  <script src="../chess.js" defer></script>
+  <script src="replay.js" defer></script>
+</head>
+<body>
+  <main class="replay-shell">
+    <header class="replay-header">
+      <div>
+        <h1 id="pageTitle">Phân tích ván</h1>
+        <p id="pageSubtitle">Dán biên bản, tua từng nước và chấm thủ công.</p>
+      </div>
+      <div class="header-actions">
+        <button id="boardThemeButton" type="button">Bàn cờ: Classic</button>
+        <button id="replayLanguageButton" type="button">Ngôn ngữ: VI</button>
+        <a id="homeLink" class="home-link" href="../">Về trang chính</a>
+      </div>
+    </header>
+
+    <section class="replay-layout">
+      <aside id="inputPanel" class="panel input-panel">
+        <div class="input-panel-header">
+          <h2 id="inputTitle">Nhập biên bản</h2>
+          <button id="inputCollapseButton" type="button">Ẩn nhập biên bản</button>
+        </div>
+
+        <div class="input-panel-content">
+          <textarea id="notationInput" spellcheck="false" placeholder="1. e4 e5&#10;2. Nf3 d6&#10;3. Bc4 Bg4"></textarea>
+
+          <label>
+            <span id="inputNotationLabel">Ký hiệu đầu vào</span>
+            <select id="inputNotationSelect">
+              <option value="AUTO">Auto</option>
+              <option value="EN">EN</option>
+              <option value="VI">VI</option>
+            </select>
+          </label>
+
+          <label>
+            <span id="outputNotationLabel">Ký hiệu xuất ra</span>
+            <select id="outputNotationSelect">
+              <option value="EN">EN</option>
+              <option value="VI">VI</option>
+            </select>
+          </label>
+
+          <div class="button-row">
+            <button id="loadGameButton" type="button">Tải ván</button>
+            <button id="clearButton" type="button">Xóa</button>
+          </div>
+        </div>
+
+        <div class="copy-actions">
+          <button id="copyAnnotatedButton" type="button" class="copy-button">Copy biên bản đã chấm</button>
+          <button id="copyWithCommentsButton" type="button" class="copy-button copy-comments-button">Copy kèm nhận xét</button>
+        </div>
+
+        <div id="parseStatus" class="parse-status" aria-live="polite"></div>
+      </aside>
+
+      <section class="panel board-panel">
+        <div class="board-panel-header">
+          <h2 id="boardTitle">Bàn cờ</h2>
+        </div>
+        <div id="replayStatus" class="replay-status">Nước 0 / 0</div>
+        <div class="board-wrap">
+          <div id="rankCoordinates" class="rank-coordinates"></div>
+          <div id="replayBoard" class="replay-board"></div>
+          <div id="fileCoordinates" class="file-coordinates"></div>
+        </div>
+        <div class="nav-row">
+          <button id="firstMoveButton" type="button">⏮ Về đầu</button>
+          <button id="prevMoveButton" type="button">◀ Lùi</button>
+          <button id="nextMoveButton" type="button">▶ Tiến</button>
+          <button id="lastMoveButton" type="button">⏭ Về cuối</button>
+        </div>
+      </section>
+
+      <aside class="panel moves-panel">
+        <h2 id="moveListTitle">Biên bản</h2>
+        <div id="moveList" class="move-list"></div>
+
+        <section class="annotation-box">
+          <h3 id="annotationTitle">Đánh giá nước hiện tại</h3>
+          <div class="annotation-grid">
+            <button type="button" data-annotation="!!">!! Tuyệt hay</button>
+            <button type="button" data-annotation="!">! Tốt</button>
+            <button type="button" data-annotation="!?">!? Thú vị</button>
+            <button type="button" data-annotation="?!">?! Nghi vấn</button>
+            <button type="button" data-annotation="?">? Sai lầm</button>
+            <button type="button" data-annotation="??">?? Sai lầm lớn</button>
+            <button type="button" data-annotation="">Xóa đánh giá</button>
+          </div>
+          <div id="annotationStatus" class="annotation-status">Chọn một nước để chấm.</div>
+        </section>
+
+        <section id="commentEditor" class="comment-editor">
+          <label for="moveCommentInput" id="commentLabel">Nhận xét nước này</label>
+          <textarea id="moveCommentInput" rows="4" disabled placeholder="Chọn một nước để ghi nhận xét."></textarea>
+        </section>
+      </aside>
+    </section>
+  </main>
+</body>
+</html>
