@@ -3288,7 +3288,49 @@ document.addEventListener("DOMContentLoaded", function () {
     return true;
   }
 
-  function buildTurtleSan(move, capturedPiece) {
+  function getTurtleSanDisambiguation(move, fenBefore) {
+    if (!move || move.piece === "p" || move.piece === "k" || !fenBefore) {
+      return "";
+    }
+
+    const currentFen = game.fen();
+    let ambiguousMoves = [];
+
+    try {
+      game.load(fenBefore);
+      ambiguousMoves = getAllTurtlePseudoMoves(move.color).filter(function (candidate) {
+        return candidate.from !== move.from &&
+          candidate.to === move.to &&
+          candidate.piece === move.piece &&
+          candidate.color === move.color;
+      });
+    } finally {
+      game.load(currentFen);
+    }
+
+    if (!ambiguousMoves.length) {
+      return "";
+    }
+
+    const sameFile = ambiguousMoves.some(function (candidate) {
+      return candidate.from[0] === move.from[0];
+    });
+    const sameRank = ambiguousMoves.some(function (candidate) {
+      return candidate.from[1] === move.from[1];
+    });
+
+    if (sameFile && sameRank) {
+      return move.from;
+    }
+
+    if (sameFile) {
+      return move.from[1];
+    }
+
+    return move.from[0];
+  }
+
+  function buildTurtleSan(move, capturedPiece, fenBefore) {
     const pieceLetter = {
       p: "",
       n: "N",
@@ -3299,11 +3341,14 @@ document.addEventListener("DOMContentLoaded", function () {
     }[move.piece] || "";
     const captureText = capturedPiece ? "x" : "";
     const pawnFile = move.piece === "p" && capturedPiece ? move.from[0] : "";
+    const disambiguation = getTurtleSanDisambiguation(move, fenBefore);
     const promotionText = move.promotion ? "=" + move.promotion.toUpperCase() : "";
+
     if (capturedPiece && capturedPiece.type === "k") {
-      return pieceLetter + pawnFile + "xK";
+      return pieceLetter + pawnFile + disambiguation + "xK";
     }
-    return pieceLetter + pawnFile + captureText + move.to + promotionText;
+
+    return pieceLetter + pawnFile + disambiguation + captureText + move.to + promotionText;
   }
 
   function makeTurtleMove(moveData, options) {
@@ -3368,8 +3413,9 @@ document.addEventListener("DOMContentLoaded", function () {
         from: moveData.from,
         to: moveData.to,
         piece: movingPiece.type,
+        color: movingPiece.color,
         promotion: promotion
-      }, capturedPiece),
+      }, capturedPiece, fenBefore),
       fenBefore: fenBefore,
       fenAfter: game.fen()
     };
