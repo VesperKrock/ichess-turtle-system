@@ -490,7 +490,275 @@
     });
     return unmatched;
   }
+  function oppositeColor(color) {
+    return color === "w" ? "b" : "w";
+  }
 
+  function squareToCoords(square) {
+    return {
+      file: "abcdefgh".indexOf(square[0]),
+      rank: Number(square[1])
+    };
+  }
+
+  function coordsToSquare(file, rank) {
+    return "abcdefgh"[file] + rank;
+  }
+
+  function isInsideBoard(file, rank) {
+    return file >= 0 && file < 8 && rank >= 1 && rank <= 8;
+  }
+
+  function getKingSquare(game, color) {
+    const rows = game.board();
+
+    for (let row = 0; row < rows.length; row++) {
+      for (let col = 0; col < rows[row].length; col++) {
+        const piece = rows[row][col];
+
+        if (piece && piece.color === color && piece.type === "k") {
+          return "abcdefgh"[col] + (8 - row);
+        }
+      }
+    }
+
+    return null;
+  }
+
+  function isPathClear(game, from, to) {
+    const fromCoords = squareToCoords(from);
+    const toCoords = squareToCoords(to);
+    const fileDelta = toCoords.file - fromCoords.file;
+    const rankDelta = toCoords.rank - fromCoords.rank;
+    const fileStep = Math.sign(fileDelta);
+    const rankStep = Math.sign(rankDelta);
+
+    let file = fromCoords.file + fileStep;
+    let rank = fromCoords.rank + rankStep;
+
+    while (file !== toCoords.file || rank !== toCoords.rank) {
+      if (game.get(coordsToSquare(file, rank))) {
+        return false;
+      }
+
+      file += fileStep;
+      rank += rankStep;
+    }
+
+    return true;
+  }
+
+  function canTurtlePieceMoveTo(game, from, to, piece, isCapture) {
+    const fromCoords = squareToCoords(from);
+    const toCoords = squareToCoords(to);
+    const fileDelta = toCoords.file - fromCoords.file;
+    const rankDelta = toCoords.rank - fromCoords.rank;
+    const absFile = Math.abs(fileDelta);
+    const absRank = Math.abs(rankDelta);
+
+    if (!piece) {
+      return false;
+    }
+
+    if (piece.type === "n") {
+      return absFile * absRank === 2;
+    }
+
+    if (piece.type === "b") {
+      return absFile === absRank && isPathClear(game, from, to);
+    }
+
+    if (piece.type === "r") {
+      return (fileDelta === 0 || rankDelta === 0) && isPathClear(game, from, to);
+    }
+
+    if (piece.type === "q") {
+      return (absFile === absRank || fileDelta === 0 || rankDelta === 0) && isPathClear(game, from, to);
+    }
+
+    if (piece.type === "k") {
+      return absFile <= 1 && absRank <= 1;
+    }
+
+    if (piece.type === "p") {
+      const direction = piece.color === "w" ? 1 : -1;
+      const startRank = piece.color === "w" ? 2 : 7;
+
+      if (isCapture) {
+        return absFile === 1 && rankDelta === direction;
+      }
+
+      if (fileDelta !== 0) {
+        return false;
+      }
+
+      if (rankDelta === direction && !game.get(to)) {
+        return true;
+      }
+
+      if (fromCoords.rank === startRank && rankDelta === direction * 2) {
+        const middle = coordsToSquare(fromCoords.file, fromCoords.rank + direction);
+        return !game.get(middle) && !game.get(to);
+      }
+
+      return false;
+    }
+
+    return false;
+  }
+
+  function parseTurtleReplaySan(san) {
+    const cleaned = String(san || "")
+      .trim()
+      .replace(/[+#]+$/g, "")
+      .replace(/^\.*/, "");
+
+    if (cleaned === "O-O" || cleaned === "0-0" || cleaned === "O-O-O" || cleaned === "0-0-0") {
+      return null;
+    }
+
+    const match = cleaned.match(/^([NBRQK]?)([a-h]?)([1-8]?)(x?)(K|[a-h][1-8])(=([NBRQ]))?$/);
+
+    if (!match) {
+      return null;
+    }
+
+    return {
+      pieceType: (match[1] || "P").toLowerCase(),
+      fromFile: match[2] || "",
+      fromRank: match[3] || "",
+      isCapture: Boolean(match[4]),
+      target: match[5],
+      promotion: match[7] ? match[7].toLowerCase() : null
+    };
+  }
+
+  function buildTurtleReplaySan(parsed, targetSquare, capturedPiece) {
+    const pieceLetter = {
+      p: "",
+      n: "N",
+      b: "B",
+      r: "R",
+      q: "Q",
+      k: "K"
+    }[parsed.pieceType] || "";
+
+    const pawnFile = parsed.pieceType === "p" && (parsed.isCapture || capturedPiece) ? parsed.fromFile : "";
+    const captureText = parsed.isCapture || capturedPiece ? "x" : "";
+    const targetText = capturedPiece && capturedPiece.type === "k" ? "K" : targetSquare;
+    const promotionText = parsed.promotion ? "=" + parsed.promotion.toUpperCase() : "";
+
+    return pieceLetter + pawnFile + captureText + targetText + promotionText;
+  }
+
+  function switchTurtleReplayTurn(game, movingColor) {
+    const fenParts = game.fen().split(" ");
+    fenParts[1] = oppositeColor(movingColor);
+
+    if (movingColor === "b") {
+      fenParts[5] = String((Number(fenParts[5]) || 1) + 1);
+    }
+
+    game.load(fenParts.join(" "));
+  }
+
+  function tryTurtleReplayMove(game, sanEnInput) {
+    const parsed = parseTurtleReplaySan(sanEnInput);
+
+    if (!parsed) {
+      return null;
+    }
+
+    const movingColor = game.turn();
+    const targetSquare = parsed.target === "K" ? getKingSquare(game, oppositeColor(movingColor)) : parsed.target;
+
+    if (!targetSquare) {
+      return null;
+    }
+
+    const targetPiece = game.get(targetSquare);
+    const isKingCapture = Boolean(targetPiece && targetPiece.type === "k" && targetPiece.color !== movingColor);
+
+    if (targetPiece && targetPiece.color === movingColor) {
+      return null;
+    }
+
+    if (parsed.isCapture && !targetPiece && parsed.target !== "K") {
+      return null;
+    }
+
+    const board = game.board();
+    const candidates = [];
+
+    board.forEach(function (row, rowIndex) {
+      row.forEach(function (piece, colIndex) {
+        const from = "abcdefgh"[colIndex] + (8 - rowIndex);
+
+        if (!piece || piece.color !== movingColor || piece.type !== parsed.pieceType) {
+          return;
+        }
+
+        if (parsed.fromFile && from[0] !== parsed.fromFile) {
+          return;
+        }
+
+        if (parsed.fromRank && from[1] !== parsed.fromRank) {
+          return;
+        }
+
+        if (canTurtlePieceMoveTo(game, from, targetSquare, piece, parsed.isCapture || isKingCapture)) {
+          candidates.push({
+            from: from,
+            piece: piece
+          });
+        }
+      });
+    });
+
+    if (candidates.length !== 1) {
+      return null;
+    }
+
+    const chosen = candidates[0];
+    const movingPiece = chosen.piece;
+    const capturedPiece = targetPiece || null;
+    const san = buildTurtleReplaySan(parsed, targetSquare, capturedPiece);
+
+    game.remove(chosen.from);
+
+    if (capturedPiece) {
+      game.remove(targetSquare);
+    }
+
+    game.put({
+      type: parsed.promotion || movingPiece.type,
+      color: movingPiece.color
+    }, targetSquare);
+
+    switchTurtleReplayTurn(game, movingColor);
+
+    return {
+      color: movingColor,
+      from: chosen.from,
+      to: targetSquare,
+      piece: movingPiece.type,
+      captured: capturedPiece ? capturedPiece.type : undefined,
+      san: san,
+      flags: capturedPiece ? "c" : "n",
+      turtleReplay: true,
+      kingCaptured: Boolean(capturedPiece && capturedPiece.type === "k")
+    };
+  }
+
+  function applyReplayMove(game, sanEnInput) {
+    const standardMove = game.move(sanEnInput, { sloppy: true });
+
+    if (standardMove) {
+      return standardMove;
+    }
+
+    return tryTurtleReplayMove(game, sanEnInput);
+  }
   function parseMoveText(inputText, locale) {
     const selectedLocale = locale === "AUTO" ? detectNotationLocale(inputText) : locale;
     const game = new root.Chess();
@@ -505,7 +773,7 @@
       }
 
       const sanEnInput = selectedLocale === "VI" ? convertViSanToEnSan(parsed.san) : parsed.san;
-      const move = game.move(sanEnInput, { sloppy: true });
+      const move = applyReplayMove(game, sanEnInput);
 
       if (!move) {
         const moveNumber = Math.floor(index / 2) + 1;
@@ -528,7 +796,10 @@
         comment: "",
         raw: tokens[index],
         from: move.from,
-        to: move.to
+        to: move.to,
+        turtleReplay: Boolean(move.turtleReplay),
+        kingCaptured: Boolean(move.kingCaptured),
+        fenAfter: game.fen()
       });
     }
 
@@ -545,8 +816,18 @@
     const game = new root.Chess();
     const safePly = Math.max(0, Math.min(ply, state.parsedMoves.length));
 
+    if (safePly <= 0) {
+      return game;
+    }
+
+    const savedFen = state.parsedMoves[safePly - 1] && state.parsedMoves[safePly - 1].fenAfter;
+
+    if (savedFen && game.load(savedFen)) {
+      return game;
+    }
+
     for (let index = 0; index < safePly; index++) {
-      const move = game.move(state.parsedMoves[index].sanEn, { sloppy: true });
+      const move = applyReplayMove(game, state.parsedMoves[index].sanEn);
       if (!move) {
         break;
       }
