@@ -5,6 +5,8 @@
   const EN_TO_VI = { N: "M", B: "T", R: "X", Q: "H", K: "V" };
   const ANNOTATIONS = ["!!", "!?", "?!", "??", "!", "?"];
   const RESULTS = new Set(["1-0", "0-1", "1/2-1/2", "*"]);
+  const REPLAY_STORAGE_KEY = "ichessReplayReview.v1";
+  const REPLAY_STORAGE_VERSION = 1;
   const PIECES = {
     w: { k: "\u265a", q: "\u265b", r: "\u265c", b: "\u265d", n: "\u265e", p: "\u265f" },
     b: { k: "\u265a", q: "\u265b", r: "\u265c", b: "\u265d", n: "\u265e", p: "\u265f" }
@@ -83,6 +85,7 @@
       moveListTitle: "Move list",
       annotationTitle: "Current move rating",
       copyAnnotatedButton: "Copy annotated moves",
+      clearSavedReviewButton: "Clear saved review",
       commentLabel: "Move comment",
       commentPlaceholder: "Example: This move develops a piece and controls the center.",
       commentDisabledPlaceholder: "Select a move to comment.",
@@ -111,6 +114,9 @@
       annotationCleared: "Annotation cleared.",
       copied: "Copied annotated moves.",
       copiedWithComments: "Copied moves with comments.",
+      savedReviewCleared: "Saved review cleared.",
+      savedReviewRestored: "Restored saved review.",
+      savedReviewRestoreFailed: "Could not restore saved review.",
       hasComment: "This move has a comment",
       unmatchedComment: "Could not match comment to move.",
       copyFailed: "Copy failed. Please copy manually from the prompt.",
@@ -140,6 +146,21 @@
     }
   };
 
+  const STORAGE_TEXT = {
+    vi: {
+      clearSavedReviewButton: "Xóa bài chấm đã lưu",
+      savedReviewCleared: "Đã xóa bài chấm đã lưu.",
+      savedReviewRestored: "Đã khôi phục bài chấm đã lưu.",
+      savedReviewRestoreFailed: "Không khôi phục được bài chấm đã lưu."
+    },
+    en: {
+      clearSavedReviewButton: "Clear saved review",
+      savedReviewCleared: "Saved review cleared.",
+      savedReviewRestored: "Restored saved review.",
+      savedReviewRestoreFailed: "Could not restore saved review."
+    }
+  };
+
   const BOARD_THEME_ORDER = ["classic", "ocean", "forest", "rose", "darkWood"];
   const BOARD_THEMES = {
     classic: {
@@ -153,7 +174,9 @@
       blackStroke: "rgba(255, 255, 255, 0.12)",
       whiteShadow: "0 1px 0 rgba(0, 0, 0, 0.62), 0 1px 1px rgba(0, 0, 0, 0.35)",
       blackShadow: "0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 1px rgba(0, 0, 0, 0.28)",
-      lastMove: "rgba(216, 154, 30, 0.72)"
+      lastMove: "rgba(216, 154, 30, 0.72)",
+      analysisArrow: "rgba(76, 201, 240, 0.88)",
+      analysisCircle: "rgba(76, 201, 240, 0.88)"
     },
     ocean: {
       label: "Ocean",
@@ -166,7 +189,9 @@
       blackStroke: "rgba(255, 255, 255, 0.14)",
       whiteShadow: "0 1px 0 rgba(0, 0, 0, 0.60), 0 1px 1px rgba(0, 0, 0, 0.34)",
       blackShadow: "0 1px 0 rgba(255, 255, 255, 0.09), 0 1px 1px rgba(0, 0, 0, 0.24)",
-      lastMove: "rgba(37, 183, 201, 0.68)"
+      lastMove: "rgba(37, 183, 201, 0.68)",
+      analysisArrow: "rgba(34, 211, 238, 0.9)",
+      analysisCircle: "rgba(34, 211, 238, 0.9)"
     },
     forest: {
       label: "Forest",
@@ -179,7 +204,9 @@
       blackStroke: "rgba(255, 255, 255, 0.16)",
       whiteShadow: "0 1px 0 rgba(0, 0, 0, 0.62), 0 1px 1px rgba(0, 0, 0, 0.35)",
       blackShadow: "0 1px 0 rgba(255, 255, 255, 0.10), 0 1px 1px rgba(0, 0, 0, 0.24)",
-      lastMove: "rgba(51, 170, 85, 0.68)"
+      lastMove: "rgba(51, 170, 85, 0.68)",
+      analysisArrow: "rgba(250, 204, 21, 0.9)",
+      analysisCircle: "rgba(250, 204, 21, 0.9)"
     },
     rose: {
       label: "Rose",
@@ -192,7 +219,9 @@
       blackStroke: "rgba(255, 255, 255, 0.12)",
       whiteShadow: "0 1px 0 rgba(0, 0, 0, 0.55), 0 1px 1px rgba(0, 0, 0, 0.28)",
       blackShadow: "0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 1px rgba(0, 0, 0, 0.24)",
-      lastMove: "rgba(217, 76, 117, 0.66)"
+      lastMove: "rgba(217, 76, 117, 0.66)",
+      analysisArrow: "rgba(45, 212, 191, 0.9)",
+      analysisCircle: "rgba(45, 212, 191, 0.9)"
     },
     darkWood: {
       label: "Dark Wood",
@@ -205,7 +234,9 @@
       blackStroke: "rgba(255, 255, 255, 0.10)",
       whiteShadow: "0 1px 0 rgba(0, 0, 0, 0.24), 0 0 1px rgba(0, 0, 0, 0.22)",
       blackShadow: "0 1px 0 rgba(255, 255, 255, 0.10), 0 1px 1px rgba(0, 0, 0, 0.18)",
-      lastMove: "rgba(208, 134, 25, 0.68)"
+      lastMove: "rgba(208, 134, 25, 0.68)",
+      analysisArrow: "rgba(245, 166, 35, 0.92)",
+      analysisCircle: "rgba(245, 166, 35, 0.92)"
     }
   };
 
@@ -221,6 +252,13 @@
   };
 
   let preventAccidentalZoomInstalled = false;
+  let replaySaveTimer = null;
+  let isRestoringReplaySession = false;
+  let replayAnnotationStartSquare = null;
+  const replayBoardAnnotations = {
+    circles: new Set(),
+    arrows: new Set()
+  };
 
   function installPreventAccidentalZoom() {
     if (preventAccidentalZoomInstalled || typeof root.addEventListener !== "function") {
@@ -242,10 +280,185 @@
     });
   }
 
+  function canUseReplayStorage() {
+    try {
+      return Boolean(root.localStorage && typeof root.localStorage.getItem === "function");
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function getReplayInputState() {
+    const input = typeof document !== "undefined" ? document.getElementById("notationInput") : null;
+    const inputSelect = typeof document !== "undefined" ? document.getElementById("inputNotationSelect") : null;
+    const outputSelect = typeof document !== "undefined" ? document.getElementById("outputNotationSelect") : null;
+    return {
+      inputText: input ? input.value : "",
+      inputLocale: inputSelect ? inputSelect.value : "AUTO",
+      outputLocale: outputSelect ? outputSelect.value : state.outputLocale
+    };
+  }
+
+  function serializeReplayMove(move) {
+    return {
+      ply: Number(move.ply) || 0,
+      moveNumber: Number(move.moveNumber) || 0,
+      color: move.color === "b" ? "b" : "w",
+      sanEn: String(move.sanEn || ""),
+      sanVi: String(move.sanVi || ""),
+      annotation: String(move.annotation || ""),
+      comment: String(move.comment || ""),
+      raw: String(move.raw || ""),
+      from: String(move.from || ""),
+      to: String(move.to || ""),
+      turtleReplay: Boolean(move.turtleReplay),
+      kingCaptured: Boolean(move.kingCaptured),
+      fenAfter: String(move.fenAfter || "")
+    };
+  }
+
+  function normalizeStoredMove(move, index) {
+    if (!move || typeof move !== "object" || !move.sanEn) {
+      return null;
+    }
+    return {
+      ply: Number(move.ply) || index + 1,
+      moveNumber: Number(move.moveNumber) || Math.floor(index / 2) + 1,
+      color: move.color === "b" ? "b" : "w",
+      sanEn: String(move.sanEn || ""),
+      sanVi: String(move.sanVi || convertEnSanToViSan(move.sanEn || "")),
+      annotation: ANNOTATIONS.includes(move.annotation) ? move.annotation : "",
+      comment: String(move.comment || ""),
+      raw: String(move.raw || move.sanEn || ""),
+      from: String(move.from || ""),
+      to: String(move.to || ""),
+      turtleReplay: Boolean(move.turtleReplay),
+      kingCaptured: Boolean(move.kingCaptured),
+      fenAfter: String(move.fenAfter || "")
+    };
+  }
+
+  function createReplaySessionSnapshot() {
+    const inputState = getReplayInputState();
+    return {
+      version: REPLAY_STORAGE_VERSION,
+      savedAt: new Date().toISOString(),
+      inputText: inputState.inputText,
+      inputLocale: ["AUTO", "EN", "VI"].includes(inputState.inputLocale) ? inputState.inputLocale : "AUTO",
+      outputLocale: inputState.outputLocale === "VI" ? "VI" : "EN",
+      language: state.language === "en" ? "en" : "vi",
+      boardTheme: BOARD_THEMES[state.boardTheme] ? state.boardTheme : "classic",
+      currentPlyIndex: state.currentPlyIndex,
+      isInputCollapsed: Boolean(state.isInputCollapsed),
+      parsedMoves: state.parsedMoves.map(serializeReplayMove)
+    };
+  }
+
+  function saveReplaySession() {
+    if (isRestoringReplaySession || !canUseReplayStorage()) {
+      return;
+    }
+    try {
+      root.localStorage.setItem(REPLAY_STORAGE_KEY, JSON.stringify(createReplaySessionSnapshot()));
+    } catch (error) {
+      // Ignore storage quota/private-mode errors; the replay page should keep working.
+    }
+  }
+
+  function scheduleSaveReplaySession(delay) {
+    if (isRestoringReplaySession) {
+      return;
+    }
+    if (replaySaveTimer) {
+      root.clearTimeout(replaySaveTimer);
+    }
+    replaySaveTimer = root.setTimeout(function () {
+      replaySaveTimer = null;
+      saveReplaySession();
+    }, typeof delay === "number" ? delay : 300);
+  }
+
+  function removeSavedReplaySession() {
+    if (!canUseReplayStorage()) {
+      return;
+    }
+    try {
+      root.localStorage.removeItem(REPLAY_STORAGE_KEY);
+    } catch (error) {
+      // Ignore storage errors.
+    }
+  }
+
+  function restoreReplaySession() {
+    if (!canUseReplayStorage()) {
+      return false;
+    }
+
+    let raw = "";
+    try {
+      raw = root.localStorage.getItem(REPLAY_STORAGE_KEY);
+    } catch (error) {
+      return false;
+    }
+
+    if (!raw) {
+      return false;
+    }
+
+    try {
+      isRestoringReplaySession = true;
+      const saved = JSON.parse(raw);
+      if (!saved || saved.version !== REPLAY_STORAGE_VERSION) {
+        throw new Error("Unsupported replay session version");
+      }
+
+      const input = document.getElementById("notationInput");
+      const inputSelect = document.getElementById("inputNotationSelect");
+      const outputSelect = document.getElementById("outputNotationSelect");
+      const moves = Array.isArray(saved.parsedMoves) ?
+        saved.parsedMoves.map(normalizeStoredMove).filter(Boolean) :
+        [];
+
+      state.language = saved.language === "en" ? "en" : "vi";
+      state.boardTheme = BOARD_THEMES[saved.boardTheme] ? saved.boardTheme : "classic";
+      state.outputLocale = saved.outputLocale === "VI" ? "VI" : "EN";
+      state.parsedMoves = moves;
+      state.currentPlyIndex = Math.max(0, Math.min(Number(saved.currentPlyIndex) || 0, moves.length));
+      state.isInputCollapsed = Boolean(saved.isInputCollapsed);
+      clearReplayBoardAnnotations();
+
+      if (input) {
+        input.value = String(saved.inputText || "");
+      }
+      if (inputSelect) {
+        inputSelect.value = ["AUTO", "EN", "VI"].includes(saved.inputLocale) ? saved.inputLocale : "AUTO";
+      }
+      if (outputSelect) {
+        outputSelect.value = state.outputLocale;
+      }
+
+      updateReplayLanguageUI();
+      applyBoardTheme();
+      renderAll();
+      setParseStatus(t("savedReviewRestored"), "success");
+      return true;
+    } catch (error) {
+      removeSavedReplaySession();
+      state.parsedMoves = [];
+      state.currentPlyIndex = 0;
+      setParseStatus(t("savedReviewRestoreFailed"), "error");
+      renderAll();
+      return false;
+    } finally {
+      isRestoringReplaySession = false;
+    }
+  }
+
   function t(key, values) {
     const pack = TEXT[state.language] || TEXT.vi;
     const extraPack = EXTRA_TEXT[state.language] || {};
-    let text = extraPack[key] || pack[key] || TEXT.vi[key] || key;
+    const storagePack = STORAGE_TEXT[state.language] || STORAGE_TEXT.vi;
+    let text = storagePack[key] || extraPack[key] || pack[key] || TEXT.vi[key] || key;
     Object.keys(values || {}).forEach(function (name) {
       text = text.replace(new RegExp("\\{" + name + "\\}", "g"), values[name]);
     });
@@ -286,6 +499,7 @@
   function setInputCollapsed(collapsed) {
     state.isInputCollapsed = Boolean(collapsed);
     updateInputCollapseUI();
+    scheduleSaveReplaySession();
   }
 
   function toggleInputCollapsed() {
@@ -314,6 +528,7 @@
       "commentLabel",
       "copyAnnotatedButton",
       "copyWithCommentsButton",
+      "clearSavedReviewButton",
       "firstMoveButton",
       "prevMoveButton",
       "nextMoveButton",
@@ -345,6 +560,7 @@
   function toggleReplayLanguage() {
     state.language = state.language === "vi" ? "en" : "vi";
     updateReplayLanguageUI();
+    scheduleSaveReplaySession();
   }
 
   function detectNotationLocale(inputText) {
@@ -882,6 +1098,8 @@
     target.style.setProperty("--replay-white-shadow", theme.whiteShadow);
     target.style.setProperty("--replay-black-shadow", theme.blackShadow);
     target.style.setProperty("--replay-last-move", theme.lastMove);
+    target.style.setProperty("--replay-analysis-arrow", theme.analysisArrow || "rgba(76, 201, 240, 0.88)");
+    target.style.setProperty("--replay-analysis-circle", theme.analysisCircle || theme.analysisArrow || "rgba(76, 201, 240, 0.88)");
 
     const button = document.getElementById("boardThemeButton");
     if (button) {
@@ -895,6 +1113,8 @@
     const nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % BOARD_THEME_ORDER.length;
     state.boardTheme = BOARD_THEME_ORDER[nextIndex];
     applyBoardTheme();
+    renderReplayBoardAnnotations();
+    scheduleSaveReplaySession();
   }
 
   function getAnnotationClass(annotation) {
@@ -909,6 +1129,159 @@
     badge.className = "board-annotation-badge " + getAnnotationClass(move.annotation);
     badge.textContent = move.annotation;
     squareEl.appendChild(badge);
+  }
+
+  function squareCenter(square) {
+    const files = "abcdefgh";
+    const file = files.indexOf(square[0]);
+    const rank = Number(square[1]);
+    const squareSize = getReplayBoardSquareSize();
+
+    return {
+      x: file * squareSize + squareSize / 2,
+      y: (8 - rank) * squareSize + squareSize / 2
+    };
+  }
+
+  function getReplayBoardSquareSize() {
+    const board = document.getElementById("replayBoard");
+    return board ? board.clientWidth / 8 : 0;
+  }
+
+  function getReplaySquareFromPointerEvent(event) {
+    const board = document.getElementById("replayBoard");
+    if (!board) {
+      return null;
+    }
+
+    const rect = board.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+
+    if (x < 0 || y < 0 || x > rect.width || y > rect.height) {
+      return null;
+    }
+
+    const fileIndex = Math.min(7, Math.max(0, Math.floor(x / (rect.width / 8))));
+    const rankIndex = Math.min(7, Math.max(0, Math.floor(y / (rect.height / 8))));
+    return "abcdefgh"[fileIndex] + "87654321"[rankIndex];
+  }
+
+  function toggleReplayCircle(square) {
+    if (replayBoardAnnotations.circles.has(square)) {
+      replayBoardAnnotations.circles.delete(square);
+    } else {
+      replayBoardAnnotations.circles.add(square);
+    }
+  }
+
+  function toggleReplayArrow(from, to) {
+    const key = from + "-" + to;
+    if (replayBoardAnnotations.arrows.has(key)) {
+      replayBoardAnnotations.arrows.delete(key);
+    } else {
+      replayBoardAnnotations.arrows.add(key);
+    }
+  }
+
+  function clearReplayBoardAnnotations() {
+    replayAnnotationStartSquare = null;
+    replayBoardAnnotations.circles.clear();
+    replayBoardAnnotations.arrows.clear();
+    renderReplayBoardAnnotations();
+  }
+
+  function renderReplayBoardAnnotations() {
+    const board = document.getElementById("replayBoard");
+    if (!board) {
+      return;
+    }
+
+    const oldLayer = board.querySelector(".replay-annotation-layer");
+    if (oldLayer) {
+      oldLayer.remove();
+    }
+
+    if (!replayBoardAnnotations.circles.size && !replayBoardAnnotations.arrows.size) {
+      return;
+    }
+
+    const squareSize = getReplayBoardSquareSize();
+    if (!squareSize) {
+      return;
+    }
+
+    const boardSize = squareSize * 8;
+    const stroke = Math.max(4, Math.min(7, squareSize * 0.075));
+    const markerSize = Math.max(15, Math.min(24, squareSize * 0.3));
+    const styles = getComputedStyle(document.body);
+    const arrowColor = styles.getPropertyValue("--replay-analysis-arrow").trim() || "rgba(76, 201, 240, 0.88)";
+    const circleColor = styles.getPropertyValue("--replay-analysis-circle").trim() || arrowColor;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const defs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
+    const marker = document.createElementNS("http://www.w3.org/2000/svg", "marker");
+    const markerPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+
+    svg.classList.add("replay-annotation-layer");
+    svg.setAttribute("viewBox", "0 0 " + boardSize + " " + boardSize);
+
+    marker.setAttribute("id", "replay-arrow-head");
+    marker.setAttribute("markerWidth", String(markerSize));
+    marker.setAttribute("markerHeight", String(markerSize));
+    marker.setAttribute("refX", String(markerSize - 2));
+    marker.setAttribute("refY", String(markerSize / 2));
+    marker.setAttribute("orient", "auto");
+    marker.setAttribute("markerUnits", "userSpaceOnUse");
+
+    markerPath.setAttribute("d", "M0,0 L0," + markerSize + " L" + markerSize + "," + markerSize / 2 + " z");
+    markerPath.setAttribute("fill", arrowColor);
+    markerPath.setAttribute("opacity", "0.84");
+    marker.appendChild(markerPath);
+    defs.appendChild(marker);
+    svg.appendChild(defs);
+
+    replayBoardAnnotations.circles.forEach(function (square) {
+      const center = squareCenter(square);
+      const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      circle.setAttribute("cx", center.x);
+      circle.setAttribute("cy", center.y);
+      circle.setAttribute("r", squareSize * 0.36);
+      circle.setAttribute("fill", "none");
+      circle.setAttribute("stroke", circleColor);
+      circle.setAttribute("stroke-width", String(stroke));
+      circle.setAttribute("opacity", "0.9");
+      svg.appendChild(circle);
+    });
+
+    replayBoardAnnotations.arrows.forEach(function (arrowKey) {
+      const parts = arrowKey.split("-");
+      if (parts.length !== 2) {
+        return;
+      }
+      const from = squareCenter(parts[0]);
+      const to = squareCenter(parts[1]);
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      const length = Math.sqrt(dx * dx + dy * dy);
+      if (!length) {
+        return;
+      }
+
+      const endOffset = markerSize * 0.72;
+      const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+      line.setAttribute("x1", from.x);
+      line.setAttribute("y1", from.y);
+      line.setAttribute("x2", to.x - (dx / length) * endOffset);
+      line.setAttribute("y2", to.y - (dy / length) * endOffset);
+      line.setAttribute("stroke", arrowColor);
+      line.setAttribute("stroke-width", String(stroke));
+      line.setAttribute("stroke-linecap", "round");
+      line.setAttribute("opacity", "0.86");
+      line.setAttribute("marker-end", "url(#replay-arrow-head)");
+      svg.appendChild(line);
+    });
+
+    board.appendChild(svg);
   }
 
   function renderBoard() {
@@ -946,6 +1319,8 @@
 
       board.appendChild(squareEl);
     });
+
+    renderReplayBoardAnnotations();
   }
 
   function formatMoveWithAnnotation(move) {
@@ -1117,6 +1492,7 @@
     if (editor) {
       editor.classList.toggle("has-comment", Boolean(move.comment && move.comment.trim()));
     }
+    scheduleSaveReplaySession();
   }
 
   function renderAll() {
@@ -1127,8 +1503,13 @@
   }
 
   function goToPly(ply) {
-    state.currentPlyIndex = Math.max(0, Math.min(ply, state.parsedMoves.length));
+    const nextPly = Math.max(0, Math.min(ply, state.parsedMoves.length));
+    if (nextPly !== state.currentPlyIndex) {
+      clearReplayBoardAnnotations();
+    }
+    state.currentPlyIndex = nextPly;
     renderAll();
+    scheduleSaveReplaySession();
   }
 
   function setParseStatus(message, kind) {
@@ -1149,6 +1530,7 @@
 
     try {
       const parsed = parseMoveText(text, selectedLocale);
+      clearReplayBoardAnnotations();
       state.parsedMoves = parsed.moves;
       state.currentPlyIndex = 0;
       state.outputLocale = outputSelect ? outputSelect.value : parsed.locale;
@@ -1165,11 +1547,14 @@
         setInputCollapsed(true);
       }
       renderAll();
+      scheduleSaveReplaySession();
     } catch (error) {
+      clearReplayBoardAnnotations();
       state.parsedMoves = [];
       state.currentPlyIndex = 0;
       setParseStatus(error && error.message ? error.message : String(error), "error");
       renderAll();
+      scheduleSaveReplaySession();
     }
   }
 
@@ -1180,9 +1565,12 @@
     }
     state.parsedMoves = [];
     state.currentPlyIndex = 0;
-    setInputCollapsed(false);
+    clearReplayBoardAnnotations();
+    state.isInputCollapsed = false;
+    updateInputCollapseUI();
     setParseStatus("", "");
     renderAll();
+    scheduleSaveReplaySession();
   }
 
   function applyAnnotation(annotation) {
@@ -1192,6 +1580,32 @@
     }
     state.parsedMoves[state.currentPlyIndex - 1].annotation = annotation || "";
     setParseStatus(annotation ? t("annotationSet", { annotation: annotation }) : t("annotationCleared"), "success");
+    renderAll();
+    scheduleSaveReplaySession();
+  }
+
+  function clearSavedReplaySession() {
+    if (replaySaveTimer) {
+      root.clearTimeout(replaySaveTimer);
+      replaySaveTimer = null;
+    }
+    removeSavedReplaySession();
+
+    const input = document.getElementById("notationInput");
+    const inputSelect = document.getElementById("inputNotationSelect");
+    if (input) {
+      input.value = "";
+    }
+    if (inputSelect) {
+      inputSelect.value = "AUTO";
+    }
+
+    state.parsedMoves = [];
+    state.currentPlyIndex = 0;
+    clearReplayBoardAnnotations();
+    state.isInputCollapsed = false;
+    updateInputCollapseUI();
+    setParseStatus(t("savedReviewCleared"), "success");
     renderAll();
   }
 
@@ -1289,11 +1703,16 @@
     const languageButton = document.getElementById("replayLanguageButton");
     const inputCollapseButton = document.getElementById("inputCollapseButton");
     const commentInput = document.getElementById("moveCommentInput");
+    const notationInput = document.getElementById("notationInput");
+    const inputSelect = document.getElementById("inputNotationSelect");
+    const clearSavedReviewButton = document.getElementById("clearSavedReviewButton");
+    const replayBoard = document.getElementById("replayBoard");
 
     if (loadButton) loadButton.addEventListener("click", loadGameFromInput);
     if (clearButton) clearButton.addEventListener("click", clearInputAndGame);
     if (copyButton) copyButton.addEventListener("click", copyAnnotatedMoves);
     if (copyWithCommentsButton) copyWithCommentsButton.addEventListener("click", copyAnnotatedMovesWithComments);
+    if (clearSavedReviewButton) clearSavedReviewButton.addEventListener("click", clearSavedReplaySession);
     if (boardThemeButton) boardThemeButton.addEventListener("click", cycleBoardTheme);
     if (languageButton) languageButton.addEventListener("click", toggleReplayLanguage);
     if (inputCollapseButton) inputCollapseButton.addEventListener("click", toggleInputCollapsed);
@@ -1306,6 +1725,58 @@
       outputSelect.addEventListener("change", function () {
         state.outputLocale = outputSelect.value === "VI" ? "VI" : "EN";
         renderAll();
+        scheduleSaveReplaySession();
+      });
+    }
+    if (inputSelect) {
+      inputSelect.addEventListener("change", function () {
+        scheduleSaveReplaySession();
+      });
+    }
+    if (notationInput) {
+      notationInput.addEventListener("input", function () {
+        scheduleSaveReplaySession(400);
+      });
+    }
+    if (replayBoard) {
+      replayBoard.addEventListener("contextmenu", function (event) {
+        event.preventDefault();
+      });
+      replayBoard.addEventListener("pointerdown", function (event) {
+        if (event.button !== 2) {
+          return;
+        }
+        const square = getReplaySquareFromPointerEvent(event);
+        if (!square) {
+          replayAnnotationStartSquare = null;
+          return;
+        }
+        event.preventDefault();
+        replayAnnotationStartSquare = square;
+      });
+      replayBoard.addEventListener("pointerup", function (event) {
+        if (event.button !== 2 || !replayAnnotationStartSquare) {
+          return;
+        }
+        const endSquare = getReplaySquareFromPointerEvent(event);
+        event.preventDefault();
+        if (endSquare) {
+          if (endSquare === replayAnnotationStartSquare) {
+            toggleReplayCircle(endSquare);
+          } else {
+            toggleReplayArrow(replayAnnotationStartSquare, endSquare);
+          }
+          renderReplayBoardAnnotations();
+        }
+        replayAnnotationStartSquare = null;
+      });
+      replayBoard.addEventListener("pointercancel", function () {
+        replayAnnotationStartSquare = null;
+      });
+      replayBoard.addEventListener("pointerleave", function (event) {
+        if (event.buttons === 0) {
+          replayAnnotationStartSquare = null;
+        }
       });
     }
 
@@ -1375,8 +1846,10 @@
     state.replayGame = new root.Chess();
     renderCoordinates();
     bindEvents();
-    applyBoardTheme();
-    renderAll();
+    if (!restoreReplaySession()) {
+      applyBoardTheme();
+      renderAll();
+    }
   }
 
   const api = {
@@ -1388,6 +1861,7 @@
     parseAnnotationFromSan: parseAnnotationFromSan,
     normalizeSanToken: normalizeSanToken,
     handleReplayKeyboardNavigation: handleReplayKeyboardNavigation,
+    clearReplayBoardAnnotations: clearReplayBoardAnnotations,
     buildAnnotatedCopyText: buildAnnotatedCopyText,
     buildAnnotatedCopyTextWithComments: buildAnnotatedCopyTextWithComments,
     parseRoundTripCommentLine: parseRoundTripCommentLine

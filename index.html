@@ -21,6 +21,7 @@
     <div id="status">Đang tải...</div>
     <section class="game-layout">
       <aside class="left-panel">
+        <a id="reviewToolLink" class="review-tool-link" href="replay/">Phân tích ván</a>
         <section class="history-panel match-record-card">
         <h2 id="movesTitle">Lịch sử nước đi</h2>
         <button id="copyHistoryButton" type="button">Copy biên bản</button>
@@ -31,6 +32,12 @@
         <div id="moveHistoryScroll" class="move-history-scroll">
           <div id="moveHistory"></div>
         </div>
+        </section>
+        <section id="historySlotPanel" class="history-slot-panel">
+          <button id="gameHistoryButton" class="game-history-button" type="button">
+            <span id="gameHistoryTitle">Lịch sử ván</span>
+            <span id="gameHistorySubtitle">Xem các ván đã lưu</span>
+          </button>
         </section>
         <section id="replayBanner" class="replay-panel hidden">
           <span id="replayLabel">Dang xem lai</span>
@@ -99,6 +106,7 @@
           <button id="notationButton" type="button">Ký hiệu: EN</button>
           <button id="languageButton" type="button">Ngôn ngữ: VI</button>
           <button id="themeButton" type="button">Giao diện: Sáng</button>
+          <button id="clearSavedMainGameButton" type="button">Xóa ván đang lưu</button>
           <button id="resetButton" type="button">Chơi lại</button>
         </div>
       </aside>

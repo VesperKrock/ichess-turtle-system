@@ -46,6 +46,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const notationButton = document.getElementById("notationButton");
   const languageButton = document.getElementById("languageButton");
   const themeButton = document.getElementById("themeButton");
+  const clearSavedMainGameButton = document.getElementById("clearSavedMainGameButton");
   const modeSelect = document.getElementById("modeSelect");
   const playerColorSelect = document.getElementById("playerColorSelect");
   const botDifficultySelect = document.getElementById("botDifficultySelect");
@@ -55,6 +56,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const playerLabel = document.getElementById("playerLabel");
   const botLabel = document.getElementById("botLabel");
   const botDifficultyGroup = botLabel ? botLabel.closest("label") : null;
+  const reviewToolLink = document.getElementById("reviewToolLink");
   const movesTitle = document.getElementById("movesTitle");
   const copyHistoryButton = document.getElementById("copyHistoryButton");
   const moveHistory = document.getElementById("moveHistory");
@@ -71,6 +73,10 @@ document.addEventListener("DOMContentLoaded", function () {
   const replayBanner = document.getElementById("replayBanner");
   const replayLabel = document.getElementById("replayLabel");
   const returnToCurrentButton = document.getElementById("returnToCurrentButton");
+  const historySlotPanel = document.getElementById("historySlotPanel");
+  const gameHistoryButton = document.getElementById("gameHistoryButton");
+  const gameHistoryTitle = document.getElementById("gameHistoryTitle");
+  const gameHistorySubtitle = document.getElementById("gameHistorySubtitle");
   const rankCoordinates = document.getElementById("rankCoordinates");
   const fileCoordinates = document.getElementById("fileCoordinates");
   const DEBUG_CLICK_TO_MOVE = false;
@@ -143,6 +149,9 @@ document.addEventListener("DOMContentLoaded", function () {
   let isReplayMode = false;
   let replayPly = null;
   let replayGame = null;
+  let gameOverReviewDismissed = false;
+  let isRestoringMainGameSession = false;
+  let mainGameSaveTimer = null;
 
   const circles = new Set();
   const arrows = new Set();
@@ -214,6 +223,8 @@ document.addEventListener("DOMContentLoaded", function () {
   };
 
   const BOARD_THEME_STORAGE_KEY = "ichessBoardTheme";
+  const MAIN_GAME_STORAGE_KEY = "ichessMainGame.v1";
+  const MAIN_GAME_STORAGE_VERSION = 1;
   const BOARD_THEMES = {
     classic: {
       boardLight: "#eed7ad",
@@ -465,6 +476,29 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   };
 
+  const extraTranslations = {
+    vi: {
+      reviewTool: "Phân tích ván",
+      clearSavedMainGame: "Xóa ván đang lưu",
+      savedMainGameCleared: "Đã xóa ván đang lưu.",
+      savedMainGameRestored: "Đã khôi phục ván đang lưu.",
+      savedMainGameRestoreFailed: "Không khôi phục được ván đang lưu.",
+      gameHistory: "Lịch sử ván",
+      gameHistorySubtitle: "Xem các ván đã lưu",
+      gameHistoryComingSoon: "Lịch sử ván sẽ được thêm ở phase sau."
+    },
+    en: {
+      reviewTool: "Game Review",
+      clearSavedMainGame: "Clear saved game",
+      savedMainGameCleared: "Saved game cleared.",
+      savedMainGameRestored: "Restored saved game.",
+      savedMainGameRestoreFailed: "Could not restore saved game.",
+      gameHistory: "Game History",
+      gameHistorySubtitle: "View saved games",
+      gameHistoryComingSoon: "Game history will be added in a later phase."
+    }
+  };
+
   function loadLanguage() {
     try {
       return localStorage.getItem("chessLanguage") || "vi";
@@ -503,7 +537,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function t(key, params) {
     const dictionary = translations[language] || translations.vi;
-    let text = dictionary[key] || translations.en[key] || key;
+    const extraDictionary = extraTranslations[language] || extraTranslations.vi;
+    let text = extraDictionary[key] || dictionary[key] || translations.en[key] || key;
     const values = params || {};
 
     Object.keys(values).forEach(function (name) {
@@ -566,6 +601,15 @@ document.addEventListener("DOMContentLoaded", function () {
     modeLabel.textContent = t("mode");
     playerLabel.textContent = t("player");
     botLabel.textContent = t("bot");
+    if (reviewToolLink) {
+      reviewToolLink.textContent = t("reviewTool");
+    }
+    if (gameHistoryTitle) {
+      gameHistoryTitle.textContent = t("gameHistory");
+    }
+    if (gameHistorySubtitle) {
+      gameHistorySubtitle.textContent = t("gameHistorySubtitle");
+    }
     movesTitle.textContent = t("moves");
     if (copyHistoryButton) {
       copyHistoryButton.textContent = "📋";
@@ -590,6 +634,9 @@ document.addEventListener("DOMContentLoaded", function () {
     applySettingsButton.textContent = t("applySettings");
     soundButton.textContent = soundEnabled ? t("soundOn") : t("soundOff");
     themeButton.textContent = theme === "dark" ? t("themeDark") : t("themeLight");
+    if (clearSavedMainGameButton) {
+      clearSavedMainGameButton.textContent = t("clearSavedMainGame");
+    }
     notationButton.textContent = t("notation", { locale: notationLocale });
     updateLegalMovesButtonText();
     languageButton.textContent = t("languageButton");
@@ -779,6 +826,7 @@ document.addEventListener("DOMContentLoaded", function () {
     boardThemeButton.addEventListener("click", toggleBoardThemePanel);
     boardThemeSelect.addEventListener("change", function () {
       applyBoardTheme(boardThemeSelect.value);
+      scheduleSaveMainGameSession();
     });
 
     document.addEventListener("pointerdown", function (event) {
@@ -792,6 +840,271 @@ document.addEventListener("DOMContentLoaded", function () {
     });
 
     updateBoardThemeUI();
+  }
+
+  function cloneForMainGameStorage(value, fallback) {
+    try {
+      if (value === undefined) {
+        return fallback === undefined ? null : fallback;
+      }
+
+      return JSON.parse(JSON.stringify(value));
+    } catch (error) {
+      return fallback === undefined ? null : fallback;
+    }
+  }
+
+  function getMainGameHistoryLength() {
+    return isTurtle1Mode() ? turtleMoveHistory.length : game.history().length;
+  }
+
+  function createMainGameSnapshot() {
+    const gameOverInfo = getGameOverInfo(game);
+    const historyLength = getMainGameHistoryLength();
+    const storedReplayPly = isReplayMode ? Math.max(0, Math.min(Number(replayPly) || 0, historyLength)) : null;
+
+    return {
+      version: MAIN_GAME_STORAGE_VERSION,
+      savedAt: new Date().toISOString(),
+      fen: game.fen(),
+      mode: currentMode,
+      playerColor: playerColor,
+      botDifficulty: botDifficulty,
+      currentTurn: game.turn(),
+      isGameOver: isTurtle1Mode() ? turtleGameOver : gameOverInfo.isGameOver,
+      gameOverInfo: cloneForMainGameStorage(gameOverInfo, null),
+      gameOverReviewDismissed: gameOverReviewDismissed,
+      history: cloneForMainGameStorage(game.history({ verbose: true }), []),
+      redoStack: cloneForMainGameStorage(redoStack, []),
+      turtleMoveHistory: cloneForMainGameStorage(turtleMoveHistory, []),
+      turtleRedoStack: cloneForMainGameStorage(turtleRedoStack, []),
+      turtleGameOver: turtleGameOver,
+      turtleWinner: turtleWinner,
+      turtleEndStatusKey: turtleEndStatusKey,
+      turtleEndStatusParams: cloneForMainGameStorage(turtleEndStatusParams, {}),
+      awaitingTurtleLastResistance: awaitingTurtleLastResistance,
+      turtleLastResistanceState: cloneForMainGameStorage(turtleLastResistanceState, null),
+      awaitingTurtleKingCapture: awaitingTurtleKingCapture,
+      turtleKingCaptureState: cloneForMainGameStorage(turtleKingCaptureState, null),
+      turtle2LeftKingCount: turtle2LeftKingCount,
+      turtle2WarningHistory: cloneForMainGameStorage(turtle2WarningHistory, []),
+      turtle2WarningRedoStack: cloneForMainGameStorage(turtle2WarningRedoStack, []),
+      turtle2PenaltyGameOver: turtle2PenaltyGameOver,
+      turtle2ActiveWarningKey: turtle2ActiveWarningKey,
+      turtle2WarningKingSquare: turtle2WarningKingSquare,
+      turtle2PenaltyKingSquare: turtle2PenaltyKingSquare,
+      isReplayMode: isReplayMode,
+      replayPly: storedReplayPly,
+      language: language,
+      notationLocale: notationLocale,
+      theme: theme,
+      boardTheme: boardTheme,
+      boardFlipped: boardFlipped,
+      soundEnabled: soundEnabled,
+      legalMovesEnabled: legalMovesEnabled,
+      turtle3LegalMovesEnabled: turtle3LegalMovesEnabled,
+      lastMove: cloneForMainGameStorage(lastMove, null),
+      undoCount: undoCount,
+      lastBotMove: cloneForMainGameStorage(lastBotMove, null)
+    };
+  }
+
+  function saveMainGameSession() {
+    if (isRestoringMainGameSession) {
+      return;
+    }
+
+    try {
+      localStorage.setItem(MAIN_GAME_STORAGE_KEY, JSON.stringify(createMainGameSnapshot()));
+    } catch (error) {
+      console.warn("Could not save main game session:", error);
+    }
+  }
+
+  function scheduleSaveMainGameSession(delay) {
+    if (isRestoringMainGameSession) {
+      return;
+    }
+
+    if (mainGameSaveTimer) {
+      clearTimeout(mainGameSaveTimer);
+    }
+
+    mainGameSaveTimer = setTimeout(function () {
+      mainGameSaveTimer = null;
+      saveMainGameSession();
+    }, typeof delay === "number" ? delay : 120);
+  }
+
+  function removeSavedMainGameSession() {
+    if (mainGameSaveTimer) {
+      clearTimeout(mainGameSaveTimer);
+      mainGameSaveTimer = null;
+    }
+
+    try {
+      localStorage.removeItem(MAIN_GAME_STORAGE_KEY);
+    } catch (error) {
+      console.warn("Could not clear main game session:", error);
+    }
+  }
+
+  function clearSavedMainGameSession() {
+    removeSavedMainGameSession();
+    showTemporaryStatus("savedMainGameCleared", {}, 1400);
+  }
+
+  function restoreStandardGameHistory(savedHistory, savedFen) {
+    const moves = Array.isArray(savedHistory) ? savedHistory : [];
+
+    game.reset();
+
+    if (!moves.length) {
+      if (savedFen && savedFen !== game.fen()) {
+        return Boolean(game.load(savedFen));
+      }
+      return true;
+    }
+
+    for (let index = 0; index < moves.length; index++) {
+      const move = moves[index];
+      const appliedMove = game.move({
+        from: move.from,
+        to: move.to,
+        promotion: move.promotion || "q"
+      });
+
+      if (!appliedMove) {
+        game.reset();
+        return savedFen ? Boolean(game.load(savedFen)) : false;
+      }
+    }
+
+    return true;
+  }
+
+  function restoreTurtleGameState(savedData) {
+    const restoredHistory = Array.isArray(savedData.turtleMoveHistory) ? cloneForMainGameStorage(savedData.turtleMoveHistory, []) : [];
+    const targetFen = savedData.fen || (restoredHistory.length ? restoredHistory[restoredHistory.length - 1].fenAfter : null);
+
+    game.reset();
+    if (targetFen && !game.load(targetFen)) {
+      return false;
+    }
+
+    turtleMoveHistory = restoredHistory;
+    turtleRedoStack = Array.isArray(savedData.turtleRedoStack) ? cloneForMainGameStorage(savedData.turtleRedoStack, []) : [];
+    return true;
+  }
+
+  function restoreMainGameSession() {
+    let savedData = null;
+
+    try {
+      const raw = localStorage.getItem(MAIN_GAME_STORAGE_KEY);
+      if (!raw) {
+        return false;
+      }
+      savedData = JSON.parse(raw);
+    } catch (error) {
+      console.warn("Could not read main game session:", error);
+      removeSavedMainGameSession();
+      showTemporaryStatus("savedMainGameRestoreFailed", {}, 1800);
+      return false;
+    }
+
+    if (!savedData || savedData.version !== MAIN_GAME_STORAGE_VERSION) {
+      removeSavedMainGameSession();
+      return false;
+    }
+
+    isRestoringMainGameSession = true;
+    try {
+      cancelPendingBee3Move();
+      resetInteractionState();
+      clearLearningState();
+
+      currentMode = savedData.mode || "local";
+      playerColor = savedData.playerColor === "b" ? "b" : "w";
+      botDifficulty = savedData.botDifficulty || "random";
+      language = savedData.language === "en" ? "en" : "vi";
+      notationLocale = savedData.notationLocale === "VI" ? "VI" : "EN";
+      theme = savedData.theme === "dark" ? "dark" : "light";
+      boardTheme = BOARD_THEMES[savedData.boardTheme] ? savedData.boardTheme : "classic";
+      boardFlipped = Boolean(savedData.boardFlipped);
+      soundEnabled = savedData.soundEnabled !== false;
+      legalMovesEnabled = savedData.legalMovesEnabled !== false;
+      turtle3LegalMovesEnabled = Boolean(savedData.turtle3LegalMovesEnabled);
+
+      modeSelect.value = currentMode;
+      playerColorSelect.value = playerColor;
+      botDifficultySelect.value = botDifficulty;
+
+      const restoredBoard = isTurtle1Mode() ?
+        restoreTurtleGameState(savedData) :
+        restoreStandardGameHistory(savedData.history, savedData.fen);
+
+      if (!restoredBoard) {
+        throw new Error("Could not restore saved board position.");
+      }
+
+      redoStack = Array.isArray(savedData.redoStack) ? cloneForMainGameStorage(savedData.redoStack, []) : [];
+      turtleGameOver = Boolean(savedData.turtleGameOver);
+      turtleWinner = savedData.turtleWinner || null;
+      turtleEndStatusKey = savedData.turtleEndStatusKey || "turtleKingLost";
+      turtleEndStatusParams = cloneForMainGameStorage(savedData.turtleEndStatusParams, {});
+      awaitingTurtleLastResistance = Boolean(savedData.awaitingTurtleLastResistance);
+      turtleLastResistanceState = cloneForMainGameStorage(savedData.turtleLastResistanceState, null);
+      awaitingTurtleKingCapture = Boolean(savedData.awaitingTurtleKingCapture);
+      turtleKingCaptureState = cloneForMainGameStorage(savedData.turtleKingCaptureState, null);
+      turtle2LeftKingCount = Number(savedData.turtle2LeftKingCount) || 0;
+      turtle2WarningHistory = Array.isArray(savedData.turtle2WarningHistory) ? cloneForMainGameStorage(savedData.turtle2WarningHistory, []) : [];
+      turtle2WarningRedoStack = Array.isArray(savedData.turtle2WarningRedoStack) ? cloneForMainGameStorage(savedData.turtle2WarningRedoStack, []) : [];
+      turtle2PenaltyGameOver = Boolean(savedData.turtle2PenaltyGameOver);
+      turtle2ActiveWarningKey = savedData.turtle2ActiveWarningKey || null;
+      turtle2WarningKingSquare = savedData.turtle2WarningKingSquare || null;
+      turtle2PenaltyKingSquare = savedData.turtle2PenaltyKingSquare || null;
+      gameOverReviewDismissed = Boolean(savedData.gameOverReviewDismissed);
+      undoCount = Number(savedData.undoCount) || 0;
+      lastBotMove = cloneForMainGameStorage(savedData.lastBotMove, null);
+      lastMove = cloneForMainGameStorage(savedData.lastMove, null);
+      if (!lastMove) {
+        updateLastMoveFromHistory();
+      }
+
+      const historyLength = getReplaySourceHistory().length;
+      if (savedData.isReplayMode && historyLength) {
+        isReplayMode = true;
+        replayPly = Math.max(0, Math.min(Number(savedData.replayPly) || 0, historyLength));
+        replayGame = buildReplayGameToPly(replayPly);
+      } else {
+        isReplayMode = false;
+        replayPly = null;
+        replayGame = null;
+      }
+
+      document.documentElement.lang = language === "vi" ? "vi" : "en";
+      applyTheme();
+      applyBoardTheme(boardTheme);
+      updateModeControls();
+      updateLanguageUI();
+      renderBoard();
+      showTemporaryStatus("savedMainGameRestored", {}, 1400);
+      if (!isReplayMode && isBotTurn()) {
+        scheduleBotMove();
+      }
+      return true;
+    } catch (error) {
+      console.warn("Could not restore main game session:", error);
+      removeSavedMainGameSession();
+      game.reset();
+      resetInteractionState();
+      clearLearningState();
+      showTemporaryStatus("savedMainGameRestoreFailed", {}, 1800);
+      return false;
+    } finally {
+      isRestoringMainGameSession = false;
+    }
   }
 
   function displaySquare(row, col) {
@@ -1484,8 +1797,14 @@ document.addEventListener("DOMContentLoaded", function () {
     const info = getGameOverInfo(game);
 
     if (!info.isGameOver) {
+      gameOverReviewDismissed = false;
       hideGameOverOverlay();
       return false;
+    }
+
+    if (gameOverReviewDismissed) {
+      hideGameOverOverlay();
+      return true;
     }
 
     if (botTimer) {
@@ -1513,6 +1832,11 @@ document.addEventListener("DOMContentLoaded", function () {
     const nextReplayGame = new Chess();
     const sourceHistory = getReplaySourceHistory();
     const safePly = Math.max(0, Math.min(ply, sourceHistory.length));
+
+    if (isTurtle1Mode() && safePly > 0 && sourceHistory[safePly - 1] && sourceHistory[safePly - 1].fenAfter) {
+      nextReplayGame.load(sourceHistory[safePly - 1].fenAfter);
+      return nextReplayGame;
+    }
 
     for (let index = 0; index < safePly; index++) {
       const move = sourceHistory[index];
@@ -1549,6 +1873,10 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function updateReplayBanner() {
+    if (historySlotPanel) {
+      historySlotPanel.classList.toggle("hidden", isReplayMode);
+    }
+
     if (!replayBanner || !replayLabel) {
       return;
     }
@@ -1568,6 +1896,7 @@ document.addEventListener("DOMContentLoaded", function () {
     replayGame = null;
     updateReplayBanner();
     renderBoard();
+    scheduleSaveMainGameSession();
     if (!skipBotSchedule) {
       scheduleBotMove();
     }
@@ -1576,7 +1905,7 @@ document.addEventListener("DOMContentLoaded", function () {
   function enterReplayMode(ply) {
     const historyLength = getReplaySourceHistory().length;
 
-    if (ply >= historyLength) {
+    if (ply >= historyLength && !getGameOverInfo(game).isGameOver) {
       exitReplayMode(true);
       return;
     }
@@ -1598,10 +1927,12 @@ document.addEventListener("DOMContentLoaded", function () {
 
     clearSelection();
     clearPremove();
+    clearAnnotations();
     hidePromotionPicker();
     hideGameOverOverlay();
     updateReplayBanner();
     renderBoard();
+    scheduleSaveMainGameSession();
   }
 
   function chooseRandomMove() {
@@ -2530,6 +2861,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function resetInteractionState() {
+    gameOverReviewDismissed = false;
     clearTemporaryStatus();
     clearSelection();
     clearAnnotations();
@@ -2582,6 +2914,7 @@ document.addEventListener("DOMContentLoaded", function () {
     updateLegalMovesButtonText();
     renderBoard();
     scheduleBotMove();
+    scheduleSaveMainGameSession();
   }
 
   function getLegalMoves(square) {
@@ -3285,6 +3618,7 @@ document.addEventListener("DOMContentLoaded", function () {
     redoStack = [];
     applyTurtle2WarningEvent(event);
     playMoveSound("check");
+    scheduleSaveMainGameSession();
     return true;
   }
 
@@ -3461,6 +3795,7 @@ document.addEventListener("DOMContentLoaded", function () {
       scheduleBotMove();
     }
 
+    scheduleSaveMainGameSession();
     return true;
   }
 
@@ -3531,6 +3866,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     if (checkAndShowGameOver()) {
+      scheduleSaveMainGameSession();
       return true;
     }
 
@@ -3538,6 +3874,7 @@ document.addEventListener("DOMContentLoaded", function () {
       scheduleBotMove();
     }
 
+    scheduleSaveMainGameSession();
     return true;
   }
 
@@ -3595,6 +3932,7 @@ document.addEventListener("DOMContentLoaded", function () {
       const previousMove = turtleMoveHistory[turtleMoveHistory.length - 1];
       lastMove = previousMove ? { from: previousMove.from, to: previousMove.to } : null;
       renderBoard();
+      scheduleSaveMainGameSession();
       return;
     }
 
@@ -3606,6 +3944,7 @@ document.addEventListener("DOMContentLoaded", function () {
         turtle2WarningRedoStack.push(lastWarning);
         undoTurtle2WarningEvent(lastWarning);
         renderBoard();
+        scheduleSaveMainGameSession();
         return;
       }
 
@@ -3634,6 +3973,7 @@ document.addEventListener("DOMContentLoaded", function () {
       clearAnnotations();
       updateLastMoveFromHistory();
       renderBoard();
+      scheduleSaveMainGameSession();
       return;
     }
 
@@ -3661,6 +4001,7 @@ document.addEventListener("DOMContentLoaded", function () {
       clearAnnotations();
       updateLastMoveFromHistory();
       renderBoard();
+      scheduleSaveMainGameSession();
       return;
     }
 
@@ -3676,6 +4017,7 @@ document.addEventListener("DOMContentLoaded", function () {
     clearAnnotations();
     updateLastMoveFromHistory();
     renderBoard();
+    scheduleSaveMainGameSession();
   }
 
   function redoMove() {
@@ -3718,6 +4060,7 @@ document.addEventListener("DOMContentLoaded", function () {
       clearPremove();
       clearAnnotations();
       renderBoard();
+      scheduleSaveMainGameSession();
       return;
     }
 
@@ -3729,6 +4072,7 @@ document.addEventListener("DOMContentLoaded", function () {
         turtle2WarningHistory.push(warningRedo);
         applyTurtle2WarningEvent(warningRedo);
         renderBoard();
+        scheduleSaveMainGameSession();
         return;
       }
     }
@@ -3748,6 +4092,7 @@ document.addEventListener("DOMContentLoaded", function () {
         }, { keepRedo: true, skipPremove: true, skipBotSchedule: true });
       });
       renderBoard();
+      scheduleSaveMainGameSession();
       return;
     }
 
@@ -3759,6 +4104,7 @@ document.addEventListener("DOMContentLoaded", function () {
       promotion: move.promotion
     }, { keepRedo: true, skipPremove: true, skipBotSchedule: true });
     renderBoard();
+    scheduleSaveMainGameSession();
   }
 
   function calculateMaterialAdvantage() {
@@ -4051,6 +4397,7 @@ document.addEventListener("DOMContentLoaded", function () {
     boardFlipped = !boardFlipped;
     updateFlipButtonText();
     renderBoard();
+    scheduleSaveMainGameSession();
   }
 
   function renderBoard() {
@@ -4129,8 +4476,8 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!isReplayMode) {
       resolveTurtle1CheckmateWithoutKingCaptureFallback();
       checkAndShowGameOver();
-      drawAnnotations();
     }
+    drawAnnotations();
 
     console.log("board rendered");
   }
@@ -4145,6 +4492,10 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     if (isReplayMode) {
+      return;
+    }
+
+    if (getGameOverInfo(game).isGameOver && !isTurtle1CheckmateKingCapturePending()) {
       return;
     }
 
@@ -4438,6 +4789,14 @@ document.addEventListener("DOMContentLoaded", function () {
 
   board.addEventListener("pointerdown", function (event) {
     if (isReplayMode) {
+      if (event.button === 2) {
+        const replaySquare = squareFromEvent(event);
+        if (replaySquare) {
+          event.preventDefault();
+          clearPremove();
+          rightClickStart = replaySquare;
+        }
+      }
       return;
     }
 
@@ -4452,6 +4811,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     if (event.button === 2) {
+      const endedPosition = getGameOverInfo(game).isGameOver || turtleGameOver || turtle2PenaltyGameOver;
       if (isDragging || dragFromSquare || draggedPiece) {
         if (DEBUG_CLICK_TO_MOVE) {
           console.log("[PointerDown] preventDefault right-click cancel", square);
@@ -4462,7 +4822,7 @@ document.addEventListener("DOMContentLoaded", function () {
         return;
       }
 
-      if (!square || pendingPromotion || isBotTurn() || turtleGameOver) {
+      if (!square || pendingPromotion || !endedPosition && isBotTurn()) {
         return;
       }
 
@@ -4474,9 +4834,11 @@ document.addEventListener("DOMContentLoaded", function () {
 
     const turtle1KingCaptureInfo = getTurtle1PendingKingCaptureInfo();
     const turtle1HumanKingCaptureTurn = turtle1KingCaptureInfo.pending && turtle1KingCaptureInfo.attackerColor === playerColor;
+    const endedPositionForMove = getGameOverInfo(game).isGameOver && !isTurtle1CheckmateKingCapturePending() || turtleGameOver || turtle2PenaltyGameOver;
 
     if (!square ||
       pendingPromotion ||
+      endedPositionForMove ||
       turtle1KingCaptureInfo.pending && !turtle1HumanKingCaptureTurn ||
       isBotTurn() && !turtle1HumanKingCaptureTurn ||
       turtleGameOver) {
@@ -4618,19 +4980,23 @@ document.addEventListener("DOMContentLoaded", function () {
     notationLocale = notationLocale === "EN" ? "VI" : "EN";
     notationButton.textContent = t("notation", { locale: notationLocale });
     renderMoveHistory();
+    scheduleSaveMainGameSession();
   });
 
   languageButton.addEventListener("click", function () {
     setLanguage(language === "vi" ? "en" : "vi");
+    scheduleSaveMainGameSession();
   });
 
   themeButton.addEventListener("click", function () {
     setTheme(theme === "dark" ? "light" : "dark");
+    scheduleSaveMainGameSession();
   });
 
   soundButton.addEventListener("click", function () {
     soundEnabled = !soundEnabled;
     soundButton.textContent = soundEnabled ? t("soundOn") : t("soundOff");
+    scheduleSaveMainGameSession();
   });
 
   legalMovesButton.addEventListener("click", function () {
@@ -4644,10 +5010,21 @@ document.addEventListener("DOMContentLoaded", function () {
 
     updateLegalMovesButtonText();
     renderBoard();
+    scheduleSaveMainGameSession();
   });
 
   if (copyHistoryButton) {
     copyHistoryButton.addEventListener("click", copyMoveHistoryToClipboard);
+  }
+
+  if (gameHistoryButton) {
+    gameHistoryButton.addEventListener("click", function () {
+      showTemporaryStatus("gameHistoryComingSoon", {}, 1600);
+    });
+  }
+
+  if (clearSavedMainGameButton) {
+    clearSavedMainGameButton.addEventListener("click", clearSavedMainGameSession);
   }
 
   resetButton.addEventListener("click", function () {
@@ -4659,6 +5036,7 @@ document.addEventListener("DOMContentLoaded", function () {
     clearLearningState();
     renderBoard();
     scheduleBotMove();
+    scheduleSaveMainGameSession();
   });
 
   if (newGameOverlayButton) {
@@ -4671,12 +5049,15 @@ document.addEventListener("DOMContentLoaded", function () {
       clearLearningState();
       renderBoard();
       scheduleBotMove();
+      scheduleSaveMainGameSession();
     });
   }
 
   if (reviewGameButton) {
     reviewGameButton.addEventListener("click", function () {
-      enterReplayMode(0);
+      gameOverReviewDismissed = true;
+      hideGameOverOverlay();
+      enterReplayMode(getReplaySourceHistory().length);
     });
   }
 
@@ -4690,4 +5071,8 @@ document.addEventListener("DOMContentLoaded", function () {
   applyTheme();
   applyBoardTheme(boardTheme);
   updateLanguageUI();
+  if (!restoreMainGameSession()) {
+    renderBoard();
+    scheduleSaveMainGameSession();
+  }
 });

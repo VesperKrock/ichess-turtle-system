@@ -26,6 +26,8 @@
   --replay-white-shadow: 0 1px 0 rgba(0, 0, 0, 0.62), 0 1px 1px rgba(0, 0, 0, 0.35);
   --replay-black-shadow: 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 1px rgba(0, 0, 0, 0.28);
   --replay-last-move: rgba(216, 154, 30, 0.72);
+  --replay-analysis-arrow: rgba(76, 201, 240, 0.88);
+  --replay-analysis-circle: rgba(76, 201, 240, 0.88);
   --selected-move: rgba(76, 201, 240, 0.24);
 
   --ann-brilliant: #2dd4bf;
@@ -245,6 +247,16 @@ button:disabled {
   margin-top: 0;
 }
 
+.copy-actions .clear-saved-review-button {
+  margin-top: 2px;
+  border-color: rgba(251, 113, 133, 0.44);
+  color: #fecaca;
+}
+
+.copy-actions .clear-saved-review-button:hover {
+  background: rgba(127, 29, 29, 0.45);
+}
+
 .nav-row {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   width: min(var(--board-size), 100%);
@@ -302,6 +314,7 @@ button:disabled {
 }
 
 .replay-board {
+  position: relative;
   grid-column: 2;
   grid-row: 1;
   width: var(--board-size);
@@ -313,6 +326,16 @@ button:disabled {
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 8px;
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
+}
+
+.replay-annotation-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
 }
 
 .rank-coordinates,
@@ -394,7 +417,7 @@ button:disabled {
   position: absolute;
   top: 6%;
   right: 6%;
-  z-index: 2;
+  z-index: 4;
   min-width: calc(var(--square-size) * 0.34);
   height: calc(var(--square-size) * 0.34);
   padding: 0 5px;
