@@ -87,6 +87,12 @@ body {
   color: var(--text-color);
 }
 
+html,
+body {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
 main {
   width: min(98vw, 1120px);
   text-align: center;
@@ -592,6 +598,32 @@ body.dark-theme #status.warning {
   filter: none;
 }
 
+@supports (-webkit-touch-callout: none) {
+  .square.white-piece,
+  .square.black-piece,
+  .drag-ghost.white-piece,
+  .drag-ghost.black-piece {
+    font-family: "Apple Symbols", "Times New Roman", Times, Georgia, serif;
+    font-style: normal;
+    font-variant-emoji: text;
+    line-height: 1;
+  }
+
+  .square.white-piece,
+  .drag-ghost.white-piece {
+    color: var(--white-piece);
+    -webkit-text-fill-color: var(--white-piece);
+    -webkit-text-stroke-color: var(--white-piece-stroke);
+  }
+
+  .square.black-piece,
+  .drag-ghost.black-piece {
+    color: var(--black-piece);
+    -webkit-text-fill-color: var(--black-piece);
+    -webkit-text-stroke-color: var(--black-piece-stroke);
+  }
+}
+
 .light {
   background: var(--board-light);
 }
@@ -1077,58 +1109,371 @@ body.dark-theme button:disabled {
 }
 
 @media (max-width: 760px) {
+  :root {
+    --board-size: min(calc(100vw - 36px), 520px);
+    --square-size: calc(var(--board-size) / 8);
+  }
+
+  body {
+    display: block;
+    min-height: 100vh;
+    padding: 10px 0 18px;
+  }
+
+  main {
+    width: 100%;
+    padding: 0 10px;
+  }
+
+  h1 {
+    margin: 0 0 8px;
+    font-size: clamp(26px, 8vw, 34px);
+    line-height: 1.08;
+  }
+
+  #status {
+    max-width: calc(100vw - 24px);
+    margin-bottom: 10px;
+    padding: 7px 12px;
+    font-size: 14px;
+  }
+
   .game-layout {
     grid-template-columns: 1fr;
+    gap: 12px;
+    justify-items: center;
   }
 
   .board-area {
     order: 1;
+    width: 100%;
+    display: grid;
+    justify-items: center;
+    overflow: visible;
   }
 
   .side-panel {
     order: 2;
+    width: min(100%, 560px);
+    gap: 10px;
   }
 
   .left-panel {
     order: 3;
+    width: min(100%, 560px);
     margin-top: 0;
+    gap: 10px;
+  }
+
+  .board-frame {
+    width: min(100%, calc(var(--board-size) + 22px));
+    grid-template-columns: 16px var(--board-size);
+    grid-template-rows: var(--board-size) 16px;
+    column-gap: 2px;
+    row-gap: 2px;
+  }
+
+  #board {
+    border-radius: 8px;
+  }
+
+  .square {
+    font-size: calc(var(--square-size) * 0.72);
+    touch-action: manipulation;
+  }
+
+  .piece-ghost {
+    font-size: calc(var(--square-size) * 0.72);
+  }
+
+  .file-coordinates,
+  .rank-coordinates {
+    font-size: 11px;
+  }
+
+  .game-over-overlay,
+  .promotion-modal {
+    position: fixed;
+    inset: 0;
+  }
+
+  .game-over-card {
+    width: min(92vw, 340px);
+  }
+
+  .mode-panel {
+    grid-template-columns: 1fr;
+    gap: 9px;
+    padding: 10px;
+    border-radius: 8px;
+  }
+
+  .mode-panel label {
+    gap: 5px;
+    font-size: 13px;
+  }
+
+  .mode-panel select,
+  .board-theme-field select {
+    min-height: 42px;
+    font-size: 15px;
+  }
+
+  .mode-panel button,
+  .controls button,
+  .board-theme-anchor > button,
+  .review-tool-link,
+  .game-history-button,
+  .replay-panel button {
+    min-height: 42px;
+  }
+
+  .controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+
+  .controls button,
+  .board-theme-anchor > button {
+    padding: 9px 8px;
+    font-size: 13px;
+    line-height: 1.15;
+    white-space: normal;
   }
 
   .board-theme-panel {
     position: static;
     width: 100%;
     margin-top: 8px;
+    border-radius: 8px;
+  }
+
+  .review-tool-link {
+    width: 100%;
+    align-self: stretch;
+    font-size: 15px;
+    padding: 10px 12px;
+  }
+
+  .history-panel {
+    height: auto;
+    max-height: none;
+    min-height: 220px;
+    grid-template-rows: auto auto minmax(120px, 1fr);
+    border-radius: 8px;
+  }
+
+  .history-panel h2 {
+    font-size: 17px;
+  }
+
+  .material-advantage {
+    padding: 7px 8px;
+  }
+
+  .material-detail-row {
+    grid-template-columns: 62px 42px minmax(0, 1fr);
+    font-size: 13px;
+  }
+
+  .move-history-scroll {
+    max-height: 190px;
+  }
+
+  .history-row {
+    grid-template-columns: 30px minmax(0, 1fr) minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .move-history-item {
+    min-height: 28px;
+    padding: 4px 5px;
+    line-height: 1.2;
+  }
+
+  .history-slot-panel,
+  .replay-panel {
+    width: 100%;
+  }
+
+  .game-history-button {
+    min-height: 82px;
+    padding: 12px;
+  }
+
+  .game-history-button span:first-child {
+    font-size: 19px;
   }
 
   .game-history-modal {
     padding: 12px;
-    align-items: end;
+    align-items: center;
   }
 
   .game-history-modal__card {
     width: 100%;
-    max-height: 86vh;
+    max-height: min(88vh, 720px);
     padding: 14px;
+    gap: 10px;
   }
 
   .game-history-item {
     grid-template-columns: 1fr;
+    gap: 10px;
+    padding: 12px;
   }
 
   .game-history-profile-row {
     grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    padding: 9px;
   }
 
   .game-history-profile-field {
     grid-column: 1 / -1;
   }
 
+  #addProfileButton,
+  #renameProfileButton,
+  #deleteProfileButton {
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 10px;
+    font-size: 12.5px;
+  }
+
   .game-history-item__actions {
     justify-content: stretch;
     flex-wrap: wrap;
+    gap: 7px;
   }
 
   .game-history-item__actions button {
     flex: 1;
+    min-width: 86px;
+    min-height: 38px;
+  }
+
+  .game-history-modal__actions {
+    gap: 8px;
+  }
+
+  .game-history-modal__actions button {
+    min-height: 40px;
+    padding: 9px 12px;
+  }
+}
+
+@media (max-width: 480px) {
+  :root {
+    --board-size: min(calc(100vw - 28px), 500px);
+  }
+
+  body {
+    padding-top: 8px;
+  }
+
+  main {
+    padding: 0 7px;
+  }
+
+  #status {
+    min-width: 0;
+    width: fit-content;
+    max-width: calc(100vw - 18px);
+    font-size: 13px;
+  }
+
+  .game-layout {
+    gap: 10px;
+  }
+
+  .board-frame {
+    width: min(100%, calc(var(--board-size) + 20px));
+    grid-template-columns: 15px var(--board-size);
+    grid-template-rows: var(--board-size) 15px;
+  }
+
+  .controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .controls button,
+  .board-theme-anchor > button {
+    font-size: 12.5px;
+    padding-inline: 6px;
+  }
+
+  .history-panel {
+    padding: 10px;
+    min-height: 210px;
+  }
+
+  .move-history-scroll {
+    max-height: 170px;
+  }
+
+  .game-history-modal {
+    padding: 8px;
+  }
+
+  .game-history-modal__card {
+    max-height: 90vh;
+    padding: 12px;
+  }
+
+  .game-history-modal__header h2 {
+    font-size: 24px;
+  }
+
+  .game-history-profile-row {
+    grid-template-columns: 1fr;
+  }
+
+  .game-history-item__actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .game-history-item__actions button {
+    min-width: 0;
+    padding-inline: 8px;
+  }
+}
+
+@media (max-width: 380px) {
+  :root {
+    --board-size: min(calc(100vw - 24px), 480px);
+  }
+
+  h1 {
+    font-size: 25px;
+  }
+
+  .controls {
+    grid-template-columns: 1fr;
+  }
+
+  .mode-panel select,
+  .controls button,
+  .board-theme-anchor > button {
+    min-height: 40px;
+  }
+
+  .material-detail-row {
+    grid-template-columns: 56px 38px minmax(0, 1fr);
+    font-size: 12px;
+  }
+
+  .game-history-item__actions {
+    grid-template-columns: 1fr;
+  }
+
+  .game-history-modal__actions {
+    flex-wrap: wrap;
+  }
+
+  .game-history-modal__actions button {
+    flex: 1 1 130px;
   }
 }
