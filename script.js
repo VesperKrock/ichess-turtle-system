@@ -82,6 +82,8 @@ document.addEventListener("DOMContentLoaded", function () {
   const gameHistoryProfileLabel = document.getElementById("gameHistoryProfileLabel");
   const gameHistoryProfileSelect = document.getElementById("gameHistoryProfileSelect");
   const addProfileButton = document.getElementById("addProfileButton");
+  const renameProfileButton = document.getElementById("renameProfileButton");
+  const deleteProfileButton = document.getElementById("deleteProfileButton");
   const gameHistoryCloseButton = document.getElementById("gameHistoryCloseButton");
   const gameHistoryList = document.getElementById("gameHistoryList");
   const gameHistoryClearAllButton = document.getElementById("gameHistoryClearAllButton");
@@ -553,6 +555,38 @@ document.addEventListener("DOMContentLoaded", function () {
     openedHistoryInReplay: "Opening game in review page..."
   });
 
+  Object.assign(extraTranslations.vi, {
+    renameProfile: "Đổi tên",
+    deleteProfile: "Xóa hồ sơ",
+    enterNewProfileName: "Nhập tên hồ sơ mới",
+    chooseProfileToRename: "Hãy chọn một hồ sơ để đổi tên.",
+    chooseProfileToDelete: "Hãy chọn một hồ sơ để xóa.",
+    defaultProfileCannotRename: "Không thể đổi tên hồ sơ mặc định.",
+    defaultProfileCannotDelete: "Không thể xóa hồ sơ mặc định.",
+    profileNameExists: "Tên hồ sơ đã tồn tại.",
+    profileRenamed: "Đã đổi tên hồ sơ.",
+    confirmDeleteProfile: "Xóa hồ sơ này?",
+    confirmDeleteProfileMoveGames: "Hồ sơ này có ván đã lưu. Xóa hồ sơ và chuyển các ván đó về \"Máy này\"?",
+    profileDeleted: "Đã xóa hồ sơ.",
+    profileDeletedMovedGames: "Đã xóa hồ sơ và chuyển ván về hồ sơ mặc định."
+  });
+
+  Object.assign(extraTranslations.en, {
+    renameProfile: "Rename",
+    deleteProfile: "Delete profile",
+    enterNewProfileName: "Enter new profile name",
+    chooseProfileToRename: "Choose a profile to rename.",
+    chooseProfileToDelete: "Choose a profile to delete.",
+    defaultProfileCannotRename: "The default profile cannot be renamed.",
+    defaultProfileCannotDelete: "The default profile cannot be deleted.",
+    profileNameExists: "Profile name already exists.",
+    profileRenamed: "Profile renamed.",
+    confirmDeleteProfile: "Delete this profile?",
+    confirmDeleteProfileMoveGames: "This profile has saved games. Delete the profile and move those games to \"This device\"?",
+    profileDeleted: "Profile deleted.",
+    profileDeletedMovedGames: "Deleted profile and moved games to the default profile."
+  });
+
   function loadLanguage() {
     try {
       return localStorage.getItem("chessLanguage") || "vi";
@@ -678,6 +712,12 @@ document.addEventListener("DOMContentLoaded", function () {
     }
     if (addProfileButton) {
       addProfileButton.textContent = t("addProfile");
+    }
+    if (renameProfileButton) {
+      renameProfileButton.textContent = t("renameProfile");
+    }
+    if (deleteProfileButton) {
+      deleteProfileButton.textContent = t("deleteProfile");
     }
     updateGameHistoryProfileSelect();
     movesTitle.textContent = t("moves");
@@ -1292,6 +1332,27 @@ document.addEventListener("DOMContentLoaded", function () {
     return gameHistoryProfileSelect.value;
   }
 
+  function getSelectedEditableProfileId(actionKey) {
+    const selectedId = getSelectedHistoryProfileFilter();
+    if (!selectedId || selectedId === "all") {
+      showTemporaryStatus(actionKey === "rename" ? "chooseProfileToRename" : "chooseProfileToDelete", {}, 1400);
+      return null;
+    }
+    return selectedId;
+  }
+
+  function updateProfileActionButtons() {
+    const selectedId = getSelectedHistoryProfileFilter();
+    if (renameProfileButton) {
+      renameProfileButton.disabled = !selectedId || selectedId === "all" || selectedId === "default";
+      renameProfileButton.title = selectedId === "default" ? t("defaultProfileCannotRename") : "";
+    }
+    if (deleteProfileButton) {
+      deleteProfileButton.disabled = !selectedId || selectedId === "all" || selectedId === "default";
+      deleteProfileButton.title = selectedId === "default" ? t("defaultProfileCannotDelete") : "";
+    }
+  }
+
   function updateGameHistoryProfileSelect() {
     if (!gameHistoryProfileSelect) {
       return;
@@ -1317,6 +1378,7 @@ document.addEventListener("DOMContentLoaded", function () {
       return option.value === previousValue;
     }) ? previousValue : getCurrentProfileId();
     gameHistoryProfileSelect.value = nextValue;
+    updateProfileActionButtons();
   }
 
   function addPlayerProfile() {
@@ -1330,6 +1392,14 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     const profiles = loadPlayerProfiles();
+    const nameExists = profiles.some(function (profile) {
+      return profile.name.trim().toLowerCase() === name.toLowerCase();
+    });
+    if (nameExists) {
+      showTemporaryStatus("profileNameExists", {}, 1400);
+      return;
+    }
+
     const profile = {
       id: "profile-" + Date.now() + "-" + profiles.length,
       name: name,
@@ -1345,6 +1415,116 @@ document.addEventListener("DOMContentLoaded", function () {
     }
     renderGameHistoryModal();
     showTemporaryStatus("profileCreated", {}, 1200);
+  }
+
+  function renameSelectedProfile() {
+    const profileId = getSelectedEditableProfileId("rename");
+    if (!profileId) {
+      return;
+    }
+    if (profileId === "default") {
+      showTemporaryStatus("defaultProfileCannotRename", {}, 1400);
+      return;
+    }
+    if (typeof window.prompt !== "function") {
+      return;
+    }
+
+    const profiles = loadPlayerProfiles();
+    const profile = profiles.find(function (candidate) {
+      return candidate.id === profileId;
+    });
+    if (!profile) {
+      return;
+    }
+
+    const newName = String(window.prompt(t("enterNewProfileName"), profile.name) || "").trim();
+    if (!newName || newName === profile.name) {
+      return;
+    }
+
+    const nameExists = profiles.some(function (candidate) {
+      return candidate.id !== profileId && candidate.name.trim().toLowerCase() === newName.toLowerCase();
+    });
+    if (nameExists) {
+      showTemporaryStatus("profileNameExists", {}, 1400);
+      return;
+    }
+
+    profile.name = newName;
+    savePlayerProfiles(profiles);
+
+    const items = loadGameHistoryItems();
+    let changedHistory = false;
+    items.forEach(function (item) {
+      if (item && item.profileId === profileId) {
+        item.profileName = newName;
+        changedHistory = true;
+      }
+    });
+    if (changedHistory) {
+      saveGameHistoryItems(items);
+    }
+
+    updateGameHistoryProfileSelect();
+    if (gameHistoryProfileSelect) {
+      gameHistoryProfileSelect.value = profileId;
+    }
+    renderGameHistoryModal();
+    showTemporaryStatus("profileRenamed", {}, 1200);
+  }
+
+  function deleteSelectedProfile() {
+    const profileId = getSelectedEditableProfileId("delete");
+    if (!profileId) {
+      return;
+    }
+    if (profileId === "default") {
+      showTemporaryStatus("defaultProfileCannotDelete", {}, 1400);
+      return;
+    }
+
+    const profiles = loadPlayerProfiles();
+    const profile = profiles.find(function (candidate) {
+      return candidate.id === profileId;
+    });
+    if (!profile) {
+      return;
+    }
+
+    const items = loadGameHistoryItems();
+    const hasGames = items.some(function (item) {
+      return getHistoryItemProfile(item).id === profileId;
+    });
+    const confirmKey = hasGames ? "confirmDeleteProfileMoveGames" : "confirmDeleteProfile";
+    if (typeof window.confirm === "function" && !window.confirm(t(confirmKey))) {
+      return;
+    }
+
+    savePlayerProfiles(profiles.filter(function (candidate) {
+      return candidate.id !== profileId;
+    }));
+
+    if (hasGames) {
+      const defaultName = t("defaultProfileName");
+      items.forEach(function (item) {
+        if (getHistoryItemProfile(item).id === profileId) {
+          item.profileId = "default";
+          item.profileName = defaultName;
+        }
+      });
+      saveGameHistoryItems(items);
+    }
+
+    if (getCurrentProfileId() === profileId) {
+      setCurrentProfileId("default");
+    }
+    updateGameHistoryProfileSelect();
+    if (gameHistoryProfileSelect) {
+      gameHistoryProfileSelect.value = "default";
+    }
+    renderGameHistoryModal();
+    showTemporaryStatus(hasGames ? "profileDeletedMovedGames" : "profileDeleted", {}, 1400);
   }
 
   function loadGameHistoryItems() {
@@ -1671,8 +1851,6 @@ document.addEventListener("DOMContentLoaded", function () {
       copyButton.textContent = t("gameHistoryCopy");
       deleteButton.textContent = t("gameHistoryDelete");
       date.textContent = formatHistoryDate(item.savedAt);
-      summary.textContent = modeLabel + " · " + resultLabel + " · " + t("movesCount", { count: item.moveCount || 0 });
-
       summary.textContent = profilePrefix + modeLabel + " · " + resultLabel + " · " + t("movesCount", { count: item.moveCount || 0 });
 
       reviewButton.addEventListener("click", function () {
@@ -5633,12 +5811,21 @@ document.addEventListener("DOMContentLoaded", function () {
       if (gameHistoryProfileSelect.value && gameHistoryProfileSelect.value !== "all") {
         setCurrentProfileId(gameHistoryProfileSelect.value);
       }
+      updateProfileActionButtons();
       renderGameHistoryModal();
     });
   }
 
   if (addProfileButton) {
     addProfileButton.addEventListener("click", addPlayerProfile);
+  }
+
+  if (renameProfileButton) {
+    renameProfileButton.addEventListener("click", renameSelectedProfile);
+  }
+
+  if (deleteProfileButton) {
+    deleteProfileButton.addEventListener("click", deleteSelectedProfile);
   }
 
   if (gameHistoryCloseButton) {
