@@ -364,6 +364,196 @@
     return map;
   }
 
+  function isStraightDirection(fileStep, rankStep) {
+    return fileStep === 0 || rankStep === 0;
+  }
+
+  function isSliderForDirection(piece, fileStep, rankStep) {
+    if (!piece) {
+      return false;
+    }
+
+    if (piece.type === "q") {
+      return true;
+    }
+
+    return isStraightDirection(fileStep, rankStep) ? piece.type === "r" : piece.type === "b";
+  }
+
+  function isValuableShieldTarget(piece) {
+    return Boolean(piece && (piece.type === "k" || piece.type === "q" || piece.type === "r"));
+  }
+
+  function getShieldPenaltyForPiece(pieceOrType) {
+    const type = typeof pieceOrType === "string" ? pieceOrType : pieceOrType && pieceOrType.type;
+    if (type === "k") {
+      return 5000;
+    }
+    if (type === "q") {
+      return 1500;
+    }
+    if (type === "r") {
+      return 800;
+    }
+    if (type === "b" || type === "n") {
+      return 350;
+    }
+    return 0;
+  }
+
+  function makeShieldResponsibility(attackerSquare, attackerPiece, shieldSquare, shieldPiece, valuableSquare, valuablePiece, lineType) {
+    return {
+      exposes: true,
+      shieldSquare: shieldSquare,
+      shieldPiece: shieldPiece,
+      valuableSquare: valuableSquare,
+      valuablePiece: valuablePiece.type,
+      valuableColor: valuablePiece.color,
+      attackerSquare: attackerSquare,
+      attackerPiece: attackerPiece.type,
+      lineType: lineType,
+      penalty: getShieldPenaltyForPiece(valuablePiece)
+    };
+  }
+
+  function findLineShieldResponsibilities(game, color) {
+    if (!game || typeof game.board !== "function") {
+      return [];
+    }
+
+    const opponentColor = oppositeColor(color);
+    const directions = [
+      [1, 0], [-1, 0], [0, 1], [0, -1],
+      [1, 1], [1, -1], [-1, 1], [-1, -1]
+    ];
+    const responsibilities = [];
+    const board = game.board();
+
+    board.forEach(function (row, rowIndex) {
+      row.forEach(function (piece, colIndex) {
+        if (!piece || piece.color !== opponentColor || !["b", "r", "q"].includes(piece.type)) {
+          return;
+        }
+
+        const attackerSquare = boardArraySquare(rowIndex, colIndex);
+        const attackerCoords = coordsFromSquare(attackerSquare);
+        directions.forEach(function (direction) {
+          const fileStep = direction[0];
+          const rankStep = direction[1];
+          if (!isSliderForDirection(piece, fileStep, rankStep)) {
+            return;
+          }
+
+          let possibleShield = null;
+          let file = attackerCoords.file + fileStep;
+          let rank = attackerCoords.rank + rankStep;
+          while (file >= 0 && file <= 7 && rank >= 0 && rank <= 7) {
+            const square = squareFromCoords(file, rank);
+            const seenPiece = getPieceAt(game, square);
+
+            if (seenPiece) {
+              if (!possibleShield) {
+                if (seenPiece.color === color) {
+                  possibleShield = {
+                    square: square,
+                    piece: seenPiece
+                  };
+                  file += fileStep;
+                  rank += rankStep;
+                  continue;
+                }
+                break;
+              }
+
+              if (seenPiece.color === color && isValuableShieldTarget(seenPiece)) {
+                responsibilities.push(makeShieldResponsibility(
+                  attackerSquare,
+                  piece,
+                  possibleShield.square,
+                  possibleShield.piece,
+                  square,
+                  seenPiece,
+                  isStraightDirection(fileStep, rankStep) ? "straight" : "diagonal"
+                ));
+              }
+              break;
+            }
+
+            file += fileStep;
+            rank += rankStep;
+          }
+        });
+      });
+    });
+
+    return responsibilities;
+  }
+
+  function evaluateMoveExposesValuableBehindShield(game, move, color) {
+    if (!game || !move || !move.from || !move.to) {
+      return { exposes: false, penalty: 0 };
+    }
+
+    const responsibilities = findLineShieldResponsibilities(game, color).filter(function (item) {
+      return item.shieldSquare === move.from;
+    });
+
+    if (!responsibilities.length) {
+      return { exposes: false, penalty: 0 };
+    }
+
+    const relevant = responsibilities.slice().sort(function (a, b) {
+      return b.penalty - a.penalty;
+    });
+    let applied = null;
+
+    try {
+      applied = game.move({
+        from: move.from,
+        to: move.to,
+        promotion: move.promotion || "q"
+      });
+
+      if (!applied) {
+        return { exposes: false, penalty: 0 };
+      }
+
+      for (let index = 0; index < relevant.length; index++) {
+        const exposure = relevant[index];
+        const valuablePiece = getPieceAt(game, exposure.valuableSquare);
+        const attackerPiece = getPieceAt(game, exposure.attackerSquare);
+
+        if (!valuablePiece || valuablePiece.color !== color || valuablePiece.type !== exposure.valuablePiece) {
+          continue;
+        }
+
+        if (!attackerPiece || attackerPiece.color === color || attackerPiece.type !== exposure.attackerPiece) {
+          continue;
+        }
+
+        if (doesPieceAttackSquare(game, exposure.attackerSquare, attackerPiece, exposure.valuableSquare)) {
+          return {
+            exposes: true,
+            shieldSquare: exposure.shieldSquare,
+            valuableSquare: exposure.valuableSquare,
+            valuablePiece: exposure.valuablePiece,
+            valuableColor: color,
+            attackerSquare: exposure.attackerSquare,
+            attackerPiece: exposure.attackerPiece,
+            lineType: exposure.lineType,
+            penalty: exposure.penalty
+          };
+        }
+      }
+    } finally {
+      if (applied && typeof game.undo === "function") {
+        game.undo();
+      }
+    }
+
+    return { exposes: false, penalty: 0 };
+  }
+
   root.BeeVision = {
     PIECE_VALUES: PIECE_VALUES,
     oppositeColor: oppositeColor,
@@ -387,6 +577,9 @@
     getSquareDefenders: getSquareDefenders,
     getAttackersToSquare: getAttackersToSquare,
     getCheapestAttackerToSquare: getCheapestAttackerToSquare,
-    buildBoardVisionMap: buildBoardVisionMap
+    buildBoardVisionMap: buildBoardVisionMap,
+    findLineShieldResponsibilities: findLineShieldResponsibilities,
+    evaluateMoveExposesValuableBehindShield: evaluateMoveExposesValuableBehindShield,
+    getPinShieldPenalty: getShieldPenaltyForPiece
   };
 })(typeof self !== "undefined" ? self : window);

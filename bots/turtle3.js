@@ -63,6 +63,23 @@
     return window.Turtle3BotContext;
   }
 
+  function getTurtle3Vision() {
+    if (typeof window !== "undefined" && window.BeeVision) {
+      return window.BeeVision;
+    }
+
+    return typeof globalThis !== "undefined" ? globalThis.BeeVision : null;
+  }
+
+  function evaluateTurtle3PinShieldExposure(chessGame, move, color) {
+    const vision = getTurtle3Vision();
+    if (vision && typeof vision.evaluateMoveExposesValuableBehindShield === "function") {
+      return vision.evaluateMoveExposesValuableBehindShield(chessGame, move, color);
+    }
+
+    return { exposes: false, penalty: 0 };
+  }
+
   function boardArraySquare(row, col) {
     return "abcdefgh"[col] + (8 - row);
   }
@@ -1180,6 +1197,7 @@
     const botWasInCheck = game.in_check();
     const movingValue = pieceValues[movingPiece.type] || 0;
     const targetValue = pieceValues[move.captured] || 0;
+    const shieldExposure = evaluateTurtle3PinShieldExposure(game, move, botColor);
     const targetWasHanging = move.captured ? isPieceHanging(game, move.to, opponentColor) : false;
     const postMoveThreatProfile = getPostMoveThreatProfile(game, move, botColor);
     const threatenedPiecesBefore = findThreatenedPieces(game, botColor, ["q", "r", "b", "n"]);
@@ -1226,6 +1244,10 @@
 
     if (move.captured && targetValue < movingValue && postMoveThreatProfile && postMoveThreatProfile.isActuallyInDanger) {
       score -= 55 + (movingValue - targetValue) * 24;
+    }
+
+    if (shieldExposure.exposes) {
+      score -= shieldExposure.penalty || 1200;
     }
 
     score += scoreTurtle3Intent(move);

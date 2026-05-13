@@ -7,6 +7,7 @@
   const RESULTS = new Set(["1-0", "0-1", "1/2-1/2", "*"]);
   const REPLAY_STORAGE_KEY = "ichessReplayReview.v1";
   const REPLAY_STORAGE_VERSION = 1;
+  const REPLAY_HISTORY_HANDOFF_KEY = "ichessReplayHandoff.v1";
   const PIECES = {
     w: { k: "\u265a", q: "\u265b", r: "\u265c", b: "\u265d", n: "\u265e", p: "\u265f" },
     b: { k: "\u265a", q: "\u265b", r: "\u265c", b: "\u265d", n: "\u265e", p: "\u265f" }
@@ -145,6 +146,14 @@
       unmatchedComment: "Không khớp được nhận xét với nước đi."
     }
   };
+
+  EXTRA_TEXT.vi = Object.assign(EXTRA_TEXT.vi || {}, {
+    openedHistoryInReplay: "Đã mở ván từ lịch sử."
+  });
+
+  EXTRA_TEXT.en = Object.assign(EXTRA_TEXT.en || {}, {
+    openedHistoryInReplay: "Opened game from history."
+  });
 
   const STORAGE_TEXT = {
     vi: {
@@ -444,14 +453,68 @@
       return true;
     } catch (error) {
       removeSavedReplaySession();
-      state.parsedMoves = [];
-      state.currentPlyIndex = 0;
-      setParseStatus(t("savedReviewRestoreFailed"), "error");
-      renderAll();
+      resetReplayToSafeStartPosition(t("savedReviewRestoreFailed"), "error");
       return false;
     } finally {
       isRestoringReplaySession = false;
     }
+  }
+
+  function consumeReplayHistoryHandoff() {
+    if (!canUseReplayStorage()) {
+      return false;
+    }
+
+    let raw = "";
+    try {
+      raw = root.localStorage.getItem(REPLAY_HISTORY_HANDOFF_KEY);
+      if (!raw) {
+        return false;
+      }
+      root.localStorage.removeItem(REPLAY_HISTORY_HANDOFF_KEY);
+    } catch (error) {
+      return false;
+    }
+
+    try {
+      const handoff = JSON.parse(raw);
+      if (!handoff || handoff.source !== "history" || !handoff.inputText) {
+        throw new Error("Invalid replay handoff");
+      }
+
+      const input = document.getElementById("notationInput");
+      const inputSelect = document.getElementById("inputNotationSelect");
+      const outputSelect = document.getElementById("outputNotationSelect");
+      const inputNotation = ["AUTO", "EN", "VI"].includes(handoff.inputNotation) ? handoff.inputNotation : "AUTO";
+      const outputNotation = ["EN", "VI"].includes(handoff.outputNotation) ? handoff.outputNotation : (inputNotation === "VI" ? "VI" : "EN");
+      state.language = handoff.language === "en" ? "en" : handoff.language === "vi" ? "vi" : state.language;
+      updateReplayLanguageUI();
+
+      if (input) {
+        input.value = String(handoff.inputText || "");
+      }
+      if (inputSelect) {
+        inputSelect.value = inputNotation;
+      }
+      if (outputSelect) {
+        outputSelect.value = outputNotation;
+      }
+      state.outputLocale = outputNotation;
+
+      if (loadGameFromInput()) {
+        setParseStatus(t("openedHistoryInReplay"), "success");
+        scheduleSaveReplaySession();
+        return true;
+      }
+      return true;
+    } catch (error) {
+      console.warn("Could not consume replay handoff:", error);
+      resetReplayToSafeStartPosition(t("savedReviewRestoreFailed"), "error");
+      return true;
+    }
+
+    resetReplayToSafeStartPosition(t("savedReviewRestoreFailed"), "error");
+    return true;
   }
 
   function t(key, values) {
@@ -1502,6 +1565,17 @@
     scrollCurrentMoveIntoView();
   }
 
+  function resetReplayToSafeStartPosition(message, kind) {
+    state.parsedMoves = [];
+    state.currentPlyIndex = 0;
+    clearReplayBoardAnnotations();
+    applyBoardTheme();
+    renderAll();
+    if (message) {
+      setParseStatus(message, kind || "error");
+    }
+  }
+
   function goToPly(ply) {
     const nextPly = Math.max(0, Math.min(ply, state.parsedMoves.length));
     if (nextPly !== state.currentPlyIndex) {
@@ -1548,6 +1622,7 @@
       }
       renderAll();
       scheduleSaveReplaySession();
+      return true;
     } catch (error) {
       clearReplayBoardAnnotations();
       state.parsedMoves = [];
@@ -1555,6 +1630,7 @@
       setParseStatus(error && error.message ? error.message : String(error), "error");
       renderAll();
       scheduleSaveReplaySession();
+      return false;
     }
   }
 
@@ -1846,8 +1922,9 @@
     state.replayGame = new root.Chess();
     renderCoordinates();
     bindEvents();
-    if (!restoreReplaySession()) {
-      applyBoardTheme();
+    applyBoardTheme();
+    renderAll();
+    if (!consumeReplayHistoryHandoff() && !restoreReplaySession()) {
       renderAll();
     }
   }

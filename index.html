@@ -111,6 +111,25 @@
         </div>
       </aside>
     </section>
+    <div id="gameHistoryModal" class="game-history-modal hidden" aria-live="polite">
+      <div class="game-history-modal__card" role="dialog" aria-modal="true" aria-labelledby="gameHistoryModalTitle">
+        <div class="game-history-modal__header">
+          <h2 id="gameHistoryModalTitle">Lịch sử ván</h2>
+        </div>
+        <div class="game-history-profile-row">
+          <label class="game-history-profile-field" for="gameHistoryProfileSelect">
+            <span id="gameHistoryProfileLabel">Hồ sơ</span>
+            <select id="gameHistoryProfileSelect"></select>
+          </label>
+          <button id="addProfileButton" type="button">Thêm hồ sơ</button>
+        </div>
+        <div id="gameHistoryList" class="game-history-list"></div>
+        <div class="game-history-modal__actions">
+          <button id="gameHistoryClearAllButton" type="button">Xóa toàn bộ</button>
+          <button id="gameHistoryCloseButton" type="button">Đóng</button>
+        </div>
+      </div>
+    </div>
   </main>
 </body>
 </html>

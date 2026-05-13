@@ -64,6 +64,7 @@
     ALLOWS_FORK: "ALLOWS_FORK",
     ALLOWS_SKEWER: "ALLOWS_SKEWER",
     ALLOWS_DISCOVERED_ATTACK: "ALLOWS_DISCOVERED_ATTACK",
+    EXPOSES_VALUABLE_BEHIND_SHIELD: "EXPOSES_VALUABLE_BEHIND_SHIELD",
     BAD_CHECK_RESPONSE: "BAD_CHECK_RESPONSE",
     BAD_BLOCK_CHECK: "BAD_BLOCK_CHECK",
     BAD_KING_MOVE: "BAD_KING_MOVE",
@@ -2409,6 +2410,14 @@
 
     const attackers = getAttackersToSquare(game, square, color, cache);
     return attackers.length ? attackers[0] : null;
+  }
+
+  function evaluateBee3PinShieldExposure(game, move, botColor) {
+    if (root.BeeVision && typeof root.BeeVision.evaluateMoveExposesValuableBehindShield === "function") {
+      return root.BeeVision.evaluateMoveExposesValuableBehindShield(game, move, botColor);
+    }
+
+    return { exposes: false, penalty: 0 };
   }
 
   function sortVisionUnits(units) {
@@ -8605,6 +8614,11 @@
       rejectMove(trace, REJECTION_REASONS.BAD_CAPTURE_SEE_NEGATIVE);
     }
 
+    const shieldExposure = evaluateBee3PinShieldExposure(game, legalMove, botColor);
+    if (shieldExposure.exposes) {
+      rejectMove(trace, REJECTION_REASONS.EXPOSES_VALUABLE_BEHIND_SHIELD);
+    }
+
     if ((sourceLabel !== "CHECK_RESPONSE" &&
       sourceLabel !== "OWN_MATE_IN_ONE" &&
       sourceLabel !== "STOP_OPPONENT_MATE" &&
@@ -8689,6 +8703,7 @@
         REJECTION_REASONS.BAD_RECAPTURE_WITH_QUEEN,
         REJECTION_REASONS.BAD_EXCHANGE_BALANCE,
         REJECTION_REASONS.BAD_CAPTURE_SEE_NEGATIVE,
+        REJECTION_REASONS.EXPOSES_VALUABLE_BEHIND_SHIELD,
         REJECTION_REASONS.IGNORES_MATERIAL_EMERGENCY,
         REJECTION_REASONS.STALEMATE_RISK,
         REJECTION_REASONS.INSUFFICIENT_MATERIAL_DRAW_RISK,
@@ -9658,6 +9673,14 @@
     if (verboseMove.captured && captureSequenceLosesMaterialClearly(game, verboseMove, botColor)) {
       addUnique(hardReasons, [REJECTION_REASONS.BAD_CAPTURE_SEE_NEGATIVE]);
       addUnique(trace.reasons, [REJECTION_REASONS.BAD_CAPTURE_SEE_NEGATIVE]);
+    }
+
+    const shieldExposure = safeCall({ exposes: false, penalty: 0 }, function () {
+      return evaluateBee3PinShieldExposure(game, verboseMove, botColor);
+    });
+    if (shieldExposure.exposes) {
+      addUnique(hardReasons, [REJECTION_REASONS.EXPOSES_VALUABLE_BEHIND_SHIELD]);
+      addUnique(trace.reasons, [REJECTION_REASONS.EXPOSES_VALUABLE_BEHIND_SHIELD]);
     }
 
     const hanging = safeCall({ hanging: false, reasons: [] }, function () {

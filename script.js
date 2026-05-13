@@ -77,6 +77,14 @@ document.addEventListener("DOMContentLoaded", function () {
   const gameHistoryButton = document.getElementById("gameHistoryButton");
   const gameHistoryTitle = document.getElementById("gameHistoryTitle");
   const gameHistorySubtitle = document.getElementById("gameHistorySubtitle");
+  const gameHistoryModal = document.getElementById("gameHistoryModal");
+  const gameHistoryModalTitle = document.getElementById("gameHistoryModalTitle");
+  const gameHistoryProfileLabel = document.getElementById("gameHistoryProfileLabel");
+  const gameHistoryProfileSelect = document.getElementById("gameHistoryProfileSelect");
+  const addProfileButton = document.getElementById("addProfileButton");
+  const gameHistoryCloseButton = document.getElementById("gameHistoryCloseButton");
+  const gameHistoryList = document.getElementById("gameHistoryList");
+  const gameHistoryClearAllButton = document.getElementById("gameHistoryClearAllButton");
   const rankCoordinates = document.getElementById("rankCoordinates");
   const fileCoordinates = document.getElementById("fileCoordinates");
   const DEBUG_CLICK_TO_MOVE = false;
@@ -152,6 +160,7 @@ document.addEventListener("DOMContentLoaded", function () {
   let gameOverReviewDismissed = false;
   let isRestoringMainGameSession = false;
   let mainGameSaveTimer = null;
+  let savedCurrentGameHistoryId = null;
 
   const circles = new Set();
   const arrows = new Set();
@@ -225,6 +234,11 @@ document.addEventListener("DOMContentLoaded", function () {
   const BOARD_THEME_STORAGE_KEY = "ichessBoardTheme";
   const MAIN_GAME_STORAGE_KEY = "ichessMainGame.v1";
   const MAIN_GAME_STORAGE_VERSION = 1;
+  const MAIN_GAME_HISTORY_STORAGE_KEY = "ichessGameHistory.v1";
+  const MAIN_GAME_HISTORY_LIMIT = 50;
+  const PLAYER_PROFILES_STORAGE_KEY = "ichessPlayerProfiles.v1";
+  const CURRENT_PROFILE_STORAGE_KEY = "ichessCurrentProfile.v1";
+  const REPLAY_HISTORY_HANDOFF_KEY = "ichessReplayHandoff.v1";
   const BOARD_THEMES = {
     classic: {
       boardLight: "#eed7ad",
@@ -485,7 +499,16 @@ document.addEventListener("DOMContentLoaded", function () {
       savedMainGameRestoreFailed: "Không khôi phục được ván đang lưu.",
       gameHistory: "Lịch sử ván",
       gameHistorySubtitle: "Xem các ván đã lưu",
-      gameHistoryComingSoon: "Lịch sử ván sẽ được thêm ở phase sau."
+      gameHistoryEmpty: "Chưa có ván nào được lưu.",
+      gameHistoryClearAll: "Xóa toàn bộ",
+      gameHistoryClose: "Đóng",
+      gameHistoryDelete: "Xóa",
+      gameHistoryCopy: "Copy",
+      gameHistoryCopied: "Đã copy biên bản ván.",
+      gameHistoryCleared: "Đã xóa toàn bộ lịch sử ván.",
+      gameHistoryDeleted: "Đã xóa ván khỏi lịch sử.",
+      gameHistoryClearConfirm: "Xóa toàn bộ lịch sử ván?",
+      movesCount: "{count} nước"
     },
     en: {
       reviewTool: "Game Review",
@@ -495,9 +518,40 @@ document.addEventListener("DOMContentLoaded", function () {
       savedMainGameRestoreFailed: "Could not restore saved game.",
       gameHistory: "Game History",
       gameHistorySubtitle: "View saved games",
-      gameHistoryComingSoon: "Game history will be added in a later phase."
+      gameHistoryEmpty: "No saved games yet.",
+      gameHistoryClearAll: "Clear all",
+      gameHistoryClose: "Close",
+      gameHistoryDelete: "Delete",
+      gameHistoryCopy: "Copy",
+      gameHistoryCopied: "Copied game notation.",
+      gameHistoryCleared: "Cleared game history.",
+      gameHistoryDeleted: "Deleted game from history.",
+      gameHistoryClearConfirm: "Clear all game history?",
+      movesCount: "{count} moves"
     }
   };
+
+  Object.assign(extraTranslations.vi, {
+    profile: "Hồ sơ",
+    allProfiles: "Tất cả hồ sơ",
+    defaultProfileName: "Máy này",
+    addProfile: "Thêm hồ sơ",
+    enterProfileName: "Nhập tên hồ sơ",
+    profileCreated: "Đã thêm hồ sơ.",
+    historyReview: "Phân tích",
+    openedHistoryInReplay: "Đang mở ván trong trang phân tích..."
+  });
+
+  Object.assign(extraTranslations.en, {
+    profile: "Profile",
+    allProfiles: "All profiles",
+    defaultProfileName: "This device",
+    addProfile: "Add profile",
+    enterProfileName: "Enter profile name",
+    profileCreated: "Profile added.",
+    historyReview: "Review",
+    openedHistoryInReplay: "Opening game in review page..."
+  });
 
   function loadLanguage() {
     try {
@@ -610,6 +664,22 @@ document.addEventListener("DOMContentLoaded", function () {
     if (gameHistorySubtitle) {
       gameHistorySubtitle.textContent = t("gameHistorySubtitle");
     }
+    if (gameHistoryModalTitle) {
+      gameHistoryModalTitle.textContent = t("gameHistory");
+    }
+    if (gameHistoryCloseButton) {
+      gameHistoryCloseButton.textContent = t("gameHistoryClose");
+    }
+    if (gameHistoryClearAllButton) {
+      gameHistoryClearAllButton.textContent = t("gameHistoryClearAll");
+    }
+    if (gameHistoryProfileLabel) {
+      gameHistoryProfileLabel.textContent = t("profile");
+    }
+    if (addProfileButton) {
+      addProfileButton.textContent = t("addProfile");
+    }
+    updateGameHistoryProfileSelect();
     movesTitle.textContent = t("moves");
     if (copyHistoryButton) {
       copyHistoryButton.textContent = "📋";
@@ -668,6 +738,9 @@ document.addEventListener("DOMContentLoaded", function () {
     updateModeControls();
     updateMaterialAdvantage();
     updateReplayBanner();
+    if (gameHistoryModal && !gameHistoryModal.classList.contains("hidden")) {
+      renderGameHistoryModal();
+    }
     if (gameOverOverlay && !gameOverOverlay.classList.contains("hidden")) {
       const info = getGameOverInfo(game);
 
@@ -874,6 +947,7 @@ document.addEventListener("DOMContentLoaded", function () {
       isGameOver: isTurtle1Mode() ? turtleGameOver : gameOverInfo.isGameOver,
       gameOverInfo: cloneForMainGameStorage(gameOverInfo, null),
       gameOverReviewDismissed: gameOverReviewDismissed,
+      savedCurrentGameHistoryId: savedCurrentGameHistoryId,
       history: cloneForMainGameStorage(game.history({ verbose: true }), []),
       redoStack: cloneForMainGameStorage(redoStack, []),
       turtleMoveHistory: cloneForMainGameStorage(turtleMoveHistory, []),
@@ -1065,6 +1139,7 @@ document.addEventListener("DOMContentLoaded", function () {
       turtle2WarningKingSquare = savedData.turtle2WarningKingSquare || null;
       turtle2PenaltyKingSquare = savedData.turtle2PenaltyKingSquare || null;
       gameOverReviewDismissed = Boolean(savedData.gameOverReviewDismissed);
+      savedCurrentGameHistoryId = savedData.savedCurrentGameHistoryId || null;
       undoCount = Number(savedData.undoCount) || 0;
       lastBotMove = cloneForMainGameStorage(savedData.lastBotMove, null);
       lastMove = cloneForMainGameStorage(savedData.lastMove, null);
@@ -1104,6 +1179,535 @@ document.addEventListener("DOMContentLoaded", function () {
       return false;
     } finally {
       isRestoringMainGameSession = false;
+    }
+  }
+
+  function getDefaultProfile() {
+    return {
+      id: "default",
+      name: t("defaultProfileName"),
+      createdAt: new Date(0).toISOString()
+    };
+  }
+
+  function normalizePlayerProfile(profile) {
+    if (!profile || typeof profile !== "object") {
+      return null;
+    }
+
+    const id = String(profile.id || "").trim();
+    const name = String(profile.name || "").trim();
+    if (!id || !name) {
+      return null;
+    }
+
+    return {
+      id: id,
+      name: name,
+      createdAt: profile.createdAt || new Date().toISOString()
+    };
+  }
+
+  function loadPlayerProfiles() {
+    let profiles = [];
+
+    try {
+      const raw = localStorage.getItem(PLAYER_PROFILES_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      profiles = Array.isArray(parsed) ? parsed.map(normalizePlayerProfile).filter(Boolean) : [];
+    } catch (error) {
+      console.warn("Could not read player profiles:", error);
+      profiles = [];
+    }
+
+    const hasDefault = profiles.some(function (profile) {
+      return profile.id === "default";
+    });
+    if (!hasDefault) {
+      profiles.unshift(getDefaultProfile());
+    }
+
+    return profiles;
+  }
+
+  function savePlayerProfiles(profiles) {
+    try {
+      localStorage.setItem(PLAYER_PROFILES_STORAGE_KEY, JSON.stringify(profiles));
+    } catch (error) {
+      console.warn("Could not save player profiles:", error);
+    }
+  }
+
+  function getCurrentProfileId() {
+    try {
+      const savedId = localStorage.getItem(CURRENT_PROFILE_STORAGE_KEY);
+      const profiles = loadPlayerProfiles();
+      if (profiles.some(function (profile) { return profile.id === savedId; })) {
+        return savedId;
+      }
+    } catch (error) {
+      // Fall through to default.
+    }
+    return "default";
+  }
+
+  function setCurrentProfileId(profileId) {
+    try {
+      localStorage.setItem(CURRENT_PROFILE_STORAGE_KEY, profileId || "default");
+    } catch (error) {
+      console.warn("Could not save current profile:", error);
+    }
+  }
+
+  function getCurrentProfile() {
+    const profiles = loadPlayerProfiles();
+    const currentId = getCurrentProfileId();
+    return profiles.find(function (profile) {
+      return profile.id === currentId;
+    }) || getDefaultProfile();
+  }
+
+  function getHistoryItemProfile(item) {
+    const profiles = loadPlayerProfiles();
+    const profileId = item && item.profileId ? String(item.profileId) : "default";
+    const profile = profiles.find(function (candidate) {
+      return candidate.id === profileId;
+    });
+
+    if (profile) {
+      return profile;
+    }
+
+    return {
+      id: profileId || "default",
+      name: item && item.profileName ? String(item.profileName) : t("defaultProfileName"),
+      createdAt: ""
+    };
+  }
+
+  function getSelectedHistoryProfileFilter() {
+    if (!gameHistoryProfileSelect || !gameHistoryProfileSelect.value) {
+      return getCurrentProfileId();
+    }
+    return gameHistoryProfileSelect.value;
+  }
+
+  function updateGameHistoryProfileSelect() {
+    if (!gameHistoryProfileSelect) {
+      return;
+    }
+
+    const previousValue = gameHistoryProfileSelect.value || getCurrentProfileId();
+    const profiles = loadPlayerProfiles();
+    gameHistoryProfileSelect.innerHTML = "";
+
+    const allOption = document.createElement("option");
+    allOption.value = "all";
+    allOption.textContent = t("allProfiles");
+    gameHistoryProfileSelect.appendChild(allOption);
+
+    profiles.forEach(function (profile) {
+      const option = document.createElement("option");
+      option.value = profile.id;
+      option.textContent = profile.id === "default" ? t("defaultProfileName") : profile.name;
+      gameHistoryProfileSelect.appendChild(option);
+    });
+
+    const nextValue = Array.prototype.some.call(gameHistoryProfileSelect.options, function (option) {
+      return option.value === previousValue;
+    }) ? previousValue : getCurrentProfileId();
+    gameHistoryProfileSelect.value = nextValue;
+  }
+
+  function addPlayerProfile() {
+    if (typeof window.prompt !== "function") {
+      return;
+    }
+
+    const name = String(window.prompt(t("enterProfileName")) || "").trim();
+    if (!name) {
+      return;
+    }
+
+    const profiles = loadPlayerProfiles();
+    const profile = {
+      id: "profile-" + Date.now() + "-" + profiles.length,
+      name: name,
+      createdAt: new Date().toISOString()
+    };
+
+    profiles.push(profile);
+    savePlayerProfiles(profiles);
+    setCurrentProfileId(profile.id);
+    updateGameHistoryProfileSelect();
+    if (gameHistoryProfileSelect) {
+      gameHistoryProfileSelect.value = profile.id;
+    }
+    renderGameHistoryModal();
+    showTemporaryStatus("profileCreated", {}, 1200);
+  }
+
+  function loadGameHistoryItems() {
+    try {
+      const raw = localStorage.getItem(MAIN_GAME_HISTORY_STORAGE_KEY);
+      if (!raw) {
+        return [];
+      }
+
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter(function (item) {
+        return item && item.id && item.savedAt;
+      }) : [];
+    } catch (error) {
+      console.warn("Could not read game history:", error);
+      try {
+        localStorage.removeItem(MAIN_GAME_HISTORY_STORAGE_KEY);
+      } catch (storageError) {
+        // Ignore secondary storage failures.
+      }
+      return [];
+    }
+  }
+
+  function saveGameHistoryItems(items) {
+    const safeItems = Array.isArray(items) ? items.slice(0, MAIN_GAME_HISTORY_LIMIT) : [];
+
+    try {
+      localStorage.setItem(MAIN_GAME_HISTORY_STORAGE_KEY, JSON.stringify(safeItems));
+    } catch (error) {
+      console.warn("Could not save game history:", error);
+    }
+  }
+
+  function getModeLabelForHistory(mode, locale) {
+    const labels = {
+      vi: {
+        local: "2 người cùng máy",
+        bot: "Người chơi vs Máy",
+        "turtle-newborn": "Turtle 1 - Sơ sinh",
+        "turtle-standard": "Turtle 1 - Thi lên lớp",
+        "turtle-2": "Turtle 2 - Thi lên lớp",
+        "turtle-3": "Turtle 3 - Thi lên lớp",
+        "bee-1": "Bee 1 - Thi lên lớp",
+        "bee-2": "Bee 2 - Thi lên lớp",
+        "bee-3": "Bee 3 - Boss cuối"
+      },
+      en: {
+        local: "Local 2 Players",
+        bot: "Player vs Bot",
+        "turtle-newborn": "Turtle 1 - Newborn",
+        "turtle-standard": "Turtle 1 - Promotion Test",
+        "turtle-2": "Turtle 2 - Promotion Test",
+        "turtle-3": "Turtle 3 - Promotion Test",
+        "bee-1": "Bee 1 - Test",
+        "bee-2": "Bee 2 - Test",
+        "bee-3": "Bee 3 - Final Boss"
+      }
+    };
+
+    const dictionary = labels[locale] || labels.en;
+    return dictionary[mode] || mode || "Unknown";
+  }
+
+  function getResultLabelsForHistory(reason, winnerColor) {
+    if (winnerColor === "w") {
+      return {
+        resultVi: "Trắng thắng",
+        resultEn: "White wins"
+      };
+    }
+
+    if (winnerColor === "b") {
+      return {
+        resultVi: "Đen thắng",
+        resultEn: "Black wins"
+      };
+    }
+
+    return {
+      resultVi: "Hòa",
+      resultEn: "Draw"
+    };
+  }
+
+  function getWinnerColorFromGameOverInfo(info) {
+    if (!info || !info.winner) {
+      return null;
+    }
+
+    return info.winner === "white" ? "w" : info.winner === "black" ? "b" : null;
+  }
+
+  function buildMoveHistoryTextForLocale(locale, historyInput) {
+    const history = historyInput || (isTurtle1Mode() ? turtleMoveHistory : game.history({ verbose: true }));
+    const lines = [];
+
+    for (let index = 0; index < history.length; index += 2) {
+      const whiteSan = history[index] && history[index].san ? formatMoveSAN(history[index].san, locale) : "";
+      const blackSan = history[index + 1] && history[index + 1].san ? formatMoveSAN(history[index + 1].san, locale) : "";
+      const line = Math.floor(index / 2) + 1 + ". " + whiteSan + (blackSan ? " " + blackSan : "");
+      lines.push(line.trim());
+    }
+
+    return lines.join("\n");
+  }
+
+  function createCompletedGameHistoryItem(reason, winnerColor) {
+    const history = isTurtle1Mode() ? turtleMoveHistory.slice() : game.history({ verbose: true });
+    const resultLabels = getResultLabelsForHistory(reason, winnerColor);
+    const savedAt = new Date().toISOString();
+    const finalFen = game.fen();
+    const profile = getCurrentProfile();
+
+    return {
+      id: savedAt.replace(/[^0-9A-Za-z]/g, "") + "-" + history.length + "-" + finalFen.length,
+      savedAt: savedAt,
+      mode: currentMode,
+      modeLabelVi: getModeLabelForHistory(currentMode, "vi"),
+      modeLabelEn: getModeLabelForHistory(currentMode, "en"),
+      profileId: profile.id,
+      profileName: profile.name,
+      playerColor: playerColor,
+      result: resultLabels.resultEn,
+      resultVi: resultLabels.resultVi,
+      resultEn: resultLabels.resultEn,
+      reason: reason || "unknown",
+      moveCount: Math.ceil(history.length / 2),
+      plyCount: history.length,
+      notationLocale: notationLocale,
+      movesTextEn: buildMoveHistoryTextForLocale("EN", history),
+      movesTextVi: buildMoveHistoryTextForLocale("VI", history),
+      finalFen: finalFen,
+      turtleMoveHistory: isTurtle1Mode() ? cloneForMainGameStorage(turtleMoveHistory, []) : [],
+      source: "main"
+    };
+  }
+
+  function saveCompletedGameToHistory(reason, winnerColor) {
+    if (isRestoringMainGameSession || savedCurrentGameHistoryId) {
+      return;
+    }
+
+    const item = createCompletedGameHistoryItem(reason, winnerColor);
+    const items = loadGameHistoryItems().filter(function (existing) {
+      return existing.id !== item.id;
+    });
+
+    items.unshift(item);
+    saveGameHistoryItems(items.slice(0, MAIN_GAME_HISTORY_LIMIT));
+    savedCurrentGameHistoryId = item.id;
+    scheduleSaveMainGameSession();
+  }
+
+  function formatHistoryDate(savedAt) {
+    const date = new Date(savedAt);
+
+    if (Number.isNaN(date.getTime())) {
+      return savedAt || "";
+    }
+
+    if (language === "vi") {
+      return date.toLocaleString("vi-VN", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit"
+      });
+    }
+
+    return date.toLocaleString("en-CA", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit"
+    });
+  }
+
+  function copyTextToClipboard(text, successKey, failKey) {
+    const onSuccess = function () {
+      showTemporaryStatus(successKey, {}, 1200);
+    };
+    const onFail = function (error) {
+      console.warn("Copy failed:", error);
+      if (typeof window.prompt === "function") {
+        window.prompt(t("copyMoves"), text);
+      } else {
+        showTemporaryStatus(failKey || "copyMovesFail", {}, 1400);
+      }
+    };
+
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      navigator.clipboard.writeText(text).then(onSuccess).catch(onFail);
+      return;
+    }
+
+    try {
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.setAttribute("readonly", "readonly");
+      textarea.style.position = "fixed";
+      textarea.style.left = "-9999px";
+      document.body.appendChild(textarea);
+      textarea.select();
+      if (document.execCommand && document.execCommand("copy")) {
+        onSuccess();
+      } else {
+        onFail(new Error("document.execCommand copy returned false"));
+      }
+      document.body.removeChild(textarea);
+    } catch (error) {
+      onFail(error);
+    }
+  }
+
+  function copyHistoryItemNotation(item) {
+    const text = getCurrentNotationLocale() === "VI" ? item.movesTextVi || item.movesTextEn : item.movesTextEn || item.movesTextVi;
+
+    copyTextToClipboard(text || "", "gameHistoryCopied", "copyMovesFail");
+  }
+
+  function openHistoryItemInReplay(item) {
+    const outputNotation = getCurrentNotationLocale();
+    const inputText = outputNotation === "VI" ? item.movesTextVi || item.movesTextEn : item.movesTextEn || item.movesTextVi;
+    const modeLabel = language === "vi" ? item.modeLabelVi || item.mode : item.modeLabelEn || item.mode;
+    const resultLabel = language === "vi" ? item.resultVi || item.result : item.resultEn || item.result;
+    const profile = getHistoryItemProfile(item);
+    const handoff = {
+      source: "history",
+      createdAt: new Date().toISOString(),
+      historyItemId: item.id,
+      profileId: profile.id,
+      profileName: profile.name,
+      inputText: inputText || "",
+      inputNotation: outputNotation,
+      outputNotation: outputNotation,
+      language: language,
+      title: profile.name + " · " + modeLabel,
+      modeLabel: modeLabel,
+      resultLabel: resultLabel
+    };
+
+    try {
+      localStorage.setItem(REPLAY_HISTORY_HANDOFF_KEY, JSON.stringify(handoff));
+      showTemporaryStatus("openedHistoryInReplay", {}, 800);
+      window.location.href = "replay/";
+    } catch (error) {
+      console.warn("Could not open history game in replay:", error);
+      copyTextToClipboard(inputText || "", "gameHistoryCopied", "copyMovesFail");
+    }
+  }
+
+  function deleteHistoryItem(id) {
+    const items = loadGameHistoryItems().filter(function (item) {
+      return item.id !== id;
+    });
+    saveGameHistoryItems(items);
+    renderGameHistoryModal();
+    showTemporaryStatus("gameHistoryDeleted", {}, 1200);
+  }
+
+  function clearAllGameHistory() {
+    if (typeof window.confirm === "function" && !window.confirm(t("gameHistoryClearConfirm"))) {
+      return;
+    }
+
+    try {
+      localStorage.removeItem(MAIN_GAME_HISTORY_STORAGE_KEY);
+    } catch (error) {
+      console.warn("Could not clear game history:", error);
+      saveGameHistoryItems([]);
+    }
+    renderGameHistoryModal();
+    showTemporaryStatus("gameHistoryCleared", {}, 1200);
+  }
+
+  function renderGameHistoryModal() {
+    if (!gameHistoryList) {
+      return;
+    }
+
+    updateGameHistoryProfileSelect();
+    const profileFilter = getSelectedHistoryProfileFilter();
+    const allItems = loadGameHistoryItems();
+    const items = profileFilter === "all" ? allItems : allItems.filter(function (item) {
+      return getHistoryItemProfile(item).id === profileFilter;
+    });
+    gameHistoryList.innerHTML = "";
+
+    if (!items.length) {
+      const empty = document.createElement("div");
+      empty.className = "game-history-empty";
+      empty.textContent = t("gameHistoryEmpty");
+      gameHistoryList.appendChild(empty);
+      return;
+    }
+
+    items.forEach(function (item) {
+      const row = document.createElement("div");
+      const meta = document.createElement("div");
+      const date = document.createElement("div");
+      const summary = document.createElement("div");
+      const actions = document.createElement("div");
+      const reviewButton = document.createElement("button");
+      const copyButton = document.createElement("button");
+      const deleteButton = document.createElement("button");
+      const modeLabel = language === "vi" ? item.modeLabelVi || item.mode : item.modeLabelEn || item.mode;
+      const resultLabel = language === "vi" ? item.resultVi || item.result : item.resultEn || item.result;
+      const profile = getHistoryItemProfile(item);
+      const profileName = profile.id === "default" ? t("defaultProfileName") : profile.name;
+      const profilePrefix = profileFilter === "all" ? profileName + " · " : "";
+
+      row.className = "game-history-item";
+      meta.className = "game-history-item__meta";
+      date.className = "game-history-item__date";
+      summary.className = "game-history-item__summary";
+      actions.className = "game-history-item__actions";
+      reviewButton.type = "button";
+      copyButton.type = "button";
+      deleteButton.type = "button";
+      reviewButton.textContent = t("historyReview");
+      copyButton.textContent = t("gameHistoryCopy");
+      deleteButton.textContent = t("gameHistoryDelete");
+      date.textContent = formatHistoryDate(item.savedAt);
+      summary.textContent = modeLabel + " · " + resultLabel + " · " + t("movesCount", { count: item.moveCount || 0 });
+
+      summary.textContent = profilePrefix + modeLabel + " · " + resultLabel + " · " + t("movesCount", { count: item.moveCount || 0 });
+
+      reviewButton.addEventListener("click", function () {
+        openHistoryItemInReplay(item);
+      });
+      copyButton.addEventListener("click", function () {
+        copyHistoryItemNotation(item);
+      });
+      deleteButton.addEventListener("click", function () {
+        deleteHistoryItem(item.id);
+      });
+
+      actions.appendChild(reviewButton);
+      actions.appendChild(copyButton);
+      actions.appendChild(deleteButton);
+      meta.appendChild(date);
+      meta.appendChild(summary);
+      row.appendChild(meta);
+      row.appendChild(actions);
+      gameHistoryList.appendChild(row);
+    });
+  }
+
+  function openGameHistoryModal() {
+    if (!gameHistoryModal) {
+      return;
+    }
+
+    renderGameHistoryModal();
+    gameHistoryModal.classList.remove("hidden");
+  }
+
+  function closeGameHistoryModal() {
+    if (gameHistoryModal) {
+      gameHistoryModal.classList.add("hidden");
     }
   }
 
@@ -2502,6 +3106,7 @@ document.addEventListener("DOMContentLoaded", function () {
       turtleEndStatusParams = {};
     }
 
+    saveCompletedGameToHistory("capture-king", winnerColor);
     showTemporaryStatus(turtleEndStatusKey, turtleEndStatusParams, 4000);
   }
 
@@ -2862,6 +3467,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function resetInteractionState() {
     gameOverReviewDismissed = false;
+    savedCurrentGameHistoryId = null;
     clearTemporaryStatus();
     clearSelection();
     clearAnnotations();
@@ -3618,6 +4224,9 @@ document.addEventListener("DOMContentLoaded", function () {
     redoStack = [];
     applyTurtle2WarningEvent(event);
     playMoveSound("check");
+    if (penaltyAfter) {
+      saveCompletedGameToHistory("capture-king", oppositeColor(playerColor));
+    }
     scheduleSaveMainGameSession();
     return true;
   }
@@ -3865,6 +4474,11 @@ document.addEventListener("DOMContentLoaded", function () {
       tryExecutePremove();
     }
 
+    const gameOverInfoAfterMove = getGameOverInfo(game);
+    if (gameOverInfoAfterMove.isGameOver) {
+      saveCompletedGameToHistory(gameOverInfoAfterMove.reasonKey || "unknown", getWinnerColorFromGameOverInfo(gameOverInfoAfterMove));
+    }
+
     if (checkAndShowGameOver()) {
       scheduleSaveMainGameSession();
       return true;
@@ -3900,6 +4514,9 @@ document.addEventListener("DOMContentLoaded", function () {
 
     hideGameOverOverlay();
     hidePromotionPicker();
+    if (getGameOverInfo(game).isGameOver || turtleGameOver || turtle2PenaltyGameOver) {
+      savedCurrentGameHistoryId = null;
+    }
 
     if (isTurtle1Mode()) {
       const undoneGroup = [];
@@ -4308,18 +4925,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function buildMoveHistoryCopyText() {
-    const history = isTurtle1Mode() ? turtleMoveHistory : game.history({ verbose: true });
-    const locale = getCurrentNotationLocale();
-    const lines = [];
-
-    for (let index = 0; index < history.length; index += 2) {
-      const whiteSan = history[index] && history[index].san ? formatMoveSAN(history[index].san, locale) : "";
-      const blackSan = history[index + 1] && history[index + 1].san ? formatMoveSAN(history[index + 1].san, locale) : "";
-      const line = Math.floor(index / 2) + 1 + ". " + whiteSan + (blackSan ? " " + blackSan : "");
-      lines.push(line.trim());
-    }
-
-    return lines.join("\n");
+    return buildMoveHistoryTextForLocale(getCurrentNotationLocale());
   }
 
   function copyMoveHistoryToClipboard() {
@@ -4958,6 +5564,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   document.addEventListener("keydown", function (event) {
     if (event.key === "Escape") {
+      closeGameHistoryModal();
       hidePromotionPicker();
       clearPremove();
       clearSelection();
@@ -5018,8 +5625,35 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   if (gameHistoryButton) {
-    gameHistoryButton.addEventListener("click", function () {
-      showTemporaryStatus("gameHistoryComingSoon", {}, 1600);
+    gameHistoryButton.addEventListener("click", openGameHistoryModal);
+  }
+
+  if (gameHistoryProfileSelect) {
+    gameHistoryProfileSelect.addEventListener("change", function () {
+      if (gameHistoryProfileSelect.value && gameHistoryProfileSelect.value !== "all") {
+        setCurrentProfileId(gameHistoryProfileSelect.value);
+      }
+      renderGameHistoryModal();
+    });
+  }
+
+  if (addProfileButton) {
+    addProfileButton.addEventListener("click", addPlayerProfile);
+  }
+
+  if (gameHistoryCloseButton) {
+    gameHistoryCloseButton.addEventListener("click", closeGameHistoryModal);
+  }
+
+  if (gameHistoryClearAllButton) {
+    gameHistoryClearAllButton.addEventListener("click", clearAllGameHistory);
+  }
+
+  if (gameHistoryModal) {
+    gameHistoryModal.addEventListener("click", function (event) {
+      if (event.target === gameHistoryModal) {
+        closeGameHistoryModal();
+      }
     });
   }
 

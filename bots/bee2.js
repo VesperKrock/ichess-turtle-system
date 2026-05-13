@@ -48,6 +48,15 @@
     return root && root.BeeVision ? root.BeeVision : null;
   }
 
+  function evaluateBee2PinShieldExposure(game, move, botColor) {
+    const vision = getBee2Vision();
+    if (vision && typeof vision.evaluateMoveExposesValuableBehindShield === "function") {
+      return vision.evaluateMoveExposesValuableBehindShield(game, move, botColor);
+    }
+
+    return { exposes: false, penalty: 0 };
+  }
+
   function createBee2VisionCache(game) {
     return {
       fen: game && typeof game.fen === "function" ? game.fen() : "",
@@ -1497,6 +1506,10 @@
     }
 
     if (moveAllowsOpponentMateInOne(game, move, botColor)) {
+      return true;
+    }
+
+    if (evaluateBee2PinShieldExposure(game, move, botColor).exposes) {
       return true;
     }
 
@@ -3290,6 +3303,8 @@
     if (move.captured && captureSequenceLosesMaterialClearly(game, move, botColor)) {
       score -= 2000;
     }
+
+    score -= evaluateBee2PinShieldExposure(game, move, botColor).penalty || 0;
 
     score += dangerReductionScore;
 

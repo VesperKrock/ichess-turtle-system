@@ -94,6 +94,15 @@
     return root && root.BeeVision ? root.BeeVision : null;
   }
 
+  function evaluateBee1PinShieldExposure(game, move, color) {
+    const vision = getBee1Vision();
+    if (vision && typeof vision.evaluateMoveExposesValuableBehindShield === "function") {
+      return vision.evaluateMoveExposesValuableBehindShield(game, move, color);
+    }
+
+    return { exposes: false, penalty: 0 };
+  }
+
   function createBee1VisionCache(game) {
     return {
       fen: game && typeof game.fen === "function" ? game.fen() : "",
@@ -1205,6 +1214,10 @@
       return "HIGH_VALUE_PIECE_UNSAFE_DESTINATION";
     }
 
+    if (evaluateBee1PinShieldExposure(game, move, color).exposes) {
+      return "EXPOSES_VALUABLE_BEHIND_SHIELD";
+    }
+
     if (isEarlyGameForDiscipline(game) && isEarlyKnightOccupation(game, move, color)) {
       return "EARLY_KNIGHT_OCCUPATION_UNSTABLE";
     }
@@ -1289,6 +1302,8 @@
       score += isSafeCapture(game, move, color) ? getPieceValue(move.captured) * 2 + getSafeMaterialCapturePriority(game, move, color) : -1400;
       score += getStaticExchangeScore(game, move, color);
     }
+
+    score -= evaluateBee1PinShieldExposure(game, move, color).penalty || 0;
 
     if (isOpeningPhase(game)) {
       const openingScore = evaluateOpeningPrinciples(game, move, color);
