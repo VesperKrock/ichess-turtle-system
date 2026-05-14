@@ -1999,6 +1999,7 @@
       });
       const attacksCapturer = occupant &&
         occupant.color === oppositeColor(botColor) &&
+        getPieceValue(occupant.type) >= Math.min(eventInfo.capturedValue, getPieceValue("n")) &&
         (movedPieceAttacksLossSquare || addedAttacker);
       if (attacksCapturer) {
         return {
@@ -2146,6 +2147,16 @@
       trace.score -= 999999;
       trace.rejected = true;
       addUnique(trace.reasons, [REJECTION_REASONS.BAD_CAPTURE_SEE_NEGATIVE]);
+    }
+
+    if (isEarlyMinorEqualTradeAfterRepeat(game, verboseMove, botColor)) {
+      trace.score -= 999999;
+      trace.rejected = true;
+      addUnique(trace.reasons, [
+        verboseMove.piece === "b" ? REJECTION_REASONS.BISHOP_SHUFFLE : REJECTION_REASONS.POINTLESS_KNIGHT_REPEAT,
+        REJECTION_REASONS.TEMPO_WASTE,
+        REJECTION_REASONS.REPEATED_MINOR_MOVE
+      ]);
     }
 
     const applied = applyMoveSafely(game, verboseMove);
@@ -5190,6 +5201,144 @@
     return false;
   }
 
+  function getSamePieceMoveCountInEarlyGame(game, move, botColor) {
+    const verboseMove = getVerboseMove(game, move);
+    if (!verboseMove || (verboseMove.piece !== "n" && verboseMove.piece !== "b")) {
+      return 0;
+    }
+
+    let count = 0;
+    let trackedSquare = verboseMove.from;
+    const history = getHistoryVerboseSafe(game);
+    for (let index = history.length - 1; index >= 0; index--) {
+      const historyMove = history[index];
+      if (!historyMove || historyMove.color !== botColor || historyMove.piece !== verboseMove.piece) {
+        continue;
+      }
+
+      if (historyMove.to === trackedSquare) {
+        count++;
+        trackedSquare = historyMove.from;
+      } else if (historyMove.from === verboseMove.to || historyMove.to === verboseMove.to) {
+        count++;
+      }
+    }
+
+    return count;
+  }
+
+  function minorRepeatMoveHasSafetyException(game, move, botColor) {
+    const verboseMove = getVerboseMove(game, move);
+    if (!verboseMove) {
+      return false;
+    }
+
+    if (isCheckmateAfterMove(game, verboseMove) ||
+      moveGivesCheckAfterApply(game, verboseMove, botColor) ||
+      movedPieceIsUnderConcreteAttack(game, verboseMove, botColor)) {
+      return true;
+    }
+
+    if (isBotInCheck(game, botColor) &&
+      classifyCheckResponse(game, verboseMove, botColor, getCheckingPieces(game, botColor)) !== "ILLEGAL_OR_STILL_CHECKED") {
+      return true;
+    }
+
+    const lastMove = getLastVerboseMove(game);
+    if (lastMove && lastMove.captured) {
+      const directRecapture = chooseDirectRecapture(game, botColor);
+      if (directRecapture && movesMatch(directRecapture, verboseMove)) {
+        return true;
+      }
+    }
+
+    const materialEmergencyMove = chooseMaterialEmergencyMove(game, botColor);
+    if (materialEmergencyMove && movesMatch(materialEmergencyMove, verboseMove)) {
+      return true;
+    }
+
+    const unitStewardshipMove = chooseUnitStewardshipMove(game, botColor);
+    return Boolean(unitStewardshipMove && movesMatch(unitStewardshipMove, verboseMove));
+  }
+
+  function isPassiveBackAndForthMinorMove(game, move, botColor) {
+    const verboseMove = getVerboseMove(game, move);
+    const earlyPhase = isOpeningPhase(game, botColor) || getHistoryVerboseSafe(game).length <= 44;
+    if (!verboseMove ||
+      !earlyPhase ||
+      (verboseMove.piece !== "n" && verboseMove.piece !== "b") ||
+      moveHasConcreteReason(game, verboseMove, botColor)) {
+      return false;
+    }
+
+    const history = getHistoryVerboseSafe(game);
+    const recentOwnMoves = history.filter(function (historyMove) {
+      return historyMove && historyMove.color === botColor;
+    }).slice(-4);
+    const samePieceCount = getSamePieceMoveCountInEarlyGame(game, verboseMove, botColor);
+    const reversedRecentMove = recentOwnMoves.some(function (historyMove) {
+      return historyMove &&
+        historyMove.piece === verboseMove.piece &&
+        historyMove.from === verboseMove.to &&
+        historyMove.to === verboseMove.from;
+    });
+
+    return samePieceCount >= 2 || reversedRecentMove;
+  }
+
+  function isPassiveBishopRetreatByBoardPattern(game, move, botColor) {
+    const verboseMove = getVerboseMove(game, move);
+    if (!verboseMove ||
+      verboseMove.piece !== "b" ||
+      verboseMove.captured ||
+      !isOpeningPhase(game, botColor) ||
+      moveHasConcreteReason(game, verboseMove, botColor)) {
+      return false;
+    }
+
+    const passiveRetreats = botColor === "b" ? {
+      c5: ["b6", "d6"],
+      f5: ["g6", "e6"],
+      b4: ["e7", "a5"],
+      g4: ["d7", "h5"]
+    } : {
+      c4: ["b3", "d3"],
+      f4: ["g3", "e3"],
+      b5: ["e2", "a4"],
+      g5: ["d2", "h4"]
+    };
+    return Boolean(passiveRetreats[verboseMove.from] && passiveRetreats[verboseMove.from].indexOf(verboseMove.to) !== -1);
+  }
+
+  function isPassiveBishopEqualTradeByBoardPattern(game, move, botColor) {
+    const verboseMove = getVerboseMove(game, move);
+    if (!verboseMove ||
+      verboseMove.piece !== "b" ||
+      verboseMove.captured !== "b" ||
+      !isOpeningPhase(game, botColor) ||
+      minorRepeatMoveHasSafetyException(game, verboseMove, botColor)) {
+      return false;
+    }
+
+    const passiveTradeSquares = botColor === "b" ? ["b6", "g6", "b4", "g4"] : ["b3", "g3", "b5", "g5"];
+    return passiveTradeSquares.indexOf(verboseMove.from) !== -1;
+  }
+
+  function isEarlyMinorEqualTradeAfterRepeat(game, move, botColor) {
+    const verboseMove = getVerboseMove(game, move);
+    if (!verboseMove ||
+      (verboseMove.piece !== "n" && verboseMove.piece !== "b") ||
+      !verboseMove.captured ||
+      getPieceValue(verboseMove.captured) > getPieceValue(verboseMove.piece) ||
+      minorRepeatMoveHasSafetyException(game, verboseMove, botColor)) {
+      return false;
+    }
+
+    const earlyPhase = isOpeningPhase(game, botColor) || getHistoryVerboseSafe(game).length <= 44;
+    return earlyPhase && (getSamePieceMoveCountInEarlyGame(game, verboseMove, botColor) >= 2 ||
+      isPassiveBishopEqualTradeByBoardPattern(game, verboseMove, botColor));
+  }
+
   function isRepeatedMinorMoveInOpening(game, move, botColor) {
     const verboseMove = getVerboseMove(game, move);
     const earlyPhase = isOpeningPhase(game, botColor) || getHistoryVerboseSafe(game).length <= 40;
@@ -5384,7 +5533,7 @@
     }
 
     if (isRepeatedMinorMoveInOpening(game, verboseMove, botColor)) {
-      result.score -= 850;
+      result.score -= 1150;
       addUnique(result.reasons, [
         REJECTION_REASONS.REPEATED_MINOR_MOVE,
         REJECTION_REASONS.TEMPO_WASTE,
@@ -5394,13 +5543,45 @@
     }
 
     if (isPieceShuffleMove(game, verboseMove, botColor)) {
-      result.score -= 1150;
+      result.score -= 1650;
       addUnique(result.reasons, [
         verboseMove.piece === "b" ? REJECTION_REASONS.BISHOP_SHUFFLE : REJECTION_REASONS.TEMPO_WASTE,
         REJECTION_REASONS.TEMPO_WASTE,
         REJECTION_REASONS.REPEATED_MINOR_MOVE,
         REJECTION_REASONS.NO_CLEAR_PURPOSE,
         REJECTION_REASONS.OPENING_REPERTOIRE_VIOLATION
+      ]);
+    }
+
+    if (isPassiveBishopRetreatByBoardPattern(game, verboseMove, botColor)) {
+      result.score -= 2600;
+      addUnique(result.reasons, [
+        REJECTION_REASONS.BISHOP_SHUFFLE,
+        REJECTION_REASONS.PASSIVE_BACK_AND_FORTH,
+        REJECTION_REASONS.TEMPO_WASTE,
+        REJECTION_REASONS.NO_CLEAR_PURPOSE
+      ]);
+    }
+
+    if (isPassiveBackAndForthMinorMove(game, verboseMove, botColor)) {
+      result.score -= 2200;
+      addUnique(result.reasons, [
+        verboseMove.piece === "b" ? REJECTION_REASONS.BISHOP_SHUFFLE : REJECTION_REASONS.POINTLESS_KNIGHT_REPEAT,
+        REJECTION_REASONS.PASSIVE_BACK_AND_FORTH,
+        REJECTION_REASONS.TEMPO_WASTE,
+        REJECTION_REASONS.REPEATED_MINOR_MOVE,
+        REJECTION_REASONS.NO_CLEAR_PURPOSE
+      ]);
+    }
+
+    if (isEarlyMinorEqualTradeAfterRepeat(game, verboseMove, botColor)) {
+      result.score -= 4600;
+      addUnique(result.reasons, [
+        verboseMove.piece === "b" ? REJECTION_REASONS.BISHOP_SHUFFLE : REJECTION_REASONS.POINTLESS_KNIGHT_REPEAT,
+        REJECTION_REASONS.PASSIVE_BACK_AND_FORTH,
+        REJECTION_REASONS.TEMPO_WASTE,
+        REJECTION_REASONS.REPEATED_MINOR_MOVE,
+        REJECTION_REASONS.NO_CLEAR_PURPOSE
       ]);
     }
 
@@ -5603,7 +5784,7 @@
       result.score -= 700;
     }
     if (forbidden.reasons.indexOf(REJECTION_REASONS.POINTLESS_KNIGHT_REPEAT) !== -1) {
-      result.score -= 500;
+      result.score -= 900;
     }
     if (forbidden.reasons.indexOf(REJECTION_REASONS.OPENING_REPERTOIRE_VIOLATION) !== -1 && verboseMove.piece === "n") {
       result.score -= isRimKnightSquare(verboseMove.to) ? 800 : 600;
@@ -5617,7 +5798,7 @@
     if ((hasSamePieceMovedBefore(game, verboseMove, botColor) || hasSameSanEarlierInOpening(game, verboseMove, botColor)) &&
       !verboseMove.captured &&
       !moveGivesCheckAfterApply(game, verboseMove, botColor)) {
-      result.score -= 400;
+      result.score -= 750;
     }
 
     if (state.undevelopedMinorCount > 0 && ["q", "r", "k"].indexOf(verboseMove.piece) !== -1 && !isCastlingMove(verboseMove)) {
@@ -10053,7 +10234,7 @@
     const safeCandidates = [];
     const rejectedTraces = [];
     classified.forEach(function (candidate) {
-      if (cleanSafeExists && !candidate.rejected && hasAnyReason(candidate.reasons, styleReasons) && !moveHasConcreteReason(game, candidate.move, botColor)) {
+      if (cleanSafeExists && !candidate.rejected && hasAnyReason(candidate.reasons, styleReasons) && !minorRepeatMoveHasSafetyException(game, candidate.move, botColor)) {
         candidate.rejected = true;
       }
 
