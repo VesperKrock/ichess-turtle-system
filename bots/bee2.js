@@ -1551,6 +1551,10 @@
       return true;
     }
 
+    if (evaluateBee2BasicTacticRiskAfterMove(game, move, botColor).reject) {
+      return true;
+    }
+
     return false;
   }
 
@@ -1635,6 +1639,183 @@
     const allowsMate = opponentHasImmediateMateMove(game, botColor);
     game.undo();
     return allowsMate;
+  }
+
+  function getBee2Pieces(game, color) {
+    const pieces = [];
+
+    game.board().forEach(function (row, rowIndex) {
+      row.forEach(function (piece, colIndex) {
+        if (piece && (!color || piece.color === color)) {
+          pieces.push({
+            square: boardArraySquare(rowIndex, colIndex),
+            piece: piece
+          });
+        }
+      });
+    });
+
+    return pieces;
+  }
+
+  function getBee2TacticPieceValue(piece) {
+    if (!piece) {
+      return 0;
+    }
+
+    return piece.type === "k" ? 10000 : PIECE_VALUES[piece.type] || 0;
+  }
+
+  function getBee2BasicTacticPenalty(victimValue) {
+    if (victimValue >= PIECE_VALUES.q) {
+      return 4800;
+    }
+
+    if (victimValue >= PIECE_VALUES.r) {
+      return 3000;
+    }
+
+    if (victimValue >= PIECE_VALUES.n) {
+      return 1700;
+    }
+
+    return 0;
+  }
+
+  function canBee2AnswerTacticByCapturing(game, botColor, attackerSquare, attackerValue) {
+    return game.moves({ verbose: true }).some(function (reply) {
+      if (reply.to !== attackerSquare || !reply.captured) {
+        return false;
+      }
+
+      return (PIECE_VALUES[reply.piece] || 0) <= attackerValue + 120;
+    });
+  }
+
+  function getBee2TargetsAttackedByPiece(game, attackerSquare, botColor) {
+    const attacker = game.get(attackerSquare);
+    if (!attacker) {
+      return [];
+    }
+
+    return getBee2Pieces(game, botColor).filter(function (item) {
+      return item.piece.type !== "p" &&
+        getBee2TacticPieceValue(item.piece) >= PIECE_VALUES.n &&
+        doesPieceAttackSquare(game, attackerSquare, item.square);
+    }).map(function (item) {
+      return {
+        square: item.square,
+        piece: item.piece,
+        value: getBee2TacticPieceValue(item.piece)
+      };
+    }).sort(function (a, b) {
+      return b.value - a.value;
+    });
+  }
+
+  function getBee2SliderAttackDetails(game, attackerColor, victimColor) {
+    const details = [];
+
+    getBee2Pieces(game, attackerColor).forEach(function (attacker) {
+      if (!["b", "r", "q"].includes(attacker.piece.type)) {
+        return;
+      }
+
+      getBee2Pieces(game, victimColor).forEach(function (victim) {
+        const victimValue = getBee2TacticPieceValue(victim.piece);
+        if (victim.piece.type === "p" || victimValue < PIECE_VALUES.n) {
+          return;
+        }
+
+        if (doesPieceAttackSquare(game, attacker.square, victim.square)) {
+          details.push({
+            key: attacker.square + ">" + victim.square,
+            attackerSquare: attacker.square,
+            attackerPiece: attacker.piece,
+            victimSquare: victim.square,
+            victimPiece: victim.piece,
+            victimValue: victimValue
+          });
+        }
+      });
+    });
+
+    return details;
+  }
+
+  function makeBee2BasicTacticRisk(reason, victimValue) {
+    return {
+      exposes: true,
+      reason: reason,
+      penalty: getBee2BasicTacticPenalty(victimValue),
+      reject: victimValue >= PIECE_VALUES.n,
+      victimValue: victimValue
+    };
+  }
+
+  function evaluateBee2BasicTacticRiskAfterMove(game, move, botColor) {
+    if (!move || isMoveCheckmateAfter(game, move)) {
+      return { exposes: false, reason: "", penalty: 0, reject: false };
+    }
+
+    const opponentColor = oppositeColor(botColor);
+    const appliedMove = playMove(game, move);
+
+    if (!appliedMove) {
+      return { exposes: false, reason: "", penalty: 0, reject: false };
+    }
+
+    const beforeSliderKeys = new Set(getBee2SliderAttackDetails(game, opponentColor, botColor).map(function (detail) {
+      return detail.key;
+    }));
+    let worst = { exposes: false, reason: "", penalty: 0, reject: false };
+
+    game.moves({ verbose: true }).forEach(function (reply) {
+      if (worst.penalty >= 4800) {
+        return;
+      }
+
+      const replyApplied = playMove(game, reply);
+      if (!replyApplied) {
+        return;
+      }
+
+      const attacker = game.get(reply.to);
+      if (attacker && attacker.color === opponentColor) {
+        const attackerValue = PIECE_VALUES[attacker.type] || 0;
+        const targets = getBee2TargetsAttackedByPiece(game, reply.to, botColor);
+        const nonKingTargets = targets.filter(function (target) { return target.piece.type !== "k"; });
+        if (targets.length >= 2 && nonKingTargets.length && !canBee2AnswerTacticByCapturing(game, botColor, reply.to, attackerValue)) {
+          const target = nonKingTargets[0];
+          const reason = ["b", "r", "q"].includes(attacker.type) && targets.some(function (item) { return item.piece.type === "k"; })
+            ? "ALLOWS_SKEWER"
+            : "ALLOWS_FORK";
+          const risk = makeBee2BasicTacticRisk(reason, target.value);
+          if (risk.penalty > worst.penalty) {
+            worst = risk;
+          }
+        }
+      }
+
+      if (worst.penalty < 4800) {
+        getBee2SliderAttackDetails(game, opponentColor, botColor).forEach(function (detail) {
+          if (beforeSliderKeys.has(detail.key) || detail.victimValue < PIECE_VALUES.r || canBee2AnswerTacticByCapturing(game, botColor, detail.attackerSquare, PIECE_VALUES[detail.attackerPiece.type] || 0)) {
+            return;
+          }
+
+          const reason = detail.attackerSquare === reply.to ? "ALLOWS_SKEWER" : "ALLOWS_DISCOVERED_ATTACK";
+          const risk = makeBee2BasicTacticRisk(reason, detail.victimValue);
+          if (risk.penalty > worst.penalty) {
+            worst = risk;
+          }
+        });
+      }
+
+      game.undo();
+    });
+
+    game.undo();
+    return worst;
   }
 
   function getCheckingPieces(game, botColor) {
@@ -3305,6 +3486,7 @@
     }
 
     score -= evaluateBee2PinShieldExposure(game, move, botColor).penalty || 0;
+    score -= evaluateBee2BasicTacticRiskAfterMove(game, move, botColor).penalty || 0;
 
     score += dangerReductionScore;
 

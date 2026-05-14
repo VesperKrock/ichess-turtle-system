@@ -795,6 +795,176 @@
     return allowsMate;
   }
 
+  function getBee1TacticPieceValue(piece) {
+    if (!piece) {
+      return 0;
+    }
+
+    return piece.type === "k" ? 10000 : getPieceValue(piece);
+  }
+
+  function getBasicTacticPenalty(victimValue) {
+    if (victimValue >= 900) {
+      return 4600;
+    }
+
+    if (victimValue >= 500) {
+      return 2800;
+    }
+
+    if (victimValue >= 320) {
+      return 1500;
+    }
+
+    return 0;
+  }
+
+  function canAnswerTacticByCapturing(game, color, attackerSquare, attackerValue) {
+    return game.moves({ verbose: true }).some(function (reply) {
+      if (reply.to !== attackerSquare || !reply.captured) {
+        return false;
+      }
+
+      return getPieceValue(reply.piece) <= attackerValue + 120;
+    });
+  }
+
+  function getTargetsAttackedByPiece(game, attackerSquare, color) {
+    const attacker = game.get(attackerSquare);
+    if (!attacker) {
+      return [];
+    }
+
+    return getPieces(game, color).filter(function (item) {
+      return item.piece.type !== "p" &&
+        getBee1TacticPieceValue(item.piece) >= 320 &&
+        doesPieceAttackSquare(game, attackerSquare, item.square);
+    }).map(function (item) {
+      return {
+        square: item.square,
+        piece: item.piece,
+        value: getBee1TacticPieceValue(item.piece)
+      };
+    }).sort(function (a, b) {
+      return b.value - a.value;
+    });
+  }
+
+  function getSliderAttackDetails(game, attackerColor, victimColor) {
+    const details = [];
+
+    getPieces(game, attackerColor).forEach(function (attacker) {
+      if (!["b", "r", "q"].includes(attacker.piece.type)) {
+        return;
+      }
+
+      getPieces(game, victimColor).forEach(function (victim) {
+        const victimValue = getBee1TacticPieceValue(victim.piece);
+        if (victim.piece.type === "p" || victimValue < 320) {
+          return;
+        }
+
+        if (doesPieceAttackSquare(game, attacker.square, victim.square)) {
+          details.push({
+            key: attacker.square + ">" + victim.square,
+            attackerSquare: attacker.square,
+            attackerPiece: attacker.piece,
+            victimSquare: victim.square,
+            victimPiece: victim.piece,
+            victimValue: victimValue
+          });
+        }
+      });
+    });
+
+    return details;
+  }
+
+  function getBee1TacticRiskReason(kind, victimValue) {
+    return {
+      exposes: true,
+      reason: kind,
+      penalty: getBasicTacticPenalty(victimValue),
+      victimValue: victimValue,
+      reject: victimValue >= 320
+    };
+  }
+
+  function evaluateBasicTacticRiskAfterMove(game, move, color) {
+    if (!move || isMateMove(move)) {
+      return { exposes: false, reason: "", penalty: 0, reject: false };
+    }
+
+    const opponent = oppositeColor(color);
+    const applied = game.move({
+      from: move.from,
+      to: move.to,
+      promotion: move.promotion || "q"
+    });
+
+    if (!applied) {
+      return { exposes: false, reason: "", penalty: 0, reject: false };
+    }
+
+    const beforeSliderKeys = new Set(getSliderAttackDetails(game, opponent, color).map(function (detail) {
+      return detail.key;
+    }));
+    let worst = { exposes: false, reason: "", penalty: 0, reject: false };
+    const opponentReplies = game.moves({ verbose: true });
+
+    opponentReplies.forEach(function (reply) {
+      if (worst.penalty >= 4600) {
+        return;
+      }
+
+      const replyApplied = game.move({
+        from: reply.from,
+        to: reply.to,
+        promotion: reply.promotion || "q"
+      });
+
+      if (!replyApplied) {
+        return;
+      }
+
+      const attacker = game.get(reply.to);
+      if (attacker && attacker.color === opponent) {
+        const attackerValue = getPieceValue(attacker);
+        const targets = getTargetsAttackedByPiece(game, reply.to, color);
+        const nonKingTargets = targets.filter(function (target) { return target.piece.type !== "k"; });
+        if (targets.length >= 2 && nonKingTargets.length && !canAnswerTacticByCapturing(game, color, reply.to, attackerValue)) {
+          const target = nonKingTargets[0];
+          const reason = ["b", "r", "q"].includes(attacker.type) && targets.some(function (item) { return item.piece.type === "k"; })
+            ? "ALLOWS_SKEWER"
+            : "ALLOWS_FORK";
+          const risk = getBee1TacticRiskReason(reason, target.value);
+          if (risk.penalty > worst.penalty) {
+            worst = risk;
+          }
+        }
+      }
+
+      if (worst.penalty < 4600) {
+        getSliderAttackDetails(game, opponent, color).forEach(function (detail) {
+          if (beforeSliderKeys.has(detail.key) || detail.victimValue < 500 || canAnswerTacticByCapturing(game, color, detail.attackerSquare, getPieceValue(detail.attackerPiece))) {
+            return;
+          }
+
+          const reason = detail.attackerSquare === reply.to ? "ALLOWS_SKEWER" : "ALLOWS_DISCOVERED_ATTACK";
+          const risk = getBee1TacticRiskReason(reason, detail.victimValue);
+          if (risk.penalty > worst.penalty) {
+            worst = risk;
+          }
+        });
+      }
+
+      game.undo();
+    });
+
+    game.undo();
+    return worst;
+  }
+
   function evaluateCheckResponse(game, move, color) {
     let score = 0;
 
@@ -1266,6 +1436,15 @@
       return result;
     }
 
+    const tacticRisk = evaluateBasicTacticRiskAfterMove(game, move, color);
+    if (tacticRisk.reject) {
+      result.rejected = true;
+      result.rejectReason = tacticRisk.reason;
+      result.severity = tacticRisk.penalty;
+      result.penalty = tacticRisk.penalty;
+      return result;
+    }
+
     const intent = classifyMoveIntent(game, move, color);
     if (!intent.isUseful) {
       result.penalty += 700;
@@ -1304,6 +1483,7 @@
     }
 
     score -= evaluateBee1PinShieldExposure(game, move, color).penalty || 0;
+    score -= evaluateBasicTacticRiskAfterMove(game, move, color).penalty || 0;
 
     if (isOpeningPhase(game)) {
       const openingScore = evaluateOpeningPrinciples(game, move, color);
