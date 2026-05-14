@@ -9077,6 +9077,290 @@
     });
   }
 
+  function getConservativeCandidateCheapScore(game, move, botColor, context) {
+    if (!move) {
+      return -999999;
+    }
+
+    let score = 0;
+    if (move.captured) {
+      score += 900 + getPieceValue(move.captured) * 3;
+    }
+    if (isCastlingMove(move)) {
+      score += 850;
+    }
+    if (move.san && move.san.indexOf("#") !== -1) {
+      score += 100000;
+    } else if (move.san && move.san.indexOf("+") !== -1) {
+      score += 220;
+    }
+    if (isOpeningPly(game) && move.piece === "p") {
+      if (move.to === (botColor === "w" ? "e4" : "e5")) {
+        score += 820;
+      } else if (move.to === (botColor === "w" ? "d4" : "d5")) {
+        score += 760;
+      }
+    }
+    if (moveDevelopsMinorTowardCenter(game, move, botColor).develops) {
+      score += 650;
+    } else if (isBasicDevelopmentMove(game, move, botColor)) {
+      score += 350;
+    }
+    if (controlsCenterAfterMove(game, move, botColor)) {
+      score += 180;
+    }
+    if (move.piece === "k" && !isCastlingMove(move) && !(context && context.isEndgame)) {
+      score -= 700;
+    }
+    if (move.piece === "q" && isOpeningPly(game) && !move.captured) {
+      score -= 260;
+    }
+
+    return score;
+  }
+
+  function sortConservativeCandidatesCheap(game, candidates, botColor, context) {
+    return (candidates || []).slice().sort(function (left, right) {
+      const scoreDelta = getConservativeCandidateCheapScore(game, right.move, botColor, context) -
+        getConservativeCandidateCheapScore(game, left.move, botColor, context);
+      if (scoreDelta !== 0) {
+        return scoreDelta;
+      }
+
+      return left.key < right.key ? -1 : left.key > right.key ? 1 : 0;
+    });
+  }
+
+  function getBee3OptimizedTacticPieces(game, color) {
+    const pieces = [];
+    if (!game || typeof game.board !== "function") {
+      return pieces;
+    }
+
+    game.board().forEach(function (row, rowIndex) {
+      row.forEach(function (piece, colIndex) {
+        if (piece && (!color || piece.color === color)) {
+          pieces.push({
+            square: boardArraySquare(rowIndex, colIndex),
+            piece: piece
+          });
+        }
+      });
+    });
+
+    return pieces;
+  }
+
+  function getBee3OptimizedTacticPieceValue(piece) {
+    if (!piece) {
+      return 0;
+    }
+
+    return piece.type === "k" ? 10000 : getPieceValue(piece);
+  }
+
+  function getBee3OptimizedTacticPenalty(victimValue) {
+    if (victimValue >= getPieceValue("q")) {
+      return 5200;
+    }
+
+    if (victimValue >= getPieceValue("r")) {
+      return 3400;
+    }
+
+    if (victimValue >= getPieceValue("n")) {
+      return 1800;
+    }
+
+    return 0;
+  }
+
+  function makeBee3OptimizedTacticRisk(reason, victimValue, reply, target) {
+    return {
+      risky: true,
+      reject: victimValue >= getPieceValue("n"),
+      reason: reason,
+      severity: getBee3OptimizedTacticPenalty(victimValue),
+      reply: reply || null,
+      target: target || null
+    };
+  }
+
+  function canBee3AnswerOptimizedTacticByCapturing(game, botColor, attackerSquare, attackerValue) {
+    return getLegalMovesDeterministic(game).some(function (reply) {
+      if (reply.to !== attackerSquare || !reply.captured) {
+        return false;
+      }
+
+      return getPieceValue(reply.piece) <= attackerValue + 120;
+    });
+  }
+
+  function getBee3OptimizedTargetsAttackedByPiece(game, attackerSquare, botColor) {
+    const attacker = getPieceAt(game, attackerSquare);
+    if (!attacker) {
+      return [];
+    }
+
+    return getBee3OptimizedTacticPieces(game, botColor).filter(function (item) {
+      return item.piece.type !== "p" &&
+        getBee3OptimizedTacticPieceValue(item.piece) >= getPieceValue("n") &&
+        doesPieceAttackSquare(game, attackerSquare, attacker, item.square);
+    }).map(function (item) {
+      return {
+        square: item.square,
+        piece: item.piece,
+        value: getBee3OptimizedTacticPieceValue(item.piece)
+      };
+    }).sort(function (a, b) {
+      return b.value - a.value;
+    });
+  }
+
+  function getBee3OptimizedSliderAttackDetails(game, attackerColor, victimColor) {
+    const details = [];
+
+    getBee3OptimizedTacticPieces(game, attackerColor).forEach(function (attacker) {
+      if (["b", "r", "q"].indexOf(attacker.piece.type) === -1) {
+        return;
+      }
+
+      getBee3OptimizedTacticPieces(game, victimColor).forEach(function (victim) {
+        const victimValue = getBee3OptimizedTacticPieceValue(victim.piece);
+        if (victim.piece.type === "p" || victimValue < getPieceValue("n")) {
+          return;
+        }
+
+        if (doesPieceAttackSquare(game, attacker.square, attacker.piece, victim.square)) {
+          details.push({
+            key: attacker.square + ">" + victim.square,
+            attackerSquare: attacker.square,
+            attackerPiece: attacker.piece,
+            victimSquare: victim.square,
+            victimPiece: victim.piece,
+            victimValue: victimValue
+          });
+        }
+      });
+    });
+
+    return details;
+  }
+
+  function getBee3LikelyTacticReplies(game) {
+    return getLegalMovesDeterministic(game).filter(function (reply) {
+      return Boolean(reply.captured) ||
+        reply.piece === "n" ||
+        reply.piece === "p" ||
+        ["b", "r", "q"].indexOf(reply.piece) !== -1 ||
+        (reply.san && reply.san.indexOf("+") !== -1);
+    }).sort(function (left, right) {
+      const leftScore = (left.captured ? getPieceValue(left.captured) + 500 : 0) +
+        (left.san && left.san.indexOf("+") !== -1 ? 450 : 0) +
+        (left.piece === "n" ? 260 : 0) +
+        (left.piece === "p" ? 120 : 0);
+      const rightScore = (right.captured ? getPieceValue(right.captured) + 500 : 0) +
+        (right.san && right.san.indexOf("+") !== -1 ? 450 : 0) +
+        (right.piece === "n" ? 260 : 0) +
+        (right.piece === "p" ? 120 : 0);
+      if (leftScore !== rightScore) {
+        return rightScore - leftScore;
+      }
+
+      return getMoveDeterministicKey(left) < getMoveDeterministicKey(right) ? -1 : 1;
+    }).slice(0, 14);
+  }
+
+  function evaluateBee3OptimizedTacticRiskAfterMove(game, move, botColor, context) {
+    const verboseMove = getVerboseMove(game, move);
+    if (!verboseMove || isCheckmateAfterMove(game, verboseMove)) {
+      return { risky: false, reject: false, reason: null, severity: 0 };
+    }
+
+    const key = getPositionMoveCacheKey(botColor, verboseMove);
+    if (context && context.conservativeTacticRiskByKey && context.conservativeTacticRiskByKey.has(key)) {
+      return context.conservativeTacticRiskByKey.get(key);
+    }
+
+    const opponentColor = oppositeColor(botColor);
+    const applied = applyMoveSafely(game, verboseMove);
+    if (!applied) {
+      return { risky: false, reject: false, reason: null, severity: 0 };
+    }
+
+    let worst = { risky: false, reject: false, reason: null, severity: 0 };
+    try {
+      const beforeSliderKeys = new Set(getBee3OptimizedSliderAttackDetails(game, opponentColor, botColor).map(function (detail) {
+        return detail.key;
+      }));
+      const replies = getBee3LikelyTacticReplies(game);
+
+      for (let index = 0; index < replies.length; index++) {
+        const reply = replies[index];
+        const replyApplied = applyMoveSafely(game, reply);
+        if (!replyApplied) {
+          continue;
+        }
+
+        try {
+          const attacker = getPieceAt(game, reply.to);
+          if (attacker && attacker.color === opponentColor) {
+            const attackerValue = getPieceValue(attacker);
+            const targets = getBee3OptimizedTargetsAttackedByPiece(game, reply.to, botColor);
+            const nonKingTargets = targets.filter(function (target) { return target.piece.type !== "k"; });
+            if (targets.length >= 2 && nonKingTargets.length &&
+              !canBee3AnswerOptimizedTacticByCapturing(game, botColor, reply.to, attackerValue)) {
+              const target = nonKingTargets[0];
+              const reason = ["b", "r", "q"].indexOf(attacker.type) !== -1 && targets.some(function (item) { return item.piece.type === "k"; })
+                ? REJECTION_REASONS.ALLOWS_SKEWER
+                : REJECTION_REASONS.ALLOWS_FORK;
+              const risk = makeBee3OptimizedTacticRisk(reason, target.value, reply, target);
+              if (risk.severity > worst.severity) {
+                worst = risk;
+              }
+            }
+          }
+
+          if (worst.severity < 5200) {
+            getBee3OptimizedSliderAttackDetails(game, opponentColor, botColor).forEach(function (detail) {
+              if (beforeSliderKeys.has(detail.key) ||
+                detail.victimValue < getPieceValue("r") ||
+                canBee3AnswerOptimizedTacticByCapturing(game, botColor, detail.attackerSquare, getPieceValue(detail.attackerPiece))) {
+                return;
+              }
+
+              const reason = detail.attackerSquare === reply.to
+                ? REJECTION_REASONS.ALLOWS_SKEWER
+                : REJECTION_REASONS.ALLOWS_DISCOVERED_ATTACK;
+              const risk = makeBee3OptimizedTacticRisk(reason, detail.victimValue, reply, {
+                square: detail.victimSquare,
+                piece: detail.victimPiece,
+                value: detail.victimValue
+              });
+              if (risk.severity > worst.severity) {
+                worst = risk;
+              }
+            });
+          }
+        } finally {
+          undoMoveSafely(game);
+        }
+
+        if (worst.severity >= 5200) {
+          break;
+        }
+      }
+    } finally {
+      undoMoveSafely(game);
+    }
+
+    if (context && context.conservativeTacticRiskByKey) {
+      context.conservativeTacticRiskByKey.set(key, worst);
+    }
+
+    return worst;
+  }
+
   function getPawnForwardSquare(square, color, steps) {
     const coords = coordsFromSquare(square);
     if (!coords) {
@@ -9723,14 +10007,26 @@
     };
   }
 
-  function applyConservativeHardRejects(game, candidates, botColor, cache) {
-    const classified = (candidates || buildConservativeMoveCandidates(game, botColor)).map(function (candidate) {
+  function applyConservativeHardRejects(game, candidates, botColor, cache, options) {
+    const sourceCandidates = candidates || buildConservativeMoveCandidates(game, botColor);
+    const classified = [];
+    const startedAt = options && options.startedAt;
+    const maxThinkMs = options && options.maxThinkMs || BEE3_SOFT_THINK_LIMIT_MS;
+    const minClassifiedBeforeBudget = options && options.minClassifiedBeforeBudget || 8;
+
+    for (let index = 0; index < sourceCandidates.length; index++) {
+      const candidate = sourceCandidates[index];
       const hardSafety = classifyCandidateHardSafety(game, candidate.move, botColor, cache);
       candidate.hardSafety = hardSafety;
       candidate.reasons = hardSafety.reasons.slice();
       candidate.rejected = hardSafety.hardRejected;
-      return candidate;
-    });
+      classified.push(candidate);
+
+      const safeCount = classified.filter(function (item) { return !item.rejected; }).length;
+      if (startedAt && classified.length >= minClassifiedBeforeBudget && safeCount >= 4 && Date.now() - startedAt > maxThinkMs) {
+        break;
+      }
+    }
 
     const styleReasons = [
       REJECTION_REASONS.POINTLESS_QUEEN_MOVE,
@@ -9887,7 +10183,11 @@
       return trace;
     }
 
-    const hardSafety = classifyCandidateHardSafety(game, verboseMove, botColor, cache);
+    const hardSafetyKey = getPositionMoveCacheKey(botColor, verboseMove);
+    const reusedHardSafety = context && context.conservativeHardSafetyByKey ?
+      context.conservativeHardSafetyByKey.get(hardSafetyKey) :
+      null;
+    const hardSafety = reusedHardSafety || classifyCandidateHardSafety(game, verboseMove, botColor, cache);
     trace.safety.legalSafe = hardSafety.legalSafe;
     trace.safety.materialSafe = hardSafety.materialSafe;
     trace.safety.bossSafe = hardSafety.bossSafe;
@@ -9896,6 +10196,14 @@
       trace.rejected = true;
       trace.score = -999999;
       return trace;
+    }
+
+    const tacticRisk = context && context.conservativeTacticRiskByKey ?
+      context.conservativeTacticRiskByKey.get(hardSafetyKey) :
+      null;
+    if (tacticRisk && tacticRisk.risky) {
+      addUnique(trace.reasons, [tacticRisk.reason]);
+      trace.score -= tacticRisk.reject ? Math.min(5200, tacticRisk.severity) : Math.min(2200, tacticRisk.severity);
     }
 
     if (isCheckmateAfterMove(game, verboseMove)) {
@@ -10202,26 +10510,63 @@
   }
 
   function chooseConservativeFallbackMove(game, botColor, context) {
-    const candidates = buildConservativeMoveCandidates(game, botColor);
-    if (!candidates.length) {
-      return null;
-    }
-
     const localContext = context || buildBee3Context(game, botColor);
     if (!localContext.analysisCache) {
       localContext.analysisCache = createBee3AnalysisCache(game, botColor);
     }
-    const filtered = applyConservativeHardRejects(game, candidates, botColor, localContext.analysisCache);
-    const safeCandidates = filtered.safeCandidates.length ? filtered.safeCandidates : [];
-    const scored = [];
+    const candidates = sortConservativeCandidatesCheap(game, buildConservativeMoveCandidates(game, botColor), botColor, localContext);
+    if (!candidates.length) {
+      return null;
+    }
+
     const startedAt = localContext && localContext.startedAt;
     const maxThinkMs = localContext && localContext.maxThinkMs || BEE3_SOFT_THINK_LIMIT_MS;
-    for (let index = 0; index < safeCandidates.length; index++) {
-      const trace = scoreConservativeMove(game, safeCandidates[index].move, botColor, localContext);
+    const budgetStartedAt = localContext.isEndgame ? null : startedAt;
+    const filtered = applyConservativeHardRejects(game, candidates, botColor, localContext.analysisCache, {
+      startedAt: budgetStartedAt,
+      maxThinkMs: maxThinkMs,
+      minClassifiedBeforeBudget: 8
+    });
+    const safeCandidates = sortConservativeCandidatesCheap(game, filtered.safeCandidates.length ? filtered.safeCandidates : [], botColor, localContext);
+    localContext.conservativeHardSafetyByKey = new Map();
+    filtered.candidates.forEach(function (candidate) {
+      if (candidate.hardSafety) {
+        localContext.conservativeHardSafetyByKey.set(getPositionMoveCacheKey(botColor, candidate.move), candidate.hardSafety);
+      }
+    });
+    localContext.conservativeTacticRiskByKey = localContext.conservativeTacticRiskByKey || new Map();
+    const tacticScanLimit = localContext.isEndgame ? Math.min(safeCandidates.length, 6) : Math.min(safeCandidates.length, 12);
+    const tacticCheckedCandidates = [];
+    for (let index = 0; index < tacticScanLimit; index++) {
+      if (budgetStartedAt && index >= 4 && Date.now() - budgetStartedAt > maxThinkMs) {
+        break;
+      }
+
+      const candidate = safeCandidates[index];
+      const risk = evaluateBee3OptimizedTacticRiskAfterMove(game, candidate.move, botColor, localContext);
+      candidate.tacticRisk = risk;
+      candidate.tacticRejected = Boolean(risk && risk.reject);
+      tacticCheckedCandidates.push(candidate);
+    }
+
+    const hasCleanCheckedCandidate = tacticCheckedCandidates.some(function (candidate) {
+      return !candidate.tacticRejected;
+    });
+    const scorePool = safeCandidates.filter(function (candidate, index) {
+      return !hasCleanCheckedCandidate || index >= tacticScanLimit || !candidate.tacticRejected;
+    });
+    const scored = [];
+    const minDeepScores = Math.min(scorePool.length, 6);
+    const maxDeepScores = localContext.isEndgame ? scorePool.length : Math.min(scorePool.length, 12);
+    for (let index = 0; index < scorePool.length; index++) {
+      const trace = scoreConservativeMove(game, scorePool[index].move, botColor, localContext);
       if (trace && !trace.rejected) {
         scored.push({ trace: trace });
       }
-      if (!isOpeningPly(game) && startedAt && scored.length && Date.now() - startedAt > maxThinkMs) {
+      if (index + 1 >= maxDeepScores) {
+        break;
+      }
+      if (budgetStartedAt && scored.length >= minDeepScores && Date.now() - budgetStartedAt > maxThinkMs) {
         break;
       }
     }
