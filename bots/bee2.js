@@ -822,6 +822,49 @@
     });
   }
 
+  function createBee2GameClone(game, fenOverride) {
+    const fen = fenOverride || (game && typeof game.fen === "function" ? game.fen() : null);
+    if (!fen) {
+      return null;
+    }
+
+    try {
+      if (game && typeof game.constructor === "function") {
+        const clone = new game.constructor(fen);
+        if (clone && typeof clone.moves === "function" && typeof clone.move === "function" && typeof clone.undo === "function") {
+          return clone;
+        }
+      }
+    } catch (error) {
+      // Fall through to global Chess when available.
+    }
+
+    try {
+      if (typeof Chess !== "undefined") {
+        return new Chess(fen);
+      }
+    } catch (error) {
+      return null;
+    }
+
+    return null;
+  }
+
+  function withBee2TemporaryTurn(game, color, callback) {
+    if (!game || typeof game.fen !== "function") {
+      return callback(game);
+    }
+
+    const parts = game.fen().split(" ");
+    if (parts.length !== 6) {
+      return callback(game);
+    }
+
+    parts[1] = color;
+    const clone = createBee2GameClone(game, parts.join(" "));
+    return callback(clone || game);
+  }
+
   function getLastVerboseMove(game) {
     if (!game || typeof game.history !== "function") {
       return null;
@@ -2276,6 +2319,17 @@
     });
   }
 
+  function opponentHasImmediateMateThreatNow(game, botColor) {
+    const opponentColor = oppositeColor(botColor);
+    if (game && typeof game.turn === "function" && game.turn() === opponentColor) {
+      return opponentHasImmediateMateMove(game, botColor);
+    }
+
+    return withBee2TemporaryTurn(game, opponentColor, function (activeGame) {
+      return opponentHasImmediateMateMove(activeGame, botColor);
+    });
+  }
+
   function hasUrgentMateOrCheckThreat(game, botColor) {
     return isGameCheck(game) || opponentHasImmediateMateMove(game, botColor) || evaluateKingDanger(game, botColor) >= 900;
   }
@@ -3571,6 +3625,37 @@
     return scoredMoves.length ? scoredMoves[0].move : null;
   }
 
+  function chooseMateDefenseMoveBee2(game, botColor, legalMoves, context) {
+    if (!opponentHasImmediateMateThreatNow(game, botColor)) {
+      return null;
+    }
+
+    const safeDefenses = (legalMoves || []).filter(function (move) {
+      return !moveAllowsOpponentMateInOne(game, move, botColor);
+    });
+
+    if (!safeDefenses.length) {
+      return null;
+    }
+
+    const localContext = context || buildBee2Context(game, botColor);
+    const scoredDefenses = safeDefenses.map(function (move) {
+      let score = evaluateBee2Move(game, move, botColor, localContext) + 100000;
+      if (move.captured) {
+        score += (PIECE_VALUES[move.captured] || 0) * 2;
+      }
+      if (isMoveCheckmateAfter(game, move)) {
+        score += 1000000;
+      }
+      return {
+        move: move,
+        score: score
+      };
+    }).sort(compareScoredBee2Moves);
+
+    return scoredDefenses.length ? scoredDefenses[0].move : null;
+  }
+
   function chooseBee2Move(game, botColor) {
     activeBee2VisionCache = createBee2VisionCache(game);
     try {
@@ -3582,16 +3667,22 @@
         return null;
       }
 
+      const immediateMateMove = findImmediateMateMove(game, legalMoves);
+
+      if (immediateMateMove) {
+        return immediateMateMove;
+      }
+
       const checkResponseMove = chooseBestCheckResponse(game, botColor, legalMoves);
 
       if (checkResponseMove) {
         return checkResponseMove;
       }
 
-      const immediateMateMove = findImmediateMateMove(game, legalMoves);
+      const mateDefenseMove = chooseMateDefenseMoveBee2(game, botColor, legalMoves, context);
 
-      if (immediateMateMove) {
-        return immediateMateMove;
+      if (mateDefenseMove) {
+        return mateDefenseMove;
       }
 
       if (!candidateMoves.length) {

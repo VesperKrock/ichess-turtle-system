@@ -13,6 +13,7 @@
   });
 
   const BEE3_SOFT_THINK_LIMIT_MS = 1500;
+  let activeBee3MateAwarenessCache = null;
 
   const REJECTION_REASONS = Object.freeze({
     ILLEGAL_MOVE: "ILLEGAL_MOVE",
@@ -389,7 +390,10 @@
 
     try {
       if (game && typeof game.constructor === "function") {
-        return new game.constructor(fen);
+        const clone = new game.constructor(fen);
+        if (clone && typeof clone.moves === "function" && typeof clone.move === "function" && typeof clone.undo === "function") {
+          return clone;
+        }
       }
     } catch (error) {
       // Fall through to global Chess when available.
@@ -1388,6 +1392,25 @@
     return [botColor || "", getMoveCacheKey(move)].join("|");
   }
 
+  function getBee3MateAwarenessCacheKey(game, label, botColor, move) {
+    const fen = game && typeof game.fen === "function" ? safeCall("", function () {
+      return game.fen();
+    }) : "";
+    return [label || "", botColor || "", fen, move ? getMoveCacheKey(move) : ""].join("|");
+  }
+
+  function cloneMateThreatMoves(threats) {
+    return Array.isArray(threats) ? threats.slice() : [];
+  }
+
+  function cloneMateSafetyResult(result) {
+    return {
+      stops: Boolean(result && result.stops),
+      opponentMateThreatsAfter: cloneMateThreatMoves(result && result.opponentMateThreatsAfter),
+      reasons: Array.isArray(result && result.reasons) ? result.reasons.slice() : []
+    };
+  }
+
   function getOpeningPhaseCached(game, botColor, cache) {
     return getCachedAnalysisValue(game, cache, "openingPhase", botColor || "", function () {
       return isOpeningPhase(game, botColor);
@@ -1480,7 +1503,15 @@
 
     const collectMates = function (activeGame) {
       const targetGame = activeGame || game;
-      return getLegalMovesDeterministic(targetGame).filter(function (move) {
+      const legalMoves = getLegalMovesDeterministic(targetGame);
+      const sanMates = legalMoves.filter(function (move) {
+        return move && typeof move.san === "string" && move.san.indexOf("#") !== -1;
+      });
+      if (sanMates.length) {
+        return sanMates;
+      }
+
+      return legalMoves.filter(function (move) {
         return isCheckmateAfterMove(targetGame, move);
       });
     };
@@ -1583,45 +1614,74 @@
       return [];
     }
 
-    if (game.turn() === opponentColor) {
-      return findAllMateInOneMoves(game, opponentColor);
+    const cacheKey = getBee3MateAwarenessCacheKey(game, "opponentMateThreats", botColor, null);
+    if (activeBee3MateAwarenessCache && activeBee3MateAwarenessCache.has(cacheKey)) {
+      return cloneMateThreatMoves(activeBee3MateAwarenessCache.get(cacheKey));
     }
 
-    return withTemporaryTurn(game, opponentColor, function (activeGame) {
-      return findAllMateInOneMoves(activeGame, opponentColor);
-    });
+    let threats = [];
+
+    if (game.turn() === opponentColor) {
+      threats = findAllMateInOneMoves(game, opponentColor);
+    } else {
+      threats = withTemporaryTurn(game, opponentColor, function (activeGame) {
+        return findAllMateInOneMoves(activeGame, opponentColor);
+      });
+    }
+
+    if (activeBee3MateAwarenessCache) {
+      activeBee3MateAwarenessCache.set(cacheKey, cloneMateThreatMoves(threats));
+    }
+
+    return cloneMateThreatMoves(threats);
   }
 
   function moveStopsOpponentMateThreat(game, move, botColor) {
     const reasons = [];
     const opponentColor = oppositeColor(botColor);
     const verboseMove = getVerboseMove(game, move);
+    const cacheKey = verboseMove ? getBee3MateAwarenessCacheKey(game, "moveStopsMate", botColor, verboseMove) : null;
+    if (cacheKey && activeBee3MateAwarenessCache && activeBee3MateAwarenessCache.has(cacheKey)) {
+      return cloneMateSafetyResult(activeBee3MateAwarenessCache.get(cacheKey));
+    }
     const applied = applyMoveSafely(game, verboseMove);
 
     if (!applied) {
-      return {
+      const illegalResult = {
         stops: false,
         opponentMateThreatsAfter: [],
         reasons: [REJECTION_REASONS.ILLEGAL_MOVE]
       };
+      if (cacheKey && activeBee3MateAwarenessCache) {
+        activeBee3MateAwarenessCache.set(cacheKey, cloneMateSafetyResult(illegalResult));
+      }
+      return illegalResult;
     }
 
     try {
       const opponentMateThreatsAfter = findAllMateInOneMoves(game, opponentColor);
       if (!opponentMateThreatsAfter.length) {
-        return {
+        const safeResult = {
           stops: true,
           opponentMateThreatsAfter: [],
           reasons: []
         };
+        if (cacheKey && activeBee3MateAwarenessCache) {
+          activeBee3MateAwarenessCache.set(cacheKey, cloneMateSafetyResult(safeResult));
+        }
+        return safeResult;
       }
 
       addUnique(reasons, [REJECTION_REASONS.ALLOWS_MATE_IN_ONE]);
-      return {
+      const unsafeResult = {
         stops: false,
         opponentMateThreatsAfter: opponentMateThreatsAfter,
         reasons: reasons
       };
+      if (cacheKey && activeBee3MateAwarenessCache) {
+        activeBee3MateAwarenessCache.set(cacheKey, cloneMateSafetyResult(unsafeResult));
+      }
+      return unsafeResult;
     } finally {
       undoMoveSafely(game);
     }
@@ -7241,7 +7301,7 @@
     return targets.sort(compareTacticalTargets);
   }
 
-  function isTacticalMoveSafe(game, move, botColor) {
+  function isTacticalMoveSafe(game, move, botColor, cache) {
     const reasons = [];
     const verboseMove = getVerboseMove(game, move);
     if (!verboseMove) {
@@ -10204,7 +10264,7 @@
       classified.push(candidate);
 
       const safeCount = classified.filter(function (item) { return !item.rejected; }).length;
-      if (startedAt && classified.length >= minClassifiedBeforeBudget && safeCount >= 4 && Date.now() - startedAt > maxThinkMs) {
+      if (startedAt && classified.length >= minClassifiedBeforeBudget && safeCount >= 2 && Date.now() - startedAt > maxThinkMs) {
         break;
       }
     }
@@ -10762,6 +10822,7 @@
 
   function selectBee3MoveWithTrace(game, botColor) {
     const startedAt = Date.now();
+    activeBee3MateAwarenessCache = new Map();
     const fastLegalMoves = getLegalMovesDeterministic(game);
     if (!fastLegalMoves.length) {
       return {
@@ -10843,14 +10904,14 @@
       };
     }
 
-    const earlyCheckResponse = isBotInCheck(game, botColor) ? earlySelected("CHECK_RESPONSE", selectCheckResponse(game, botColor)) : null;
-    if (earlyCheckResponse) {
-      return earlyCheckResponse;
-    }
-
     const earlyMate = earlySelected("OWN_MATE_IN_ONE", chooseCleanMateMove(game, botColor));
     if (earlyMate) {
       return earlyMate;
+    }
+
+    const earlyCheckResponse = isBotInCheck(game, botColor) ? earlySelected("CHECK_RESPONSE", selectCheckResponse(game, botColor)) : null;
+    if (earlyCheckResponse) {
+      return earlyCheckResponse;
     }
 
     const earlyMateDefense = earlySelected("STOP_OPPONENT_MATE", chooseValidatedMateDefenseCandidate(game, botColor, fastLegalMoves));
@@ -10951,8 +11012,8 @@
     const emergencyByType = {};
 
     const pipeline = [
-      ["CHECK_RESPONSE", function () { return context.isInCheck ? selectCheckResponse(game, botColor) : null; }],
       ["OWN_MATE_IN_ONE", function () { return chooseCleanMateMove(game, botColor); }],
+      ["CHECK_RESPONSE", function () { return context.isInCheck ? selectCheckResponse(game, botColor) : null; }],
       ["STOP_OPPONENT_MATE", function () { return chooseValidatedMateDefenseCandidate(game, botColor, context.legalMoves); }],
       ["FAST_HIGH_VALUE_CAPTURE", function () { return findFastSafeHighValueCapture(game, botColor); }],
       ["DIRECT_RECAPTURE", function () { return emergencyByType.DIRECT_RECAPTURE || chooseDirectRecapture(game, botColor); }],

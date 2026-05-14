@@ -1739,6 +1739,11 @@
       return null;
     }
 
+    const immediateMateMove = moves.find(isMateMove);
+    if (immediateMateMove) {
+      return immediateMateMove;
+    }
+
     try {
       return chooseMoveByLayerPriority(game, moves, game.turn());
     } finally {
