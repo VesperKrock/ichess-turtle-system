@@ -66,6 +66,7 @@
     ALLOWS_SKEWER: "ALLOWS_SKEWER",
     ALLOWS_DISCOVERED_ATTACK: "ALLOWS_DISCOVERED_ATTACK",
     EXPOSES_VALUABLE_BEHIND_SHIELD: "EXPOSES_VALUABLE_BEHIND_SHIELD",
+    UNSUPPORTED_CENTER_BREAK: "UNSUPPORTED_CENTER_BREAK",
     BAD_CHECK_RESPONSE: "BAD_CHECK_RESPONSE",
     BAD_BLOCK_CHECK: "BAD_BLOCK_CHECK",
     BAD_KING_MOVE: "BAD_KING_MOVE",
@@ -781,6 +782,28 @@
         score -= hanging.severity + 10000;
       }
 
+      const shieldExposure = evaluateBee3PinShieldExposure(game, move, botColor);
+      if (shieldExposure.exposes) {
+        score -= (shieldExposure.penalty || 0) + (isSevereBee3PinShieldExposure(shieldExposure) ? 20000 : 1600);
+      }
+
+      const unsupportedCenterBreak = evaluateUnsupportedCenterBreak(game, move, botColor, null);
+      if (unsupportedCenterBreak.unsupported) {
+        score -= 12000;
+      }
+
+      if (isDevelopmentRecoveryMove(game, move, botColor, null, null)) {
+        score += 4500;
+      }
+
+      const pointlessRook = isPointlessEarlyRookMove(game, move, botColor);
+      if (pointlessRook.pointless) {
+        score -= 5000;
+      }
+      if (isPieceShuffleMove(game, move, botColor) || isPassiveBishopRetreatByBoardPattern(game, move, botColor)) {
+        score -= 3500;
+      }
+
       return {
         move: move,
         score: score
@@ -788,6 +811,103 @@
     });
 
     scored.sort(compareFastFallbackMoves);
+    return scored[0].move;
+  }
+
+  function scoreCenterCaptureRecoveryMove(game, move, botColor, eventInfo) {
+    const trace = createMoveTrace(move);
+    trace.score = 0;
+
+    const validation = validateFinalBee3Move(game, move, botColor, "CENTER_BREAK_RECOVERY");
+    addUnique(trace.reasons, validation.reasons);
+    if (!validation.valid) {
+      trace.rejected = true;
+      trace.score = -999999;
+      return trace;
+    }
+
+    if (move.to === eventInfo.square && move.captured) {
+      trace.score += 2200 + getPieceValue(move.captured);
+      markPurpose(trace, PURPOSE_TAGS.SAFE_RECAPTURE);
+    }
+
+    if (isDevelopmentRecoveryMove(game, move, botColor, null, null)) {
+      trace.score += 1800;
+      markPurpose(trace, PURPOSE_TAGS.DEVELOP);
+      markPurpose(trace, PURPOSE_TAGS.CONTROL_CENTER);
+    }
+
+    if (isBasicDevelopmentMove(game, move, botColor) || moveDevelopsMinorTowardCenter(game, move, botColor).develops) {
+      trace.score += 900;
+      markPurpose(trace, PURPOSE_TAGS.DEVELOP);
+    }
+
+    if (controlsCenterAfterMove(game, move, botColor)) {
+      trace.score += 320;
+      markPurpose(trace, PURPOSE_TAGS.CONTROL_CENTER);
+    }
+
+    if (move.captured) {
+      trace.score += getPieceValue(move.captured);
+    }
+
+    const pointlessRook = isPointlessEarlyRookMove(game, move, botColor);
+    if (pointlessRook.pointless) {
+      trace.score -= 5000;
+      addUnique(trace.reasons, [REJECTION_REASONS.POINTLESS_ROOK_MOVE]);
+    }
+
+    if (isPieceShuffleMove(game, move, botColor) || isPassiveBishopRetreatByBoardPattern(game, move, botColor)) {
+      trace.score -= 3000;
+      addUnique(trace.reasons, [REJECTION_REASONS.TEMPO_WASTE, REJECTION_REASONS.NO_CLEAR_PURPOSE]);
+    }
+
+    return trace;
+  }
+
+  function chooseCenterCaptureRecoveryMove(game, botColor, candidateMoves) {
+    const eventInfo = detectLastMoveCapturedOwnPiece(game, botColor);
+    if (!eventInfo.active ||
+      eventInfo.capturedValue > getPieceValue("p") ||
+      ["d4", "e4", "d5", "e5"].indexOf(eventInfo.square) === -1) {
+      return null;
+    }
+
+    const moves = candidateMoves || getLegalMovesDeterministic(game);
+    const recoveryCandidates = [];
+    moves.forEach(function (move) {
+      if (!move) {
+        return;
+      }
+
+      const include =
+        move.to === eventInfo.square && move.captured ||
+        move.captured ||
+        move.piece === "n" ||
+        isDevelopmentRecoveryMove(game, move, botColor, null, null) ||
+        isBasicDevelopmentMove(game, move, botColor) ||
+        moveGivesCheckAfterApply(game, move, botColor) ||
+        isCheckmateAfterMove(game, move);
+
+      if (include && !recoveryCandidates.some(function (candidate) {
+        return movesMatch(candidate, move);
+      })) {
+        recoveryCandidates.push(move);
+      }
+    });
+
+    const scanPool = recoveryCandidates.length ? recoveryCandidates : moves;
+    const scored = scanPool.map(function (move) {
+      return scoreCenterCaptureRecoveryMove(game, move, botColor, eventInfo);
+    }).filter(function (trace) {
+      return !trace.rejected;
+    });
+
+    if (!scored.length) {
+      return null;
+    }
+
+    scored.sort(tieBreakBee3Moves);
     return scored[0].move;
   }
 
@@ -1354,6 +1474,7 @@
       openingSafety: new Map(),
       promotionDanger: new Map(),
       movePurpose: new Map(),
+      unsupportedCenterBreak: new Map(),
       stats: {
         hits: 0,
         misses: 0
@@ -2491,6 +2612,14 @@
     return { exposes: false, penalty: 0 };
   }
 
+  function isSevereBee3PinShieldExposure(exposure) {
+    if (!exposure || !exposure.exposes) {
+      return false;
+    }
+
+    return exposure.hardReject === true || ["k", "q", "r"].includes(exposure.valuablePiece) || (exposure.penalty || 0) >= 750;
+  }
+
   function sortVisionUnits(units) {
     return (units || []).slice().sort(function (a, b) {
       const valueA = a.value || getPieceValue(a.piece);
@@ -3209,6 +3338,204 @@
       result.reasons.indexOf(REJECTION_REASONS.HANGS_QUEEN) !== -1 ||
       result.reasons.indexOf(REJECTION_REASONS.HANGS_ROOK) !== -1 ||
       result.reasons.indexOf(REJECTION_REASONS.HANGS_MINOR_PIECE) !== -1;
+  }
+
+  function isEarlyCenterPawnBreak(game, move, botColor) {
+    const verboseMove = getVerboseMove(game, move);
+    if (!verboseMove ||
+      verboseMove.piece !== "p" ||
+      verboseMove.captured ||
+      ["d4", "e4", "d5", "e5"].indexOf(verboseMove.to) === -1 ||
+      !isOpeningPhase(game, botColor)) {
+      return false;
+    }
+
+    const fromCoords = coordsFromSquare(verboseMove.from);
+    const toCoords = coordsFromSquare(verboseMove.to);
+    if (!fromCoords || !toCoords || fromCoords.file !== toCoords.file) {
+      return false;
+    }
+
+    return Math.abs(fromCoords.rank - toCoords.rank) >= 1;
+  }
+
+  function isEarlyQueenPawnRecaptureOnlySupport(game, move, botColor) {
+    const verboseMove = getVerboseMove(game, move);
+    if (!verboseMove ||
+      verboseMove.piece !== "q" ||
+      !verboseMove.captured ||
+      getPieceValue(verboseMove.captured) > getPieceValue("p") ||
+      moveGivesCheckAfterApply(game, verboseMove, botColor) ||
+      !isOpeningPhase(game, botColor)) {
+      return false;
+    }
+
+    const originalQueenSquare = botColor === "w" ? "d1" : "d8";
+    return verboseMove.from === originalQueenSquare &&
+      ["d4", "e4", "d5", "e5"].indexOf(verboseMove.to) !== -1;
+  }
+
+  function isDevelopmentRecoveryMove(game, move, botColor, cache, precomputedSafety) {
+    const verboseMove = getVerboseMove(game, move);
+    if (!verboseMove || !isOpeningPhase(game, botColor)) {
+      return false;
+    }
+
+    const original = getOriginalSquares(botColor);
+    const hasUndevelopedBishop = original.bishops.some(function (square) {
+      const piece = getPieceAt(game, square);
+      return piece && piece.color === botColor && piece.type === "b";
+    });
+    const homeD = botColor === "w" ? "d2" : "d7";
+    const supportD = botColor === "w" ? "d3" : "d6";
+    const homeE = botColor === "w" ? "e2" : "e7";
+    const supportE = botColor === "w" ? "e3" : "e6";
+    const advancedEPawnSquare = botColor === "w" ? "e4" : "e5";
+    const advancedEPawn = getPieceAt(game, advancedEPawnSquare);
+
+    const supportsCenterAndOpensBishop =
+      verboseMove.piece === "p" &&
+      !verboseMove.captured &&
+      (verboseMove.from === homeD && verboseMove.to === supportD ||
+        verboseMove.from === homeE && verboseMove.to === supportE) &&
+      (hasUndevelopedBishop ||
+        advancedEPawn && advancedEPawn.color === botColor && advancedEPawn.type === "p");
+
+    const developsMinor =
+      (verboseMove.piece === "n" || verboseMove.piece === "b") &&
+      getOriginalSquares(botColor).knights.concat(getOriginalSquares(botColor).bishops).indexOf(verboseMove.from) !== -1 &&
+      !isPieceShuffleMove(game, verboseMove, botColor);
+
+    if (!supportsCenterAndOpensBishop && !developsMinor) {
+      return false;
+    }
+
+    if (isCheckmateAfterMove(game, verboseMove)) {
+      return true;
+    }
+
+    if (!moveStopsOpponentMateThreat(game, verboseMove, botColor).stops) {
+      return false;
+    }
+
+    const shieldExposure = evaluateBee3PinShieldExposure(game, verboseMove, botColor);
+    if (isSevereBee3PinShieldExposure(shieldExposure)) {
+      return false;
+    }
+
+    if (isEarlyCenterPawnBreak(game, verboseMove, botColor)) {
+      const centerBreak = evaluateUnsupportedCenterBreak(game, verboseMove, botColor, cache);
+      if (centerBreak.unsupported) {
+        return false;
+      }
+    }
+
+    const safety = precomputedSafety || classifyMoveSafety(game, verboseMove, botColor, cache);
+    return safety.legalSafe && safety.materialSafe && safety.bossSafe;
+  }
+
+  function isSafeCenterBreakResponse(game, response, botColor, cache) {
+    const verboseResponse = getVerboseMove(game, response);
+    if (!verboseResponse || !verboseResponse.captured) {
+      return false;
+    }
+
+    if (isCheckmateAfterMove(game, verboseResponse)) {
+      return true;
+    }
+
+    if (isEarlyQueenPawnRecaptureOnlySupport(game, verboseResponse, botColor)) {
+      return false;
+    }
+
+    const mateSafety = moveStopsOpponentMateThreat(game, verboseResponse, botColor);
+    if (!mateSafety.stops) {
+      return false;
+    }
+
+    const shieldExposure = evaluateBee3PinShieldExposure(game, verboseResponse, botColor);
+    if (isSevereBee3PinShieldExposure(shieldExposure)) {
+      return false;
+    }
+
+    const safety = classifyMoveSafety(game, verboseResponse, botColor, cache);
+    if (!safety.legalSafe || !safety.materialSafe || !safety.bossSafe) {
+      return false;
+    }
+
+    return !captureSequenceLosesMaterialClearly(game, verboseResponse, botColor, cache);
+  }
+
+  function computeUnsupportedCenterBreakRisk(game, move, botColor, cache) {
+    const verboseMove = getVerboseMove(game, move);
+    const result = {
+      unsupported: false,
+      reason: null,
+      likelyReply: null,
+      unsafeResponses: [],
+      safeResponses: []
+    };
+
+    if (!isEarlyCenterPawnBreak(game, verboseMove, botColor) ||
+      isBotInCheck(game, botColor) ||
+      isCheckmateAfterMove(game, verboseMove)) {
+      return result;
+    }
+
+    const appliedBreak = applyMoveSafely(game, verboseMove);
+    if (!appliedBreak) {
+      return result;
+    }
+
+    try {
+      const opponentCaptures = getLegalMovesDeterministic(game).filter(function (reply) {
+        return reply && reply.to === appliedBreak.to && Boolean(reply.captured);
+      });
+
+      if (!opponentCaptures.length) {
+        return result;
+      }
+
+      for (let index = 0; index < opponentCaptures.length; index++) {
+        const reply = opponentCaptures[index];
+        const appliedReply = applyMoveSafely(game, reply);
+        if (!appliedReply) {
+          continue;
+        }
+
+        try {
+          const responses = getLegalMovesDeterministic(game).filter(function (response) {
+            return response && response.to === appliedReply.to && Boolean(response.captured);
+          });
+          const safeResponse = responses.find(function (response) {
+            return isSafeCenterBreakResponse(game, response, botColor, cache);
+          });
+
+          if (safeResponse) {
+            result.safeResponses.push(safeResponse);
+          } else {
+            result.unsupported = true;
+            result.reason = REJECTION_REASONS.UNSUPPORTED_CENTER_BREAK;
+            result.likelyReply = reply;
+            result.unsafeResponses = responses.slice();
+            break;
+          }
+        } finally {
+          undoMoveSafely(game);
+        }
+      }
+    } finally {
+      undoMoveSafely(game);
+    }
+
+    return result;
+  }
+
+  function evaluateUnsupportedCenterBreak(game, move, botColor, cache) {
+    const verboseMove = getVerboseMove(game, move);
+    return getCachedAnalysisValue(game, cache, "unsupportedCenterBreak", getPositionMoveCacheKey(botColor, verboseMove || move), function () {
+      return computeUnsupportedCenterBreakRisk(game, verboseMove || move, botColor, cache);
+    });
   }
 
   function getEmergencyReason(pieceType, attackers) {
@@ -8800,6 +9127,7 @@
     return sourceLabel === "MATERIAL_EMERGENCY" ||
       sourceLabel === "PAWN_ATTACKED_MINOR_EMERGENCY" ||
       sourceLabel === "UNIT_STEWARDSHIP" ||
+      sourceLabel === "DIRECT_RECAPTURE" ||
       sourceLabel === "POST_CAPTURE_MATERIAL_RESPONSE" ||
       sourceLabel === "KING_PAWN_INTRUSION" ||
       sourceLabel === "PROMOTION_DANGER" ||
@@ -8856,8 +9184,13 @@
     }
 
     const shieldExposure = evaluateBee3PinShieldExposure(game, legalMove, botColor);
-    if (shieldExposure.exposes) {
+    if (isSevereBee3PinShieldExposure(shieldExposure)) {
       rejectMove(trace, REJECTION_REASONS.EXPOSES_VALUABLE_BEHIND_SHIELD);
+    }
+
+    const unsupportedCenterBreak = evaluateUnsupportedCenterBreak(game, legalMove, botColor, cache);
+    if (unsupportedCenterBreak.unsupported) {
+      rejectMove(trace, REJECTION_REASONS.UNSUPPORTED_CENTER_BREAK);
     }
 
     if ((sourceLabel !== "CHECK_RESPONSE" &&
@@ -8911,8 +9244,10 @@
       rejectMove(trace, REJECTION_REASONS.IGNORES_MATERIAL_EMERGENCY);
     }
 
+    const developmentRecovery = isDevelopmentRecoveryMove(game, legalMove, botColor, cache, safety);
     const beforeDanger = evaluateKingDanger(game, botColor).score;
     if (beforeDanger >= 700 && !evaluateMoveReducesKingDanger(game, legalMove, botColor).reduces &&
+      !developmentRecovery &&
       !isEmergencySource(sourceLabel)) {
       rejectMove(trace, REJECTION_REASONS.BAD_KING_MOVE);
     }
@@ -8945,6 +9280,7 @@
         REJECTION_REASONS.BAD_EXCHANGE_BALANCE,
         REJECTION_REASONS.BAD_CAPTURE_SEE_NEGATIVE,
         REJECTION_REASONS.EXPOSES_VALUABLE_BEHIND_SHIELD,
+        REJECTION_REASONS.UNSUPPORTED_CENTER_BREAK,
         REJECTION_REASONS.IGNORES_MATERIAL_EMERGENCY,
         REJECTION_REASONS.STALEMATE_RISK,
         REJECTION_REASONS.INSUFFICIENT_MATERIAL_DRAW_RISK,
@@ -9184,7 +9520,7 @@
     return scoredMoves[0].move;
   }
 
-  function scoreAllMovesBadFallbackMove(game, move, botColor) {
+  function scoreAllMovesBadFallbackMove(game, move, botColor, analysisCache, opponentMateThreats) {
     const trace = createMoveTrace(move);
     trace.score = 0;
     markPurpose(trace, PURPOSE_TAGS.SURVIVAL);
@@ -9199,11 +9535,13 @@
       trace.score += 1000;
     }
 
-    if (moveStopsOpponentMateThreat(game, move, botColor).stops) {
-      trace.score += 800;
-    } else {
-      trace.score -= 50000;
-      addUnique(trace.reasons, [REJECTION_REASONS.ALLOWS_MATE_IN_ONE]);
+    if (opponentMateThreats && opponentMateThreats.length) {
+      if (moveStopsOpponentMateThreat(game, move, botColor).stops) {
+        trace.score += 800;
+      } else {
+        trace.score -= 50000;
+        addUnique(trace.reasons, [REJECTION_REASONS.ALLOWS_MATE_IN_ONE]);
+      }
     }
 
     const materialSafety = isMaterialSafe(game, move, botColor);
@@ -9232,6 +9570,53 @@
       addUnique(trace.reasons, hanging.reasons);
     }
 
+    const shieldExposure = evaluateBee3PinShieldExposure(game, move, botColor);
+    if (isSevereBee3PinShieldExposure(shieldExposure)) {
+      trace.score -= (shieldExposure.penalty || 0) + 50000;
+      addUnique(trace.reasons, [REJECTION_REASONS.EXPOSES_VALUABLE_BEHIND_SHIELD]);
+    } else if (shieldExposure.exposes) {
+      trace.score -= (shieldExposure.penalty || 0) + 1200;
+    }
+
+    if (isDevelopmentRecoveryMove(game, move, botColor, null, null)) {
+      trace.score += 6500;
+      markPurpose(trace, PURPOSE_TAGS.DEVELOP);
+      markPurpose(trace, PURPOSE_TAGS.CONTROL_CENTER);
+    }
+
+    const pointlessRook = isPointlessEarlyRookMove(game, move, botColor);
+    if (pointlessRook.pointless) {
+      trace.score -= 4500;
+      addUnique(trace.reasons, [REJECTION_REASONS.POINTLESS_ROOK_MOVE]);
+      addUnique(trace.reasons, pointlessRook.reasons);
+    }
+
+    if (isRepeatedRookShuffleBee3(game, move, botColor, { analysisCache: analysisCache })) {
+      trace.score -= 7000;
+      addUnique(trace.reasons, [
+        REJECTION_REASONS.REPEATED_ROOK_SHUFFLE,
+        REJECTION_REASONS.MEANINGLESS_SHUFFLE,
+        REJECTION_REASONS.PASSIVE_BACK_AND_FORTH,
+        REJECTION_REASONS.NO_MIDDLEGAME_PURPOSE
+      ]);
+    } else if (isMeaninglessPieceShuffleBee3(game, move, botColor, { analysisCache: analysisCache })) {
+      trace.score -= 4200;
+      addUnique(trace.reasons, [
+        REJECTION_REASONS.MEANINGLESS_SHUFFLE,
+        REJECTION_REASONS.PASSIVE_BACK_AND_FORTH,
+        REJECTION_REASONS.NO_MIDDLEGAME_PURPOSE
+      ]);
+    }
+
+    if (isPieceShuffleMove(game, move, botColor) || isPassiveBishopRetreatByBoardPattern(game, move, botColor)) {
+      trace.score -= 3600;
+      addUnique(trace.reasons, [
+        REJECTION_REASONS.BISHOP_SHUFFLE,
+        REJECTION_REASONS.TEMPO_WASTE,
+        REJECTION_REASONS.NO_CLEAR_PURPOSE
+      ]);
+    }
+
     const danger = evaluateKingDanger(game, botColor);
     trace.score -= Math.min(2000, danger.score);
     if (isBehindState(classifyAdvantageStateBee3(game, botColor)) && evaluateDrawDefenseWhenLosing(game, move, botColor).score > 0) {
@@ -9248,8 +9633,10 @@
       return null;
     }
 
+    const analysisCache = createBee3AnalysisCache(game, botColor);
+    const opponentMateThreats = findOpponentMateInOneThreats(game, botColor);
     const scoredMoves = legalMoves.map(function (move) {
-      return scoreAllMovesBadFallbackMove(game, move, botColor);
+      return scoreAllMovesBadFallbackMove(game, move, botColor, analysisCache, opponentMateThreats);
     });
     scoredMoves.sort(tieBreakBee3Moves);
     return scoredMoves[0].move;
@@ -10203,9 +10590,11 @@
     const shieldExposure = safeCall({ exposes: false, penalty: 0 }, function () {
       return evaluateBee3PinShieldExposure(game, verboseMove, botColor);
     });
-    if (shieldExposure.exposes) {
+    if (isSevereBee3PinShieldExposure(shieldExposure)) {
       addUnique(hardReasons, [REJECTION_REASONS.EXPOSES_VALUABLE_BEHIND_SHIELD]);
       addUnique(trace.reasons, [REJECTION_REASONS.EXPOSES_VALUABLE_BEHIND_SHIELD]);
+    } else if (shieldExposure.exposes) {
+      trace.score -= shieldExposure.penalty || 0;
     }
 
     const hanging = safeCall({ hanging: false, reasons: [] }, function () {
@@ -10265,6 +10654,9 @@
 
       const safeCount = classified.filter(function (item) { return !item.rejected; }).length;
       if (startedAt && classified.length >= minClassifiedBeforeBudget && safeCount >= 2 && Date.now() - startedAt > maxThinkMs) {
+        break;
+      }
+      if (startedAt && classified.length >= Math.max(minClassifiedBeforeBudget, 16) && safeCount === 0 && Date.now() - startedAt > maxThinkMs) {
         break;
       }
     }
@@ -10590,6 +10982,11 @@
         trace.score += 760;
         markPurpose(trace, PURPOSE_TAGS.CONTROL_CENTER);
       }
+    }
+    if (isDevelopmentRecoveryMove(game, verboseMove, botColor, cache, hardSafety)) {
+      trace.score += 1800;
+      markPurpose(trace, PURPOSE_TAGS.DEVELOP);
+      markPurpose(trace, PURPOSE_TAGS.CONTROL_CENTER);
     }
     if (moveDevelopsMinorTowardCenter(game, verboseMove, botColor).develops) {
       trace.score += 650;
@@ -10924,6 +11321,11 @@
       return earlyFastCapture;
     }
 
+    const earlyCenterCaptureRecovery = earlySelected("CENTER_BREAK_RECOVERY", chooseCenterCaptureRecoveryMove(game, botColor, fastLegalMoves));
+    if (earlyCenterCaptureRecovery) {
+      return earlyCenterCaptureRecovery;
+    }
+
     if (!isBotInCheck(game, botColor) &&
       detectKingPawnIntrusion(game, botColor).active &&
       !chooseCleanMateMove(game, botColor) &&
@@ -10993,7 +11395,10 @@
       }
       validation.trace.source = source;
       rejectedTraces.push(validation.trace);
-      if (source === "ALL_MOVES_BAD" && validation.trace.safety && validation.trace.safety.legalSafe === true) {
+      if (source === "ALL_MOVES_BAD" &&
+        validation.trace.safety &&
+        validation.trace.safety.legalSafe === true &&
+        validation.trace.reasons.indexOf(REJECTION_REASONS.EXPOSES_VALUABLE_BEHIND_SHIELD) === -1) {
         markPurpose(validation.trace, PURPOSE_TAGS.SURVIVAL);
         addUnique(validation.trace.reasons, [REJECTION_REASONS.ALL_MOVES_BAD_FALLBACK]);
         const elapsedMs = Date.now() - startedAt;

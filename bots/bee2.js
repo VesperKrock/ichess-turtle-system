@@ -57,6 +57,14 @@
     return { exposes: false, penalty: 0 };
   }
 
+  function isSevereBee2PinShieldExposure(exposure) {
+    if (!exposure || !exposure.exposes) {
+      return false;
+    }
+
+    return exposure.hardReject === true || ["k", "q", "r"].includes(exposure.valuablePiece) || (exposure.penalty || 0) >= 750;
+  }
+
   function createBee2VisionCache(game) {
     return {
       fen: game && typeof game.fen === "function" ? game.fen() : "",
@@ -1552,7 +1560,7 @@
       return true;
     }
 
-    if (evaluateBee2PinShieldExposure(game, move, botColor).exposes) {
+    if (isSevereBee2PinShieldExposure(evaluateBee2PinShieldExposure(game, move, botColor))) {
       return true;
     }
 

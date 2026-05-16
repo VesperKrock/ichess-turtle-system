@@ -103,6 +103,14 @@
     return { exposes: false, penalty: 0 };
   }
 
+  function isSevereBee1PinShieldExposure(exposure) {
+    if (!exposure || !exposure.exposes) {
+      return false;
+    }
+
+    return exposure.hardReject === true || ["k", "q", "r"].includes(exposure.valuablePiece) || (exposure.penalty || 0) >= 750;
+  }
+
   function createBee1VisionCache(game) {
     return {
       fen: game && typeof game.fen === "function" ? game.fen() : "",
@@ -1384,7 +1392,7 @@
       return "HIGH_VALUE_PIECE_UNSAFE_DESTINATION";
     }
 
-    if (evaluateBee1PinShieldExposure(game, move, color).exposes) {
+    if (isSevereBee1PinShieldExposure(evaluateBee1PinShieldExposure(game, move, color))) {
       return "EXPOSES_VALUABLE_BEHIND_SHIELD";
     }
 

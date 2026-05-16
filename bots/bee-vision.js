@@ -380,12 +380,13 @@
     return isStraightDirection(fileStep, rankStep) ? piece.type === "r" : piece.type === "b";
   }
 
-  function isValuableShieldTarget(piece) {
-    return Boolean(piece && (piece.type === "k" || piece.type === "q" || piece.type === "r"));
+  function isLineShieldTarget(piece) {
+    return Boolean(piece && ["k", "q", "r", "b", "n", "p"].includes(piece.type));
   }
 
-  function getShieldPenaltyForPiece(pieceOrType) {
+  function getShieldPenaltyForPiece(pieceOrType, square) {
     const type = typeof pieceOrType === "string" ? pieceOrType : pieceOrType && pieceOrType.type;
+    const color = typeof pieceOrType === "string" ? null : pieceOrType && pieceOrType.color;
     if (type === "k") {
       return 5000;
     }
@@ -396,9 +397,21 @@
       return 800;
     }
     if (type === "b" || type === "n") {
-      return 350;
+      return 500;
+    }
+    if (type === "p") {
+      const rank = square ? parseInt(square[1], 10) : 0;
+      if ((color === "w" && rank >= 6) || (color === "b" && rank <= 3)) {
+        return 420;
+      }
+      return 160;
     }
     return 0;
+  }
+
+  function isHardShieldExposure(pieceOrType) {
+    const type = typeof pieceOrType === "string" ? pieceOrType : pieceOrType && pieceOrType.type;
+    return type === "k" || type === "q" || type === "r";
   }
 
   function makeShieldResponsibility(attackerSquare, attackerPiece, shieldSquare, shieldPiece, valuableSquare, valuablePiece, lineType) {
@@ -412,7 +425,8 @@
       attackerSquare: attackerSquare,
       attackerPiece: attackerPiece.type,
       lineType: lineType,
-      penalty: getShieldPenaltyForPiece(valuablePiece)
+      penalty: getShieldPenaltyForPiece(valuablePiece, valuableSquare),
+      hardReject: isHardShieldExposure(valuablePiece)
     };
   }
 
@@ -465,7 +479,7 @@
                 break;
               }
 
-              if (seenPiece.color === color && isValuableShieldTarget(seenPiece)) {
+              if (seenPiece.color === color && isLineShieldTarget(seenPiece)) {
                 responsibilities.push(makeShieldResponsibility(
                   attackerSquare,
                   piece,
@@ -541,7 +555,8 @@
             attackerSquare: exposure.attackerSquare,
             attackerPiece: exposure.attackerPiece,
             lineType: exposure.lineType,
-            penalty: exposure.penalty
+            penalty: exposure.penalty,
+            hardReject: exposure.hardReject
           };
         }
       }
@@ -580,6 +595,7 @@
     buildBoardVisionMap: buildBoardVisionMap,
     findLineShieldResponsibilities: findLineShieldResponsibilities,
     evaluateMoveExposesValuableBehindShield: evaluateMoveExposesValuableBehindShield,
-    getPinShieldPenalty: getShieldPenaltyForPiece
+    getPinShieldPenalty: getShieldPenaltyForPiece,
+    isHardPinShieldExposure: isHardShieldExposure
   };
 })(typeof self !== "undefined" ? self : window);
