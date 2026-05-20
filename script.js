@@ -118,7 +118,6 @@ document.addEventListener("DOMContentLoaded", function () {
   let legalMovesEnabled = true;
   let turtle3LegalMovesEnabled = false;
   let soundEnabled = true;
-  let audioContext = null;
   let boardFlipped = false;
   let currentMode = "local";
   let playerColor = "w";
@@ -165,6 +164,13 @@ document.addEventListener("DOMContentLoaded", function () {
   let isRestoringMainGameSession = false;
   let mainGameSaveTimer = null;
   let savedCurrentGameHistoryId = null;
+  const SOUND_ASSETS = {
+    click: "assets/sounds/click.mp3",
+    move: "assets/sounds/move.mp3",
+    capture: "assets/sounds/capture.mp3",
+    confirmation: "assets/sounds/confirmation.mp3"
+  };
+  const gameSoundPlayers = {};
 
   const circles = new Set();
   const arrows = new Set();
@@ -4608,7 +4614,9 @@ document.addEventListener("DOMContentLoaded", function () {
 
     clearSelection();
     clearPremove();
-    playMoveSound(capturedPiece && capturedPiece.type === "k" ? "check" : capturedPiece ? "capture" : "move");
+    if (!settings.suppressSound) {
+      playMoveSound(capturedPiece && capturedPiece.type === "k" ? "check" : capturedPiece ? "capture" : "move");
+    }
 
     if (capturedPiece && capturedPiece.type === "k") {
       clearTurtle1KingCaptureFlow();
@@ -4702,7 +4710,9 @@ document.addEventListener("DOMContentLoaded", function () {
     };
 
     clearSelection();
-    playMoveSound(game.in_check() ? "check" : move.captured ? "capture" : "move");
+    if (!settings.suppressSound) {
+      playMoveSound(game.in_check() ? "check" : move.captured ? "capture" : "move");
+    }
 
     if (!settings.skipPremove) {
       tryExecutePremove();
@@ -4947,7 +4957,7 @@ document.addEventListener("DOMContentLoaded", function () {
           from: move.from,
           to: move.to,
           promotion: move.promotion
-        }, { keepRedo: true, skipPremove: true, skipBotSchedule: true });
+        }, { keepRedo: true, skipPremove: true, skipBotSchedule: true, suppressSound: true });
       });
       markUndoDebtRepaid();
       renderBoard();
@@ -4961,7 +4971,7 @@ document.addEventListener("DOMContentLoaded", function () {
       from: move.from,
       to: move.to,
       promotion: move.promotion
-    }, { keepRedo: true, skipPremove: true, skipBotSchedule: true });
+    }, { keepRedo: true, skipPremove: true, skipBotSchedule: true, suppressSound: true });
     markUndoDebtRepaid();
     renderBoard();
     scheduleSaveMainGameSession();
@@ -5216,30 +5226,82 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function playMoveSound(type) {
-    if (!soundEnabled || typeof window.AudioContext === "undefined" && typeof window.webkitAudioContext === "undefined") {
+    const soundType = type === "check" ? "confirmation" : type || "move";
+    playGameSound(soundType);
+  }
+
+  function preloadGameSounds() {
+    if (typeof window.Audio !== "function") {
       return;
     }
 
-    const AudioCtor = window.AudioContext || window.webkitAudioContext;
-    audioContext = audioContext || new AudioCtor();
+    Object.keys(SOUND_ASSETS).forEach(function (type) {
+      getGameSoundPlayer(type);
+    });
+  }
 
-    const oscillator = audioContext.createOscillator();
-    const gain = audioContext.createGain();
-    const frequencies = {
-      move: 420,
-      capture: 220,
-      check: 660
-    };
+  function getGameSoundPlayer(type) {
+    const source = SOUND_ASSETS[type] || SOUND_ASSETS.move;
 
-    oscillator.frequency.value = frequencies[type] || frequencies.move;
-    oscillator.type = "sine";
-    gain.gain.setValueAtTime(0.06, audioContext.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + 0.08);
+    if (!source || typeof window.Audio !== "function") {
+      return null;
+    }
 
-    oscillator.connect(gain);
-    gain.connect(audioContext.destination);
-    oscillator.start();
-    oscillator.stop(audioContext.currentTime + 0.08);
+    if (!gameSoundPlayers[type]) {
+      const player = new Audio(source);
+      player.preload = "auto";
+      gameSoundPlayers[type] = player;
+    }
+
+    return gameSoundPlayers[type];
+  }
+
+  function playGameSound(type) {
+    if (!soundEnabled) {
+      return;
+    }
+
+    const player = getGameSoundPlayer(type);
+
+    if (!player) {
+      return;
+    }
+
+    try {
+      player.currentTime = 0;
+      const playPromise = player.play();
+
+      if (playPromise && typeof playPromise.catch === "function") {
+        playPromise.catch(function () {});
+      }
+    } catch (error) {
+      // Missing files or autoplay policy should never interrupt the game.
+    }
+  }
+
+  function shouldPlayUiClickSound(event) {
+    const target = event.target;
+    const button = target && typeof target.closest === "function" ? target.closest("button") : null;
+
+    if (!button || button.disabled) {
+      return false;
+    }
+
+    if (board && board.contains(button)) {
+      return false;
+    }
+
+    if (promotionPicker && promotionPicker.contains(button)) {
+      return false;
+    }
+
+    return true;
+  }
+
+  function handleUiButtonClickSound(event) {
+    if (shouldPlayUiClickSound(event)) {
+      playGameSound("click");
+    }
   }
 
   function flipBoard() {
@@ -5815,6 +5877,8 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   });
 
+  document.addEventListener("click", handleUiButtonClickSound, true);
+
   undoButton.addEventListener("click", undoMove);
   redoButton.addEventListener("click", redoMove);
   flipButton.addEventListener("click", flipBoard);
@@ -5958,6 +6022,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   createBoardThemeControls();
+  preloadGameSounds();
   applyTheme();
   applyBoardTheme(boardTheme);
   updateLanguageUI();
