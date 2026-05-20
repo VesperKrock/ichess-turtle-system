@@ -1092,6 +1092,26 @@ button:hover {
   background: var(--button-hover);
 }
 
+#undoButton.undo-used-warning {
+  box-shadow:
+    inset 0 0 0 2px rgba(245, 158, 11, 0.95),
+    0 0 0 1px rgba(245, 158, 11, 0.24),
+    0 0 12px rgba(245, 158, 11, 0.18);
+}
+
+#applySettingsButton.apply-pending {
+  box-shadow:
+    inset 0 0 0 2px rgba(249, 115, 22, 0.95),
+    0 0 0 1px rgba(249, 115, 22, 0.24),
+    0 0 12px rgba(249, 115, 22, 0.18);
+}
+
+.apply-pending-star {
+  color: #ef4444;
+  font-weight: 800;
+  margin-left: 4px;
+}
+
 button:disabled {
   opacity: 0.58;
   cursor: not-allowed;
@@ -1099,6 +1119,20 @@ button:disabled {
 
 body.dark-theme button {
   border: 1px solid #3a3a3a;
+}
+
+body.dark-theme #undoButton.undo-used-warning {
+  box-shadow:
+    inset 0 0 0 2px rgba(251, 191, 36, 0.95),
+    0 0 0 1px rgba(251, 191, 36, 0.24),
+    0 0 12px rgba(251, 191, 36, 0.2);
+}
+
+body.dark-theme #applySettingsButton.apply-pending {
+  box-shadow:
+    inset 0 0 0 2px rgba(251, 146, 60, 0.95),
+    0 0 0 1px rgba(251, 146, 60, 0.24),
+    0 0 12px rgba(251, 146, 60, 0.2);
 }
 
 body.dark-theme button:disabled {

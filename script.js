@@ -141,6 +141,8 @@ document.addEventListener("DOMContentLoaded", function () {
   let turtleMoveHistory = [];
   let turtleRedoStack = [];
   let undoCount = 0;
+  let undoDebtCount = 0;
+  let applySettingsPending = false;
   let lastBotMove = null;
   let turtleEndStatusKey = "turtleKingLost";
   let turtleEndStatusParams = {};
@@ -463,7 +465,7 @@ document.addEventListener("DOMContentLoaded", function () {
       turtle3Mode: "Turtle 3 - Promotion Test",
       white: "White",
       black: "Black",
-      bee1Mode: "Bee 1 - Test",
+      bee1Mode: "Bee 1 - Promotion Test",
       bee3Mode: "Bee 3 - Final Boss",
       bee3Thinking: "Bee 3 is thinking...",
       copyMoves: "Copy moves",
@@ -741,7 +743,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (returnToCurrentButton) {
       returnToCurrentButton.textContent = t("backToCurrent");
     }
-    applySettingsButton.textContent = t("applySettings");
+    renderApplySettingsButton();
     soundButton.textContent = soundEnabled ? t("soundOn") : t("soundOff");
     themeButton.textContent = theme === "dark" ? t("themeDark") : t("themeLight");
     if (clearSavedMainGameButton) {
@@ -761,7 +763,7 @@ document.addEventListener("DOMContentLoaded", function () {
       "turtle-2": t("turtle2Mode"),
       "turtle-3": t("turtle3Mode"),
       "bee-1": t("bee1Mode"),
-      "bee-2": language === "vi" ? "Bee 2 - Thi lên lớp" : "Bee 2 - Test",
+      "bee-2": language === "vi" ? "Bee 2 - Thi lên lớp" : "Bee 2 - Promotion Test",
       "bee-3": t("bee3Mode")
     });
     updateSelectOptionText(playerColorSelect, {
@@ -965,6 +967,58 @@ document.addEventListener("DOMContentLoaded", function () {
     } catch (error) {
       return fallback === undefined ? null : fallback;
     }
+  }
+
+  function updateUndoWarningUI() {
+    if (!undoButton) {
+      return;
+    }
+
+    undoButton.classList.toggle("undo-used-warning", undoDebtCount > 0);
+  }
+
+  function markUndoDebtAdded() {
+    undoDebtCount += 1;
+    updateUndoWarningUI();
+  }
+
+  function markUndoDebtRepaid() {
+    if (undoDebtCount > 0) {
+      undoDebtCount -= 1;
+    }
+
+    updateUndoWarningUI();
+  }
+
+  function resetUndoWarning() {
+    undoDebtCount = 0;
+    updateUndoWarningUI();
+  }
+
+  function renderApplySettingsButton() {
+    if (!applySettingsButton) {
+      return;
+    }
+
+    applySettingsButton.textContent = "";
+
+    const label = document.createElement("span");
+    label.textContent = t("applySettings");
+    applySettingsButton.appendChild(label);
+
+    if (applySettingsPending) {
+      const star = document.createElement("span");
+      star.className = "apply-pending-star";
+      star.textContent = "*";
+      applySettingsButton.appendChild(star);
+    }
+
+    applySettingsButton.classList.toggle("apply-pending", applySettingsPending);
+  }
+
+  function setApplySettingsPending(isPending) {
+    applySettingsPending = Boolean(isPending);
+    renderApplySettingsButton();
   }
 
   function getMainGameHistoryLength() {
@@ -3653,6 +3707,7 @@ document.addEventListener("DOMContentLoaded", function () {
     hidePromotionPicker();
     lastMove = null;
     redoStack = [];
+    resetUndoWarning();
     turtle2ActiveWarningKey = null;
     turtle2WarningKingSquare = null;
     turtle2PenaltyKingSquare = null;
@@ -3697,6 +3752,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     updateLegalMovesButtonText();
     renderBoard();
+    setApplySettingsPending(false);
     scheduleBotMove();
     scheduleSaveMainGameSession();
   }
@@ -4715,6 +4771,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
       turtleRedoStack.push(undoneGroup);
       undoCount += 1;
+      markUndoDebtAdded();
       turtleGameOver = false;
       turtleWinner = null;
       clearTurtle1KingCaptureFlow();
@@ -4738,6 +4795,7 @@ document.addEventListener("DOMContentLoaded", function () {
         turtle2WarningHistory.pop();
         turtle2WarningRedoStack.push(lastWarning);
         undoTurtle2WarningEvent(lastWarning);
+        markUndoDebtAdded();
         renderBoard();
         scheduleSaveMainGameSession();
         return;
@@ -4761,6 +4819,7 @@ document.addEventListener("DOMContentLoaded", function () {
       }
 
       redoStack.push(undoneGroup);
+      markUndoDebtAdded();
       turtle2ActiveWarningKey = null;
       clearTurtle2WarningFlash();
       clearSelection();
@@ -4791,6 +4850,7 @@ document.addEventListener("DOMContentLoaded", function () {
       }
 
       redoStack.push(undoneGroup);
+      markUndoDebtAdded();
       clearSelection();
       clearPremove();
       clearAnnotations();
@@ -4807,6 +4867,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     redoStack.push(undone);
+    markUndoDebtAdded();
     clearSelection();
     clearPremove();
     clearAnnotations();
@@ -4851,6 +4912,7 @@ document.addEventListener("DOMContentLoaded", function () {
           to: move.to
         };
       });
+      markUndoDebtRepaid();
       clearSelection();
       clearPremove();
       clearAnnotations();
@@ -4866,6 +4928,7 @@ document.addEventListener("DOMContentLoaded", function () {
         turtle2WarningRedoStack.pop();
         turtle2WarningHistory.push(warningRedo);
         applyTurtle2WarningEvent(warningRedo);
+        markUndoDebtRepaid();
         renderBoard();
         scheduleSaveMainGameSession();
         return;
@@ -4886,6 +4949,7 @@ document.addEventListener("DOMContentLoaded", function () {
           promotion: move.promotion
         }, { keepRedo: true, skipPremove: true, skipBotSchedule: true });
       });
+      markUndoDebtRepaid();
       renderBoard();
       scheduleSaveMainGameSession();
       return;
@@ -4898,6 +4962,7 @@ document.addEventListener("DOMContentLoaded", function () {
       to: move.to,
       promotion: move.promotion
     }, { keepRedo: true, skipPremove: true, skipBotSchedule: true });
+    markUndoDebtRepaid();
     renderBoard();
     scheduleSaveMainGameSession();
   }
@@ -5756,9 +5821,13 @@ document.addEventListener("DOMContentLoaded", function () {
   applySettingsButton.addEventListener("click", applyGameSettings);
   modeSelect.addEventListener("change", function () {
     cancelPendingBee3Move();
+    setApplySettingsPending(true);
     updateModeControls();
   });
-  playerColorSelect.addEventListener("change", cancelPendingBee3Move);
+  playerColorSelect.addEventListener("change", function () {
+    cancelPendingBee3Move();
+    setApplySettingsPending(true);
+  });
   botDifficultySelect.addEventListener("change", cancelPendingBee3Move);
 
   notationButton.addEventListener("click", function () {
