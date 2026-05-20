@@ -754,8 +754,15 @@
     const inCheck = isBotInCheck(game, botColor);
     const scored = moves.map(function (move) {
       let score = 0;
+      const mateSafety = moveStopsOpponentMateThreat(game, move, botColor);
       if (inCheck) {
         score += 10000;
+      }
+
+      if (mateSafety.stops) {
+        score += 20000;
+      } else {
+        score -= 1000000;
       }
 
       if (move.captured === "q") {
@@ -811,12 +818,37 @@
 
       return {
         move: move,
-        score: score
+        score: score,
+        mateSafe: mateSafety.stops
       };
     });
 
-    scored.sort(compareFastFallbackMoves);
-    return scored[0].move;
+    const mateSafeScored = scored.filter(function (item) {
+      return item.mateSafe;
+    });
+    const scorePool = mateSafeScored.length ? mateSafeScored : scored;
+    scorePool.sort(compareFastFallbackMoves);
+    return scorePool[0].move;
+  }
+
+  function hasCandidateAllowingOpponentMateInOne(game, botColor, candidateMoves) {
+    const moves = candidateMoves || getLegalMovesDeterministic(game);
+    let hasMateSafeMove = false;
+    let hasMateUnsafeMove = false;
+
+    for (let index = 0; index < moves.length; index++) {
+      if (moveStopsOpponentMateThreat(game, moves[index], botColor).stops) {
+        hasMateSafeMove = true;
+      } else {
+        hasMateUnsafeMove = true;
+      }
+
+      if (hasMateSafeMove && hasMateUnsafeMove) {
+        return true;
+      }
+    }
+
+    return false;
   }
 
   function scoreCenterCaptureRecoveryMove(game, move, botColor, eventInfo) {
@@ -9823,13 +9855,14 @@
       trace.score += 1000;
     }
 
-    if (opponentMateThreats && opponentMateThreats.length) {
-      if (moveStopsOpponentMateThreat(game, move, botColor).stops) {
+    const mateSafety = moveStopsOpponentMateThreat(game, move, botColor);
+    if (mateSafety.stops) {
+      if (opponentMateThreats && opponentMateThreats.length) {
         trace.score += 800;
-      } else {
-        trace.score -= 50000;
-        addUnique(trace.reasons, [REJECTION_REASONS.ALLOWS_MATE_IN_ONE]);
       }
+    } else {
+      trace.score -= 1000000;
+      addUnique(trace.reasons, [REJECTION_REASONS.ALLOWS_MATE_IN_ONE]);
     }
 
     const materialSafety = isMaterialSafe(game, move, botColor);
@@ -9926,8 +9959,12 @@
     const scoredMoves = legalMoves.map(function (move) {
       return scoreAllMovesBadFallbackMove(game, move, botColor, analysisCache, opponentMateThreats);
     });
-    scoredMoves.sort(tieBreakBee3Moves);
-    return scoredMoves[0].move;
+    const mateSafeMoves = scoredMoves.filter(function (trace) {
+      return trace.reasons.indexOf(REJECTION_REASONS.ALLOWS_MATE_IN_ONE) === -1;
+    });
+    const scorePool = mateSafeMoves.length ? mateSafeMoves : scoredMoves;
+    scorePool.sort(tieBreakBee3Moves);
+    return scorePool[0].move;
   }
 
   function chooseValidatedMateDefenseCandidate(game, botColor, candidateMoves) {
@@ -11543,7 +11580,11 @@
       trace.source = source;
       trace.elapsedMs = elapsedMs;
       markPurpose(trace, PURPOSE_TAGS.SURVIVAL);
-      addUnique(trace.reasons, [REJECTION_REASONS.ALL_MOVES_BAD_FALLBACK]);
+      if (source === "MATE_SAFE_FALLBACK") {
+        markPurpose(trace, PURPOSE_TAGS.STOP_MATE);
+      } else {
+        addUnique(trace.reasons, [REJECTION_REASONS.ALL_MOVES_BAD_FALLBACK]);
+      }
       if (elapsedMs > 1500 && typeof console !== "undefined" && typeof console.warn === "function") {
         console.warn("Bee 3 slow move:", elapsedMs, source, fallbackMove && (fallbackMove.san || fallbackMove.from + fallbackMove.to));
       }
@@ -11611,6 +11652,10 @@
     const earlyMateDefense = earlySelected("STOP_OPPONENT_MATE", chooseValidatedMateDefenseCandidate(game, botColor, fastLegalMoves));
     if (earlyMateDefense) {
       return earlyMateDefense;
+    }
+
+    if (hasCandidateAllowingOpponentMateInOne(game, botColor, fastLegalMoves)) {
+      return fastFallbackResult("MATE_SAFE_FALLBACK", null);
     }
 
     const earlyFastCapture = earlySelected("FAST_HIGH_VALUE_CAPTURE", findFastSafeHighValueCapture(game, botColor));
@@ -11695,7 +11740,9 @@
       if (source === "ALL_MOVES_BAD" &&
         validation.trace.safety &&
         validation.trace.safety.legalSafe === true &&
-        validation.trace.reasons.indexOf(REJECTION_REASONS.EXPOSES_VALUABLE_BEHIND_SHIELD) === -1) {
+        validation.trace.reasons.indexOf(REJECTION_REASONS.EXPOSES_VALUABLE_BEHIND_SHIELD) === -1 &&
+        validation.trace.reasons.indexOf(REJECTION_REASONS.ALLOWS_MATE_IN_ONE) === -1 &&
+        validation.trace.reasons.indexOf(REJECTION_REASONS.IGNORES_MATE_THREAT) === -1) {
         markPurpose(validation.trace, PURPOSE_TAGS.SURVIVAL);
         addUnique(validation.trace.reasons, [REJECTION_REASONS.ALL_MOVES_BAD_FALLBACK]);
         const elapsedMs = Date.now() - startedAt;
@@ -11738,7 +11785,7 @@
 
     for (let index = 0; index < pipeline.length; index++) {
       const source = pipeline[index][0];
-      const lowPriority = ["CONSERVATIVE_SAFE"].indexOf(source) !== -1;
+      const lowPriority = ["OPENING_DISCIPLINE", "CONSERVATIVE_SAFE", "ALL_MOVES_BAD"].indexOf(source) !== -1;
       if (lowPriority && Date.now() - startedAt > BEE3_SOFT_THINK_LIMIT_MS) {
         return fastFallbackResult("TIME_BUDGET_FALLBACK", context);
       }
