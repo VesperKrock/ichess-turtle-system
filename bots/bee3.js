@@ -72,6 +72,7 @@
     ABANDONS_MATE_DEFENSE: "ABANDONS_MATE_DEFENSE",
     ABANDONS_VALUABLE_DEFENDER: "ABANDONS_VALUABLE_DEFENDER",
     ABANDONS_CRITICAL_PAWN: "ABANDONS_CRITICAL_PAWN",
+    UNSTABLE_MATE_DEFENDER: "UNSTABLE_MATE_DEFENDER",
     BAD_CHECK_RESPONSE: "BAD_CHECK_RESPONSE",
     BAD_BLOCK_CHECK: "BAD_BLOCK_CHECK",
     BAD_KING_MOVE: "BAD_KING_MOVE",
@@ -755,6 +756,9 @@
     const scored = moves.map(function (move) {
       let score = 0;
       const mateSafety = moveStopsOpponentMateThreat(game, move, botColor);
+      const mateNetStability = mateSafety.stops ? evaluateBee3MateNetDefenderStability(game, move, botColor) : {
+        unstable: false
+      };
       if (inCheck) {
         score += 10000;
       }
@@ -763,6 +767,10 @@
         score += 20000;
       } else {
         score -= 1000000;
+      }
+
+      if (mateNetStability.unstable) {
+        score -= 35000;
       }
 
       if (move.captured === "q") {
@@ -819,14 +827,18 @@
       return {
         move: move,
         score: score,
-        mateSafe: mateSafety.stops
+        mateSafe: mateSafety.stops,
+        mateNetStable: !mateNetStability.unstable
       };
     });
 
     const mateSafeScored = scored.filter(function (item) {
+      return item.mateSafe && item.mateNetStable;
+    });
+    const fallbackMateSafeScored = scored.filter(function (item) {
       return item.mateSafe;
     });
-    const scorePool = mateSafeScored.length ? mateSafeScored : scored;
+    const scorePool = mateSafeScored.length ? mateSafeScored : fallbackMateSafeScored.length ? fallbackMateSafeScored : scored;
     scorePool.sort(compareFastFallbackMoves);
     return scorePool[0].move;
   }
@@ -1891,6 +1903,223 @@
     }
   }
 
+  function uniqueMateThreatSquares(threats) {
+    const squares = [];
+    (threats || []).forEach(function (threat) {
+      if (threat && threat.to && squares.indexOf(threat.to) === -1) {
+        squares.push(threat.to);
+      }
+    });
+    return squares;
+  }
+
+  function findMateNetDefenders(game, botColor, threatSquares, cache) {
+    const defenders = [];
+    (threatSquares || []).forEach(function (square) {
+      const occupyingPiece = getPieceAt(game, square);
+      if (occupyingPiece && occupyingPiece.color === botColor) {
+        defenders.push({
+          square: square,
+          piece: occupyingPiece,
+          value: getPieceValue(occupyingPiece),
+          targetSquare: square,
+          occupiesTarget: true
+        });
+      }
+
+      getSquareDefenders(game, square, botColor, cache).forEach(function (defender) {
+        if (!defender || !defender.square || !defender.piece || defender.piece.type === "k") {
+          return;
+        }
+
+        if (defenders.some(function (existing) {
+          return existing.square === defender.square && existing.targetSquare === square;
+        })) {
+          return;
+        }
+
+        defenders.push({
+          square: defender.square,
+          piece: defender.piece,
+          value: defender.value || getPieceValue(defender.piece),
+          targetSquare: square,
+          occupiesTarget: false
+        });
+      });
+    });
+
+    return defenders.sort(function (left, right) {
+      if (left.value !== right.value) {
+        return right.value - left.value;
+      }
+      return left.square < right.square ? -1 : left.square > right.square ? 1 : 0;
+    }).slice(0, 5);
+  }
+
+  function moveAttacksMateNetDefenderAfterApply(game, move, opponentColor, defenders) {
+    const applied = applyMoveSafely(game, move);
+    if (!applied) {
+      return false;
+    }
+
+    try {
+      return (defenders || []).some(function (defender) {
+        return doesColorAttackSquare(game, opponentColor, defender.square);
+      });
+    } finally {
+      undoMoveSafely(game);
+    }
+  }
+
+  function scoreMateNetForcingReply(game, reply, opponentColor, defenders) {
+    let score = 0;
+    if (!reply) {
+      return score;
+    }
+
+    if (reply.san && (reply.san.indexOf("+") !== -1 || reply.san.indexOf("#") !== -1)) {
+      score += 80;
+    }
+
+    (defenders || []).forEach(function (defender) {
+      if (reply.to === defender.square && reply.captured) {
+        score += 160 + Math.min(900, defender.value || 0);
+      }
+    });
+
+    if (score < 100 && moveAttacksMateNetDefenderAfterApply(game, reply, opponentColor, defenders)) {
+      score += 120;
+    }
+
+    if (reply.captured) {
+      score += 30 + getPieceValue(reply.captured);
+    }
+
+    return score;
+  }
+
+  function getMateNetForcingReplies(game, botColor, defenders) {
+    const opponentColor = oppositeColor(botColor);
+    return getLegalMovesDeterministic(game).map(function (reply) {
+      return {
+        move: reply,
+        score: scoreMateNetForcingReply(game, reply, opponentColor, defenders)
+      };
+    }).filter(function (item) {
+      return item.score > 0;
+    }).sort(function (left, right) {
+      if (left.score !== right.score) {
+        return right.score - left.score;
+      }
+      return getMoveDeterministicKey(left.move) < getMoveDeterministicKey(right.move) ? -1 : 1;
+    }).slice(0, 10).map(function (item) {
+      return item.move;
+    });
+  }
+
+  function evaluateBee3MateNetDefenderStability(game, move, botColor, cache) {
+    const verboseMove = getVerboseMove(game, move);
+    if (!verboseMove || isCheckmateAfterMove(game, verboseMove)) {
+      return {
+        unstable: false,
+        reason: "",
+        reply: null,
+        mateThreatsAfterReply: [],
+        defenders: []
+      };
+    }
+
+    const currentThreats = findOpponentMateInOneThreats(game, botColor);
+    if (!currentThreats.length) {
+      return {
+        unstable: false,
+        reason: "",
+        reply: null,
+        mateThreatsAfterReply: [],
+        defenders: []
+      };
+    }
+
+    const cacheKey = getPositionMoveCacheKey(botColor, verboseMove);
+    return getCachedAnalysisValue(game, cache, "mateNetStability", cacheKey, function () {
+      const stopResult = moveStopsOpponentMateThreat(game, verboseMove, botColor);
+      if (!stopResult.stops) {
+        return {
+          unstable: false,
+          reason: "",
+          reply: null,
+          mateThreatsAfterReply: [],
+          defenders: []
+        };
+      }
+
+      const applied = applyMoveSafely(game, verboseMove);
+      if (!applied) {
+        return {
+          unstable: false,
+          reason: REJECTION_REASONS.ILLEGAL_MOVE,
+          reply: null,
+          mateThreatsAfterReply: [],
+          defenders: []
+        };
+      }
+
+      try {
+        const threatSquares = uniqueMateThreatSquares(currentThreats);
+        const defenders = findMateNetDefenders(game, botColor, threatSquares, cache);
+        if (!defenders.length) {
+          return {
+            unstable: false,
+            reason: "",
+            reply: null,
+            mateThreatsAfterReply: [],
+            defenders: []
+          };
+        }
+
+        const replies = getMateNetForcingReplies(game, botColor, defenders);
+        for (let index = 0; index < replies.length; index++) {
+          const reply = replies[index];
+          const replyApplied = applyMoveSafely(game, reply);
+          if (!replyApplied) {
+            continue;
+          }
+
+          try {
+            const mateThreatsAfterReply = findOpponentMateInOneThreats(game, botColor);
+            const repeatsMateSquare = mateThreatsAfterReply.some(function (threat) {
+              return threatSquares.indexOf(threat.to) !== -1;
+            });
+            const attacksDefenderAfterReply = defenders.some(function (defender) {
+              return doesColorAttackSquare(game, oppositeColor(botColor), defender.square);
+            });
+            if (repeatsMateSquare && attacksDefenderAfterReply) {
+              return {
+                unstable: true,
+                reason: REJECTION_REASONS.UNSTABLE_MATE_DEFENDER,
+                reply: reply,
+                mateThreatsAfterReply: mateThreatsAfterReply,
+                defenders: defenders
+              };
+            }
+          } finally {
+            undoMoveSafely(game);
+          }
+        }
+
+        return {
+          unstable: false,
+          reason: "",
+          reply: null,
+          mateThreatsAfterReply: [],
+          defenders: defenders
+        };
+      } finally {
+        undoMoveSafely(game);
+      }
+    });
+  }
+
   function scoreMateDefenseMove(game, move, botColor, currentThreats) {
     const trace = createMoveTrace(move);
     const stopResult = moveStopsOpponentMateThreat(game, move, botColor);
@@ -1919,6 +2148,12 @@
 
     if (moveGivesCheckAfterApply(game, verboseMove, botColor)) {
       trace.score += 300;
+    }
+
+    const mateNetStability = evaluateBee3MateNetDefenderStability(game, verboseMove, botColor);
+    if (mateNetStability.unstable) {
+      addUnique(trace.reasons, [REJECTION_REASONS.UNSTABLE_MATE_DEFENDER]);
+      trace.score -= 4500;
     }
 
     if (isCastlingMove(verboseMove)) {
@@ -9528,6 +9763,14 @@
       rejectMove(trace, REJECTION_REASONS.ALLOWS_MATE_IN_ONE);
     }
 
+    const mateNetStability = evaluateBee3MateNetDefenderStability(game, legalMove, botColor, cache);
+    if (mateNetStability.unstable) {
+      addUnique(trace.reasons, [REJECTION_REASONS.UNSTABLE_MATE_DEFENDER]);
+      if (!isEmergencySource(sourceLabel)) {
+        trace.rejected = true;
+      }
+    }
+
     if (!safety.materialSafe) {
       trace.rejected = true;
     }
@@ -9601,6 +9844,7 @@
         REJECTION_REASONS.ABANDONS_MATE_DEFENSE,
         REJECTION_REASONS.ABANDONS_KEY_SQUARE,
         REJECTION_REASONS.ABANDONS_VALUABLE_DEFENDER,
+        REJECTION_REASONS.UNSTABLE_MATE_DEFENDER,
         REJECTION_REASONS.IGNORES_MATERIAL_EMERGENCY,
         REJECTION_REASONS.STALEMATE_RISK,
         REJECTION_REASONS.INSUFFICIENT_MATERIAL_DRAW_RISK,
@@ -9859,6 +10103,11 @@
     if (mateSafety.stops) {
       if (opponentMateThreats && opponentMateThreats.length) {
         trace.score += 800;
+      }
+      const mateNetStability = evaluateBee3MateNetDefenderStability(game, move, botColor, analysisCache);
+      if (mateNetStability.unstable) {
+        trace.score -= 35000;
+        addUnique(trace.reasons, [REJECTION_REASONS.UNSTABLE_MATE_DEFENDER]);
       }
     } else {
       trace.score -= 1000000;
@@ -11855,6 +12104,7 @@
     chooseCleanMateMove: chooseCleanMateMove,
     findOpponentMateInOneThreats: findOpponentMateInOneThreats,
     moveStopsOpponentMateThreat: moveStopsOpponentMateThreat,
+    evaluateBee3MateNetDefenderStability: evaluateBee3MateNetDefenderStability,
     chooseMateDefenseMove: chooseMateDefenseMove,
     getLastVerboseMove: getLastVerboseMove,
     detectLastMoveCapturedOwnPiece: detectLastMoveCapturedOwnPiece,

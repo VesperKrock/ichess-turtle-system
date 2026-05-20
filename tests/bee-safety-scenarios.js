@@ -29,7 +29,8 @@ function loadSandbox() {
     String,
     Boolean,
     RegExp,
-    Error
+    Error,
+    Chess
   };
   sandbox.window = sandbox;
   sandbox.self = sandbox;
@@ -199,6 +200,13 @@ const UNSAFE_CENTER_BREAK = ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "d3", "Nf6"
 const DEVELOPMENT_RECOVERY = ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "O-O", "Nf6", "d3", "O-O", "Bg5"];
 const WORST_FEN = "r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 4 7";
 const DEFENDER_DUTY_FEN = "6k1/8/3r4/5n2/8/6B1/8/6K1 b - - 0 1";
+const MATE_NET_DEFENDER_RG8 = [
+  "e4", "Nc6", "Nf3", "e5", "Bc4", "Bc5", "d3", "Nf6", "Bg5", "O-O", "O-O", "d6",
+  "Nc3", "Be6", "Bb3", "Bxb3", "axb3", "Ne7", "Bxf6", "gxf6", "Ne2", "d5",
+  "exd5", "Qxd5", "c4", "Qc6", "d4", "exd4", "Nexd4", "Qb6", "Qd3", "a5",
+  "Nf5", "Nxf5", "Qxf5", "a4", "Qg4+", "Kh8", "Nh4", "a3", "bxa3", "Rxa3",
+  "Rxa3", "Qb4", "Rfa1", "Qb6", "R3a2", "Qxb3", "Nf5"
+];
 
 ["Bee1", "Bee2", "Bee3"].forEach((bot) => {
   scenario(`${bot} check response Qg5+ captures checker`, () => {
@@ -295,6 +303,25 @@ scenario("Bee3 defender duty flags knight abandon", () => {
   if (captureDuty.move) {
     assert(!captureDuty.hardReject, "purposeful capture Nxg3 should not be hard rejected only for defender duty", captureDuty);
   }
+});
+
+scenario("Bee3 mate-net defender stability flags Rg8", () => {
+  const game = createGame(MATE_NET_DEFENDER_RG8);
+  const rg8 = getMove(game, { san: "Rg8" });
+  assert(rg8, "Rg8 is not legal in mate-net fixture", { fen: game.fen(), moves: game.moves() });
+  const threats = sandbox.Bee3Bot.findOpponentMateInOneThreats(game, game.turn());
+  assert(threats.some((move) => move.san === "Qg7#"), "expected Qg7# mate threat before defense", {
+    threats: threats.map(moveLabel),
+    fen: game.fen()
+  });
+  const stability = sandbox.Bee3Bot.evaluateBee3MateNetDefenderStability(game, rg8, game.turn(), new Map());
+  assert(stability.unstable && stability.reason === "UNSTABLE_MATE_DEFENDER", "expected Rg8 to be flagged as unstable mate defender", {
+    move: rg8,
+    reason: stability.reason,
+    reply: stability.reply ? moveLabel(stability.reply) : null,
+    mateThreatsAfterReply: (stability.mateThreatsAfterReply || []).map(moveLabel),
+    defenders: stability.defenders
+  });
 });
 
 scenario("Bee3 worst FEN returns legal move under 10000ms", () => {
