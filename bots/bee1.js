@@ -783,6 +783,33 @@
     return Boolean(game.in_check && game.in_check());
   }
 
+  function getCheckingPieces(game, color) {
+    const kingSquare = getKingSquare(game, color);
+    if (!kingSquare) {
+      return [];
+    }
+
+    return getAttackersOfSquare(game, kingSquare, oppositeColor(color));
+  }
+
+  function classifyCheckResponse(game, move, color, checkingPieces) {
+    if (!move) {
+      return "OTHER";
+    }
+
+    if (move.captured && (checkingPieces || getCheckingPieces(game, color)).some(function (checker) {
+      return checker.square === move.to;
+    })) {
+      return "CAPTURE_CHECKER";
+    }
+
+    if (move.piece === "k") {
+      return "KING_MOVE";
+    }
+
+    return "BLOCK_CHECK";
+  }
+
   function detectMateThreat(game, color) {
     if (game.turn() !== color) {
       return false;
@@ -975,9 +1002,26 @@
 
   function evaluateCheckResponse(game, move, color) {
     let score = 0;
+    const checkingPieces = getCheckingPieces(game, color);
+    const responseType = classifyCheckResponse(game, move, color, checkingPieces);
 
     if (isMateMove(move)) {
       return 100000;
+    }
+
+    if (moveAllowsImmediateMate(game, move, color)) {
+      return -100000;
+    }
+
+    if (responseType === "CAPTURE_CHECKER") {
+      score += 8000 + (move.captured ? getPieceValue(move.captured) * 8 : 0);
+      if (move.captured && isSafeCapture(game, move, color)) {
+        score += 2500 + getPieceValue(move.captured) * 4;
+      }
+    } else if (responseType === "BLOCK_CHECK") {
+      score += 4200;
+    } else if (responseType === "KING_MOVE") {
+      score += 1600;
     }
 
     if (move.captured && isSafeCapture(game, move, color)) {
@@ -985,7 +1029,7 @@
     }
 
     if (move.piece === "k" && isSafeDestinationAfterMove(game, move, color)) {
-      score += 500;
+      score += 250;
     }
 
     if (!doesMoveLoseMaterial(game, move, color)) {
@@ -993,6 +1037,53 @@
     }
 
     return score;
+  }
+
+  function getBee1CheckResponsePriority(responseType) {
+    if (responseType === "CAPTURE_CHECKER") {
+      return 3;
+    }
+
+    if (responseType === "BLOCK_CHECK") {
+      return 2;
+    }
+
+    if (responseType === "KING_MOVE") {
+      return 1;
+    }
+
+    return 0;
+  }
+
+  function chooseBee1CheckResponse(game, enrichedMoves, color) {
+    const candidates = enrichedMoves.filter(function (item) {
+      return !item.gate.rejected;
+    });
+    const source = candidates.length ? candidates : enrichedMoves;
+    const checkingPieces = getCheckingPieces(game, color);
+    const scoredResponses = source.map(function (item) {
+      const responseType = classifyCheckResponse(game, item.move, color, checkingPieces);
+      return {
+        move: item.move,
+        responseType: responseType,
+        score: evaluateCheckResponse(game, item.move, color)
+      };
+    }).filter(function (item) {
+      return item.score > -100000;
+    }).sort(function (left, right) {
+      const priorityDiff = getBee1CheckResponsePriority(right.responseType) - getBee1CheckResponsePriority(left.responseType);
+      if (priorityDiff) {
+        return priorityDiff;
+      }
+
+      if (left.score !== right.score) {
+        return right.score - left.score;
+      }
+
+      return getMoveDeterministicTiebreak(right.move) - getMoveDeterministicTiebreak(left.move);
+    });
+
+    return scoredResponses.length ? scoredResponses[0].move : finalizeRootMove(game, enrichedMoves);
   }
 
   function hasCenterPawnResponse(game, color) {
@@ -1693,11 +1784,7 @@
     }
 
     if (isInCheck(game)) {
-      enrichedMoves = enrichedMoves.map(function (item) {
-        item.score += evaluateCheckResponse(game, item.move, color);
-        return item;
-      });
-      return finalizeRootMove(game, enrichedMoves);
+      return chooseBee1CheckResponse(game, enrichedMoves, color);
     }
 
     const safeCaptures = enrichedMoves.filter(function (item) {

@@ -67,6 +67,11 @@
     ALLOWS_DISCOVERED_ATTACK: "ALLOWS_DISCOVERED_ATTACK",
     EXPOSES_VALUABLE_BEHIND_SHIELD: "EXPOSES_VALUABLE_BEHIND_SHIELD",
     UNSUPPORTED_CENTER_BREAK: "UNSUPPORTED_CENTER_BREAK",
+    ABANDONS_DEFENSIVE_DUTY: "ABANDONS_DEFENSIVE_DUTY",
+    ABANDONS_KEY_SQUARE: "ABANDONS_KEY_SQUARE",
+    ABANDONS_MATE_DEFENSE: "ABANDONS_MATE_DEFENSE",
+    ABANDONS_VALUABLE_DEFENDER: "ABANDONS_VALUABLE_DEFENDER",
+    ABANDONS_CRITICAL_PAWN: "ABANDONS_CRITICAL_PAWN",
     BAD_CHECK_RESPONSE: "BAD_CHECK_RESPONSE",
     BAD_BLOCK_CHECK: "BAD_BLOCK_CHECK",
     BAD_KING_MOVE: "BAD_KING_MOVE",
@@ -1545,6 +1550,11 @@
   }
 
   function compareCheckResponseScores(left, right) {
+    const priorityDiff = getCheckResponsePriority(right.responseType) - getCheckResponsePriority(left.responseType);
+    if (priorityDiff) {
+      return priorityDiff;
+    }
+
     if (left.score !== right.score) {
       return right.score - left.score;
     }
@@ -1556,6 +1566,22 @@
     const leftKey = getMoveDeterministicKey(left.move);
     const rightKey = getMoveDeterministicKey(right.move);
     return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
+  }
+
+  function getCheckResponsePriority(responseType) {
+    if (responseType === "CAPTURE_CHECKER") {
+      return 3;
+    }
+
+    if (responseType === "BLOCK_CHECK") {
+      return 2;
+    }
+
+    if (responseType === "KING_MOVE") {
+      return 1;
+    }
+
+    return 0;
   }
 
   function selectCheckResponse(game, botColor) {
@@ -4669,6 +4695,257 @@
       reasons: [REJECTION_REASONS.IGNORES_MATERIAL_EMERGENCY],
       purposeTags: []
     };
+  }
+
+  function getDefenderDutyReasonForTarget(game, square, piece, botColor, keySquareDuty) {
+    if (keySquareDuty) {
+      return REJECTION_REASONS.ABANDONS_KEY_SQUARE;
+    }
+
+    if (!piece) {
+      return REJECTION_REASONS.ABANDONS_DEFENSIVE_DUTY;
+    }
+
+    if (piece.type === "q" || piece.type === "r") {
+      return REJECTION_REASONS.ABANDONS_VALUABLE_DEFENDER;
+    }
+
+    if (piece.type === "p" && isImportantPawn(game, square, piece, botColor)) {
+      return REJECTION_REASONS.ABANDONS_CRITICAL_PAWN;
+    }
+
+    return REJECTION_REASONS.ABANDONS_DEFENSIVE_DUTY;
+  }
+
+  function getDefenderDutySeverity(game, square, piece, botColor, afterRisk, keySquareDuty) {
+    if (keySquareDuty) {
+      return 950;
+    }
+
+    if (!piece) {
+      return 0;
+    }
+
+    if (piece.type === "q") {
+      return 1300;
+    }
+
+    if (piece.type === "r") {
+      return 950;
+    }
+
+    if (piece.type === "b" || piece.type === "n") {
+      return Math.max(520, afterRisk && afterRisk.severity || 0);
+    }
+
+    if (piece.type === "p" && isImportantPawn(game, square, piece, botColor)) {
+      return Math.max(320, afterRisk && afterRisk.severity || evaluatePawnImportanceBee3(game, square, botColor).importance);
+    }
+
+    return 120;
+  }
+
+  function moveHasStrongDefenderDutyExemption(game, move, botColor, maxDutySeverity) {
+    const verboseMove = getVerboseMove(game, move);
+    if (!verboseMove) {
+      return false;
+    }
+
+    if (isCheckmateAfterMove(game, verboseMove) || isBotInCheck(game, botColor)) {
+      return true;
+    }
+
+    if (moveStopsOpponentMateThreat(game, verboseMove, botColor).stops &&
+      findOpponentMateInOneThreats(game, botColor).length) {
+      return true;
+    }
+
+    const capturedValue = getPieceValue(verboseMove.captured);
+    if (capturedValue >= getPieceValue("r") && capturedValue + 120 >= maxDutySeverity) {
+      return true;
+    }
+
+    const materialEmergency = detectMaterialEmergencies(game, botColor)[0];
+    if (materialEmergency && moveHandlesMaterialEmergency(game, verboseMove, botColor, materialEmergency).handles) {
+      return true;
+    }
+
+    const directRecapture = detectLastMoveCapturedOwnPiece(game, botColor);
+    if (directRecapture.active && verboseMove.to === directRecapture.square && verboseMove.captured) {
+      return true;
+    }
+
+    return false;
+  }
+
+  function collectDefenderDutyTargets(game, fromSquare, botColor, cache) {
+    const defender = getPieceAt(game, fromSquare);
+    if (!defender || defender.color !== botColor) {
+      return [];
+    }
+
+    const opponentColor = oppositeColor(botColor);
+    const duties = [];
+    collectPiecesByColor(game, botColor).forEach(function (item) {
+      if (!item || !item.piece || item.square === fromSquare || item.piece.type === "k") {
+        return;
+      }
+
+      const watchedPiece = ["q", "r", "b", "n"].indexOf(item.piece.type) !== -1 ||
+        item.piece.type === "p" && isImportantPawn(game, item.square, item.piece, botColor);
+      if (!watchedPiece || !doesPieceAttackSquare(game, fromSquare, defender, item.square)) {
+        return;
+      }
+
+      const attackers = getAttackersToSquare(game, item.square, opponentColor, cache);
+      if (!attackers.length) {
+        return;
+      }
+
+      const defenders = getSquareDefenders(game, item.square, botColor, cache);
+      const fromDefends = defenders.some(function (candidate) {
+        return candidate.square === fromSquare;
+      });
+      if (!fromDefends) {
+        return;
+      }
+
+      const beforeRisk = evaluateUnitRisk(game, item.square, item.piece, botColor);
+      duties.push({
+        square: item.square,
+        piece: item.piece,
+        value: item.value,
+        attackers: attackers,
+        defenders: defenders,
+        beforeRisk: beforeRisk,
+        keySquareDuty: false
+      });
+    });
+
+    const kingZone = getKingZone(game, botColor);
+    (kingZone.zoneSquares || []).forEach(function (square) {
+      if (!square || square === fromSquare || !doesPieceAttackSquare(game, fromSquare, defender, square)) {
+        return;
+      }
+
+      const opponentAttackers = getAttackersToSquare(game, square, opponentColor, cache);
+      const ownDefenders = getSquareDefenders(game, square, botColor, cache);
+      const fromDefends = ownDefenders.some(function (candidate) {
+        return candidate.square === fromSquare;
+      });
+      if (opponentAttackers.length && fromDefends && ownDefenders.length <= 1) {
+        duties.push({
+          square: square,
+          piece: null,
+          value: 0,
+          attackers: opponentAttackers,
+          defenders: ownDefenders,
+          beforeRisk: { risky: false, severity: 0 },
+          keySquareDuty: true
+        });
+      }
+    });
+
+    return duties;
+  }
+
+  function computeDefenderDutyLoss(game, move, botColor, cache) {
+    const verboseMove = getVerboseMove(game, move);
+    const empty = {
+      abandons: false,
+      severity: 0,
+      reasons: [],
+      duties: []
+    };
+
+    if (!verboseMove || verboseMove.piece === "k") {
+      return empty;
+    }
+
+    const duties = collectDefenderDutyTargets(game, verboseMove.from, botColor, cache);
+    if (!duties.length) {
+      return empty;
+    }
+
+    const applied = applyMoveSafely(game, verboseMove);
+    if (!applied) {
+      return empty;
+    }
+
+    try {
+      const lostDuties = [];
+      duties.forEach(function (duty) {
+        if (duty.keySquareDuty) {
+          const defendersAfter = getSquareDefenders(game, duty.square, botColor, null);
+          const attackersAfter = getAttackersToSquare(game, duty.square, oppositeColor(botColor), null);
+          const stillDefendedByMovedPiece = doesPieceAttackSquare(game, applied.to, getPieceAt(game, applied.to), duty.square);
+          if (attackersAfter.length && !stillDefendedByMovedPiece && defendersAfter.length === 0) {
+            lostDuties.push({
+              square: duty.square,
+              piece: duty.piece,
+              severity: getDefenderDutySeverity(game, duty.square, duty.piece, botColor, null, true),
+              reason: REJECTION_REASONS.ABANDONS_KEY_SQUARE,
+              keySquareDuty: true
+            });
+          }
+          return;
+        }
+
+        const target = getPieceAt(game, duty.square);
+        if (!target || target.color !== botColor) {
+          return;
+        }
+
+        const afterRisk = evaluateUnitRisk(game, duty.square, target, botColor);
+        if (!afterRisk.risky) {
+          return;
+        }
+
+        const severity = getDefenderDutySeverity(game, duty.square, target, botColor, afterRisk, false);
+        lostDuties.push({
+          square: duty.square,
+          piece: target,
+          severity: severity,
+          reason: getDefenderDutyReasonForTarget(game, duty.square, target, botColor, false),
+          afterRisk: afterRisk,
+          keySquareDuty: false
+        });
+      });
+
+      if (!lostDuties.length) {
+        return empty;
+      }
+
+      const maxSeverity = lostDuties.reduce(function (best, duty) {
+        return Math.max(best, duty.severity || 0);
+      }, 0);
+
+      if (moveHasStrongDefenderDutyExemption(game, verboseMove, botColor, maxSeverity)) {
+        return empty;
+      }
+
+      return {
+        abandons: true,
+        severity: maxSeverity,
+        reasons: lostDuties.reduce(function (reasons, duty) {
+          addUnique(reasons, [duty.reason, REJECTION_REASONS.ABANDONS_DEFENSIVE_DUTY]);
+          if (duty.afterRisk && duty.afterRisk.reasons) {
+            addUnique(reasons, duty.afterRisk.reasons);
+          }
+          return reasons;
+        }, []),
+        duties: lostDuties
+      };
+    } finally {
+      undoMoveSafely(game);
+    }
+  }
+
+  function evaluateDefenderDutyBeforeMove(game, move, botColor, cache) {
+    const verboseMove = getVerboseMove(game, move);
+    return getCachedAnalysisValue(game, cache, "defenderDuty", getPositionMoveCacheKey(botColor, verboseMove || move), function () {
+      return computeDefenderDutyLoss(game, verboseMove || move, botColor, cache);
+    });
   }
 
   function moveHandlesPawnStewardshipRisk(game, move, botColor, risk) {
@@ -9193,6 +9470,14 @@
       rejectMove(trace, REJECTION_REASONS.UNSUPPORTED_CENTER_BREAK);
     }
 
+    const defenderDuty = evaluateDefenderDutyBeforeMove(game, legalMove, botColor, cache);
+    if (defenderDuty.abandons) {
+      addUnique(trace.reasons, defenderDuty.reasons);
+      if (defenderDuty.severity >= 850 && !isEmergencySource(sourceLabel)) {
+        trace.rejected = true;
+      }
+    }
+
     if ((sourceLabel !== "CHECK_RESPONSE" &&
       sourceLabel !== "OWN_MATE_IN_ONE" &&
       sourceLabel !== "STOP_OPPONENT_MATE" &&
@@ -9281,6 +9566,9 @@
         REJECTION_REASONS.BAD_CAPTURE_SEE_NEGATIVE,
         REJECTION_REASONS.EXPOSES_VALUABLE_BEHIND_SHIELD,
         REJECTION_REASONS.UNSUPPORTED_CENTER_BREAK,
+        REJECTION_REASONS.ABANDONS_MATE_DEFENSE,
+        REJECTION_REASONS.ABANDONS_KEY_SQUARE,
+        REJECTION_REASONS.ABANDONS_VALUABLE_DEFENDER,
         REJECTION_REASONS.IGNORES_MATERIAL_EMERGENCY,
         REJECTION_REASONS.STALEMATE_RISK,
         REJECTION_REASONS.INSUFFICIENT_MATERIAL_DRAW_RISK,
@@ -10969,6 +11257,15 @@
       }
     }
 
+    const defenderDuty = evaluateDefenderDutyBeforeMove(game, verboseMove, botColor, cache);
+    if (defenderDuty.abandons) {
+      trace.score -= Math.min(5200, 900 + defenderDuty.severity * 3);
+      addUnique(trace.reasons, defenderDuty.reasons);
+      if (defenderDuty.severity >= 850) {
+        trace.rejected = true;
+      }
+    }
+
     if (isCastlingMove(verboseMove)) {
       trace.score += 850;
       markPurpose(trace, PURPOSE_TAGS.CASTLE);
@@ -11566,6 +11863,7 @@
     detectUnderdefendedUnits: detectUnderdefendedUnits,
     isFakeUnitThreat: isFakeUnitThreat,
     moveHandlesUnderdefendedUnit: moveHandlesUnderdefendedUnit,
+    evaluateDefenderDutyBeforeMove: evaluateDefenderDutyBeforeMove,
     scoreUnitStewardshipMove: scoreUnitStewardshipMove,
     chooseUnitStewardshipMove: chooseUnitStewardshipMove,
     detectKingPawnIntrusion: detectKingPawnIntrusion,

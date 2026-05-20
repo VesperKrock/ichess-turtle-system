@@ -215,6 +215,64 @@
     return attackers;
   }
 
+  function getTurtle3CheckingPieces(chessGame, color) {
+    const ctx = getContext();
+    const kingSquare = getKingSquare(chessGame, color);
+    return kingSquare ? getAttackersOfSquare(chessGame, kingSquare, ctx.oppositeColor(color)) : [];
+  }
+
+  function classifyTurtle3CheckResponse(chessGame, move, color, checkingPieces) {
+    if (!move) {
+      return "OTHER";
+    }
+
+    if (move.captured && (checkingPieces || getTurtle3CheckingPieces(chessGame, color)).some(function (checker) {
+      return checker.square === move.to;
+    })) {
+      return "CAPTURE_CHECKER";
+    }
+
+    if (move.piece === "k") {
+      return "KING_MOVE";
+    }
+
+    return "BLOCK_CHECK";
+  }
+
+  function chooseTurtle3CheckResponse(scoredMoves) {
+    const ctx = getContext();
+    const game = ctx.game;
+    const botColor = game.turn();
+    const checkingPieces = getTurtle3CheckingPieces(game, botColor);
+    const ranked = scoredMoves.map(function (item) {
+      const responseType = classifyTurtle3CheckResponse(game, item.move, botColor, checkingPieces);
+      let bonus = 0;
+
+      if (responseType === "CAPTURE_CHECKER") {
+        bonus += 9000 + (ctx.pieceValues[item.move.captured] || 0) * 8;
+      } else if (responseType === "BLOCK_CHECK") {
+        bonus += 4200;
+      } else if (responseType === "KING_MOVE") {
+        bonus += 1600;
+      }
+
+      return {
+        move: item.move,
+        score: item.score + bonus,
+        intent: item.intent,
+        responseType: responseType
+      };
+    }).sort(function (a, b) {
+      if (a.score !== b.score) {
+        return b.score - a.score;
+      }
+
+      return a.move.san < b.move.san ? -1 : a.move.san > b.move.san ? 1 : 0;
+    });
+
+    return ranked.length ? ranked[0].move : null;
+  }
+
   function isPieceHanging(chessGame, square, color) {
     const ctx = getContext();
     return !isSquareAttacked(chessGame, square, color) && isSquareAttacked(chessGame, square, ctx.oppositeColor(color));
@@ -1645,7 +1703,7 @@
     }
 
     if (game.in_check()) {
-      return scoredMoves[0].move;
+      return chooseTurtle3CheckResponse(scoredMoves) || scoredMoves[0].move;
     }
 
     const botColor = game.turn();

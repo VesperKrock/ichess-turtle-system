@@ -2029,7 +2029,24 @@
       return !item.allowsMate && !(item.responseType === "BLOCK_CHECK" && item.materialSafetyScore <= -900);
     });
 
-    return (saferResponses.length ? saferResponses[0] : scoredResponses[0]).move;
+    const responsePool = saferResponses.length ? saferResponses : scoredResponses;
+    const captureResponses = responsePool.filter(function (item) {
+      return item.responseType === "CAPTURE_CHECKER";
+    });
+
+    if (captureResponses.length) {
+      return captureResponses[0].move;
+    }
+
+    const blockResponses = responsePool.filter(function (item) {
+      return item.responseType === "BLOCK_CHECK";
+    });
+
+    if (blockResponses.length) {
+      return blockResponses[0].move;
+    }
+
+    return responsePool[0].move;
   }
 
   function getCheapestCaptureToSquare(game, square) {
