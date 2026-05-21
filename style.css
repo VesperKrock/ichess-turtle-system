@@ -329,6 +329,7 @@ body.dark-theme #status.warning {
   color: var(--text-color);
   box-shadow: 0 24px 54px rgba(0, 0, 0, 0.28);
   text-align: left;
+  transform: translateY(32px);
 }
 
 .game-history-modal__header {
@@ -962,6 +963,126 @@ body.dark-theme #status.warning {
   border-radius: 4px;
   background: var(--input-bg);
   color: var(--text-color);
+}
+
+.online-entry-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 85;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.52);
+  font-family: Inter, "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+}
+
+.online-entry-panel.hidden,
+.online-join-panel.hidden {
+  display: none;
+}
+
+.online-entry-card {
+  width: min(92vw, 420px);
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  background: var(--panel-bg);
+  color: var(--text-color);
+  box-shadow: 0 24px 54px rgba(0, 0, 0, 0.28);
+  text-align: left;
+}
+
+.online-entry-header {
+  display: grid;
+  place-items: center;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--panel-border);
+}
+
+.online-entry-title {
+  margin: 0;
+  font-size: 25px;
+  font-weight: 780;
+  line-height: 1.12;
+  text-align: center;
+}
+
+.online-entry-actions,
+.online-join-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.online-entry-actions button,
+.online-join-actions button {
+  min-width: 0;
+  min-height: 42px;
+  padding-inline: 10px;
+}
+
+.online-join-panel {
+  display: grid;
+  gap: 9px;
+  padding-top: 2px;
+}
+
+.online-join-field {
+  display: grid;
+  gap: 6px;
+  color: var(--muted-text);
+  font-size: 13px;
+  font-weight: 680;
+}
+
+.online-join-code-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.online-join-field input {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--button-bg) 34%, var(--input-border));
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--text-color);
+  font-family: "Segoe UI Mono", "Roboto Mono", Consolas, monospace;
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 780;
+  letter-spacing: 0.12em;
+  line-height: 1;
+  text-align: center;
+}
+
+.online-join-code-row button {
+  min-width: 72px;
+  min-height: 46px;
+  padding-inline: 12px;
+}
+
+.online-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.online-keypad button {
+  min-width: 0;
+  min-height: 46px;
+  padding: 9px 8px;
+  font-size: 18px;
+  font-weight: 720;
+}
+
+#onlineClearCodeButton {
+  font-size: 13px;
 }
 
 body.dark-theme .mode-panel select option {

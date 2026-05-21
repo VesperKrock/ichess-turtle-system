@@ -70,6 +70,7 @@
             <span id="modeLabel">Chế độ</span>
             <select id="modeSelect">
               <option value="local">2 người cùng máy</option>
+              <option value="online">Online</option>
               <option value="bot">Người chơi vs Máy</option>
               <option value="turtle-newborn">Turtle 1 - Sơ sinh</option>
               <option value="turtle-standard">Turtle 1 - Thi lên lớp</option>
@@ -78,7 +79,6 @@
               <option value="bee-1">Bee 1 - Test</option>
               <option value="bee-2">Bee 2 - Thi lên lớp</option>
               <option value="bee-3">Bee 3 - Boss cuối</option>
-              <option value="online">Online</option>
             </select>
           </label>
           <label>
@@ -97,6 +97,44 @@
             </select>
           </label>
           <button id="applySettingsButton" type="button">Bắt đầu / Áp dụng</button>
+        </div>
+        <div id="onlineEntryPanel" class="online-entry-panel hidden">
+          <div class="online-entry-card" role="dialog" aria-modal="true" aria-labelledby="onlineEntryTitle">
+            <div class="online-entry-header">
+              <h2 id="onlineEntryTitle" class="online-entry-title">Chơi online</h2>
+            </div>
+            <div class="online-entry-actions">
+              <button id="onlineCreateRoomButton" type="button">Tạo bàn</button>
+              <button id="onlineShowJoinButton" type="button">Nhập mã</button>
+            </div>
+            <div id="onlineJoinPanel" class="online-join-panel hidden">
+              <label class="online-join-field" for="onlineJoinCodeInput">
+                <span id="onlineJoinCodeLabel">Mã bàn</span>
+                <span class="online-join-code-row">
+                  <input id="onlineJoinCodeInput" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000">
+                  <button id="onlinePasteCodeButton" type="button">Dán</button>
+                </span>
+              </label>
+              <div class="online-keypad" aria-label="Nhập mã bàn">
+                <button type="button" data-online-digit="1">1</button>
+                <button type="button" data-online-digit="2">2</button>
+                <button type="button" data-online-digit="3">3</button>
+                <button type="button" data-online-digit="4">4</button>
+                <button type="button" data-online-digit="5">5</button>
+                <button type="button" data-online-digit="6">6</button>
+                <button type="button" data-online-digit="7">7</button>
+                <button type="button" data-online-digit="8">8</button>
+                <button type="button" data-online-digit="9">9</button>
+                <button id="onlineDeleteDigitButton" type="button">⌫</button>
+                <button type="button" data-online-digit="0">0</button>
+                <button id="onlineClearCodeButton" type="button">Xóa hết</button>
+              </div>
+              <div class="online-join-actions">
+                <button id="onlineJoinBackButton" type="button">Quay lại</button>
+                <button id="onlineJoinRoomButton" type="button">Vào bàn</button>
+              </div>
+            </div>
+          </div>
         </div>
         <div class="controls">
           <button id="undoButton" type="button">Hoàn tác</button>
