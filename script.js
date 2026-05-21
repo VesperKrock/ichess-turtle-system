@@ -46,6 +46,10 @@ document.addEventListener("DOMContentLoaded", function () {
   const notationButton = document.getElementById("notationButton");
   const languageButton = document.getElementById("languageButton");
   const themeButton = document.getElementById("themeButton");
+  const onlineResignButton = document.getElementById("onlineResignButton");
+  const onlineTableInfoButton = document.getElementById("onlineTableInfoButton");
+  const onlineDrawButton = document.getElementById("onlineDrawButton");
+  const onlineLeaveButton = document.getElementById("onlineLeaveButton");
   const clearSavedMainGameButton = document.getElementById("clearSavedMainGameButton");
   const modeSelect = document.getElementById("modeSelect");
   const playerColorSelect = document.getElementById("playerColorSelect");
@@ -89,6 +93,21 @@ document.addEventListener("DOMContentLoaded", function () {
   const gameHistoryClearAllButton = document.getElementById("gameHistoryClearAllButton");
   const rankCoordinates = document.getElementById("rankCoordinates");
   const fileCoordinates = document.getElementById("fileCoordinates");
+  const onlineRoomModal = document.getElementById("onlineRoomModal");
+  const onlineRoomModalTitle = document.getElementById("onlineRoomModalTitle");
+  const onlineRoomCodeLabel = document.getElementById("onlineRoomCodeLabel");
+  const onlineRoomCodeValue = document.getElementById("onlineRoomCodeValue");
+  const onlineWhiteLabel = document.getElementById("onlineWhiteLabel");
+  const onlineWhiteValue = document.getElementById("onlineWhiteValue");
+  const onlineBlackLabel = document.getElementById("onlineBlackLabel");
+  const onlineBlackValue = document.getElementById("onlineBlackValue");
+  const onlineTimeLabel = document.getElementById("onlineTimeLabel");
+  const onlineTimeValue = document.getElementById("onlineTimeValue");
+  const onlineStatusLabel = document.getElementById("onlineStatusLabel");
+  const onlineStatusValue = document.getElementById("onlineStatusValue");
+  const onlineCopyCodeButton = document.getElementById("onlineCopyCodeButton");
+  const onlineInviteLinkButton = document.getElementById("onlineInviteLinkButton");
+  const onlineModalLeaveButton = document.getElementById("onlineModalLeaveButton");
   const DEBUG_CLICK_TO_MOVE = false;
   let boardThemeButton = null;
   let boardThemePanel = null;
@@ -164,6 +183,16 @@ document.addEventListener("DOMContentLoaded", function () {
   let isRestoringMainGameSession = false;
   let mainGameSaveTimer = null;
   let savedCurrentGameHistoryId = null;
+  const ONLINE_MOCK_DEFAULT_TIME_LABEL = "Không giới hạn";
+  let onlineMockRoom = null;
+  const MOVE_SOURCES = {
+    LOCAL_HUMAN: "local-human",
+    BOT: "bot",
+    REMOTE_OPPONENT: "remote-opponent",
+    REDO: "redo",
+    RESTORE: "restore",
+    SYSTEM: "system"
+  };
   const SOUND_ASSETS = {
     click: "assets/sounds/click.mp3",
     move: "assets/sounds/move.mp3",
@@ -396,6 +425,29 @@ document.addEventListener("DOMContentLoaded", function () {
       black: "Đen",
       bee1Mode: "Bee 1 - Thi lên lớp",
       bee3Mode: "Bee 3 - Boss cuối",
+      onlineMode: "Online",
+      onlineTableInfo: "Thông tin bàn",
+      onlineRoomCode: "Mã bàn",
+      onlineWhite: "Trắng:",
+      onlineBlack: "Đen:",
+      onlineTime: "Thời gian:",
+      onlineStatus: "Trạng thái:",
+      onlineAnonymous: "Ẩn danh",
+      onlineWaitingSeat: "Đang chờ...",
+      onlineUnlimited: "Không giới hạn",
+      onlineWaitingStatus: "Đang chờ người chơi vào bàn...",
+      onlineCopyCode: "Sao chép mã",
+      onlineInviteLink: "Link mời",
+      onlineLeave: "Rời bàn",
+      onlineResign: "Chịu thua",
+      onlineDraw: "Cầu hòa",
+      onlineCodeCopied: "Đã sao chép mã.",
+      onlineInviteCopied: "Đã sao chép link mời.",
+      onlineCopyFailed: "Không sao chép được.",
+      onlineUndoMock: "Yêu cầu hoàn tác online sẽ được thêm sau.",
+      onlineDrawMock: "Cầu hòa online sẽ được thêm sau.",
+      onlineResignMock: "Chịu thua online sẽ được thêm sau.",
+      onlineLeftTable: "Đã rời bàn online mock.",
       bee3Thinking: "Bee 3 đang suy nghĩ...",
       copyMoves: "Copy biên bản",
       copyMovesSuccess: "Đã copy biên bản",
@@ -473,6 +525,29 @@ document.addEventListener("DOMContentLoaded", function () {
       black: "Black",
       bee1Mode: "Bee 1 - Promotion Test",
       bee3Mode: "Bee 3 - Final Boss",
+      onlineMode: "Online",
+      onlineTableInfo: "Table info",
+      onlineRoomCode: "Room code",
+      onlineWhite: "White:",
+      onlineBlack: "Black:",
+      onlineTime: "Time:",
+      onlineStatus: "Status:",
+      onlineAnonymous: "Anonymous",
+      onlineWaitingSeat: "Waiting...",
+      onlineUnlimited: "Unlimited",
+      onlineWaitingStatus: "Waiting for another player...",
+      onlineCopyCode: "Copy code",
+      onlineInviteLink: "Invite link",
+      onlineLeave: "Leave table",
+      onlineResign: "Resign",
+      onlineDraw: "Offer draw",
+      onlineCodeCopied: "Code copied.",
+      onlineInviteCopied: "Invite link copied.",
+      onlineCopyFailed: "Could not copy.",
+      onlineUndoMock: "Online undo requests will be added later.",
+      onlineDrawMock: "Online draw offers will be added later.",
+      onlineResignMock: "Online resign will be added later.",
+      onlineLeftTable: "Left the mock online table.",
       bee3Thinking: "Bee 3 is thinking...",
       copyMoves: "Copy moves",
       copyMovesSuccess: "Moves copied",
@@ -678,6 +753,91 @@ document.addEventListener("DOMContentLoaded", function () {
     boardThemeSelect.value = boardTheme;
   }
 
+  function updateOnlineRoomModalText() {
+    if (onlineRoomModalTitle) {
+      onlineRoomModalTitle.textContent = t("onlineTableInfo");
+    }
+    if (onlineRoomCodeLabel) {
+      onlineRoomCodeLabel.textContent = t("onlineRoomCode");
+    }
+    if (onlineWhiteLabel) {
+      onlineWhiteLabel.textContent = t("onlineWhite");
+    }
+    if (onlineBlackLabel) {
+      onlineBlackLabel.textContent = t("onlineBlack");
+    }
+    if (onlineTimeLabel) {
+      onlineTimeLabel.textContent = t("onlineTime");
+    }
+    if (onlineStatusLabel) {
+      onlineStatusLabel.textContent = t("onlineStatus");
+    }
+    if (onlineCopyCodeButton) {
+      onlineCopyCodeButton.textContent = "📋";
+      onlineCopyCodeButton.title = t("onlineCopyCode");
+      onlineCopyCodeButton.setAttribute("aria-label", t("onlineCopyCode"));
+    }
+    if (onlineInviteLinkButton) {
+      onlineInviteLinkButton.textContent = t("onlineInviteLink");
+    }
+    if (onlineModalLeaveButton) {
+      onlineModalLeaveButton.textContent = t("onlineLeave");
+    }
+  }
+
+  function updateOnlineRoomModalValues() {
+    const room = onlineMockRoom;
+
+    if (room) {
+      room.whiteName = t("onlineAnonymous");
+      room.blackName = t("onlineWaitingSeat");
+      room.timeLabel = t("onlineUnlimited");
+    }
+
+    if (onlineRoomCodeValue) {
+      onlineRoomCodeValue.textContent = room ? room.roomCode : "------";
+    }
+    if (onlineWhiteValue) {
+      onlineWhiteValue.textContent = room ? room.whiteName : t("onlineAnonymous");
+    }
+    if (onlineBlackValue) {
+      onlineBlackValue.textContent = room ? room.blackName : t("onlineWaitingSeat");
+    }
+    if (onlineTimeValue) {
+      onlineTimeValue.textContent = room ? room.timeLabel : t("onlineUnlimited");
+    }
+    if (onlineStatusValue) {
+      onlineStatusValue.textContent = room ? t("onlineWaitingStatus") : "";
+    }
+  }
+
+  function updateOnlineRoomModal() {
+    updateOnlineRoomModalText();
+    updateOnlineRoomModalValues();
+  }
+
+  function updateControlLayout() {
+    const isOnline = currentMode === "online";
+    const onlineButtons = [onlineResignButton, onlineTableInfoButton, onlineDrawButton, onlineLeaveButton];
+    const localOnlyButtons = [redoButton, legalMovesButton, clearSavedMainGameButton, resetButton, boardThemeAnchor];
+
+    if (controlsPanel) {
+      controlsPanel.classList.toggle("controls--online", isOnline);
+    }
+
+    onlineButtons.forEach(function (button) {
+      if (button) {
+        button.classList.toggle("hidden", !isOnline);
+      }
+    });
+
+    localOnlyButtons.forEach(function (button) {
+      if (button) {
+        button.classList.toggle("hidden", isOnline);
+      }
+    });
+  }
+
   function isLegalMovesLockedOffMode(mode) {
     return mode === "turtle-newborn" || mode === "turtle-standard" || mode === "turtle-2";
   }
@@ -755,11 +915,24 @@ document.addEventListener("DOMContentLoaded", function () {
     if (clearSavedMainGameButton) {
       clearSavedMainGameButton.textContent = t("clearSavedMainGame");
     }
+    if (onlineResignButton) {
+      onlineResignButton.textContent = t("onlineResign");
+    }
+    if (onlineTableInfoButton) {
+      onlineTableInfoButton.textContent = t("onlineTableInfo");
+    }
+    if (onlineDrawButton) {
+      onlineDrawButton.textContent = t("onlineDraw");
+    }
+    if (onlineLeaveButton) {
+      onlineLeaveButton.textContent = t("onlineLeave");
+    }
     notationButton.textContent = t("notation", { locale: notationLocale });
     updateLegalMovesButtonText();
     languageButton.textContent = t("languageButton");
     updateFlipButtonText();
     updateBoardThemeUI();
+    updateOnlineRoomModal();
 
     updateSelectOptionText(modeSelect, {
       local: t("localMode"),
@@ -770,7 +943,8 @@ document.addEventListener("DOMContentLoaded", function () {
       "turtle-3": t("turtle3Mode"),
       "bee-1": t("bee1Mode"),
       "bee-2": language === "vi" ? "Bee 2 - Thi lên lớp" : "Bee 2 - Promotion Test",
-      "bee-3": t("bee3Mode")
+      "bee-3": t("bee3Mode"),
+      online: t("onlineMode")
     });
     updateSelectOptionText(playerColorSelect, {
       w: t("white"),
@@ -784,6 +958,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     updateStatus();
     updateModeControls();
+    updateControlLayout();
     updateMaterialAdvantage();
     updateReplayBanner();
     if (gameHistoryModal && !gameHistoryModal.classList.contains("hidden")) {
@@ -827,6 +1002,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     updateLegalMovesButtonText(mode);
+    updateControlLayout();
   }
 
   function setLanguage(lang) {
@@ -1040,7 +1216,7 @@ document.addEventListener("DOMContentLoaded", function () {
       version: MAIN_GAME_STORAGE_VERSION,
       savedAt: new Date().toISOString(),
       fen: game.fen(),
-      mode: currentMode,
+      mode: currentMode === "online" ? "local" : currentMode,
       playerColor: playerColor,
       botDifficulty: botDifficulty,
       currentTurn: game.turn(),
@@ -2150,6 +2326,12 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
+    if (isOnlineMode() && onlineMockRoom) {
+      status.textContent = t("onlineWaitingStatus");
+      status.classList.add("neutral");
+      return;
+    }
+
     if (isCheckmatePosition(game)) {
       status.textContent = t("checkmate");
       status.classList.add("danger");
@@ -2195,6 +2377,97 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   }
 
+  function generateOnlineMockRoomCode() {
+    return String(Math.floor(Math.random() * 1000000)).padStart(6, "0");
+  }
+
+  function createOnlineMockRoom() {
+    onlineMockRoom = {
+      roomCode: generateOnlineMockRoomCode(),
+      status: "mock-waiting",
+      whiteName: t("onlineAnonymous"),
+      blackName: t("onlineWaitingSeat"),
+      localSide: "white",
+      timeLabel: language === "vi" ? ONLINE_MOCK_DEFAULT_TIME_LABEL : t("onlineUnlimited")
+    };
+
+    updateOnlineRoomModal();
+    return onlineMockRoom;
+  }
+
+  function ensureOnlineMockRoom() {
+    return onlineMockRoom || createOnlineMockRoom();
+  }
+
+  function openOnlineRoomModal() {
+    ensureOnlineMockRoom();
+    updateOnlineRoomModal();
+    if (onlineRoomModal) {
+      onlineRoomModal.classList.remove("hidden");
+    }
+  }
+
+  function closeOnlineRoomModal() {
+    if (onlineRoomModal) {
+      onlineRoomModal.classList.add("hidden");
+    }
+  }
+
+  function getOnlineInviteLink() {
+    const room = ensureOnlineMockRoom();
+    const baseUrl = window.location.href.split("?")[0].split("#")[0];
+    return baseUrl + "?room=" + room.roomCode;
+  }
+
+  function copyTextToClipboard(text, successKey) {
+    if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
+      showTemporaryStatus("onlineCopyFailed", null, 1400);
+      return;
+    }
+
+    navigator.clipboard.writeText(text).then(function () {
+      showTemporaryStatus(successKey, null, 1400);
+    }).catch(function (error) {
+      console.warn("Clipboard copy failed:", error);
+      showTemporaryStatus("onlineCopyFailed", null, 1400);
+    });
+  }
+
+  function copyOnlineRoomCode() {
+    const room = ensureOnlineMockRoom();
+    copyTextToClipboard(room.roomCode, "onlineCodeCopied");
+  }
+
+  function copyOnlineInviteLink() {
+    copyTextToClipboard(getOnlineInviteLink(), "onlineInviteCopied");
+  }
+
+  function leaveOnlineMockRoom() {
+    onlineMockRoom = null;
+    closeOnlineRoomModal();
+    currentMode = "local";
+    modeSelect.value = "local";
+    cancelPendingBee3Move();
+    updateModeControls();
+    updateControlLayout();
+    updateStatus();
+    setApplySettingsPending(false);
+    showTemporaryStatus("onlineLeftTable", null, 1400);
+    scheduleSaveMainGameSession();
+  }
+
+  function handleOnlineUndoMock() {
+    showTemporaryStatus("onlineUndoMock", null, 1400);
+  }
+
+  function handleOnlineResignMock() {
+    showTemporaryStatus("onlineResignMock", null, 1400);
+  }
+
+  function handleOnlineDrawMock() {
+    showTemporaryStatus("onlineDrawMock", null, 1400);
+  }
+
   function getCurrentMode() {
     return currentMode;
   }
@@ -2229,6 +2502,10 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function isBee3Mode() {
     return modeSelect && modeSelect.value === "bee-3" && currentMode === "bee-3";
+  }
+
+  function isOnlineMode() {
+    return currentMode === "online";
   }
 
   function getLearningSettings() {
@@ -2537,11 +2814,11 @@ document.addEventListener("DOMContentLoaded", function () {
       });
       const fallbackMove = getBee3MainThreadMove(game, requestColor);
       if (fallbackMove && isLegalBotMoveObject(fallbackMove)) {
-        makeMove({
+        commitMoveFromSource({
           from: fallbackMove.from,
           to: fallbackMove.to,
           promotion: fallbackMove.promotion || "q"
-        }, { skipPremove: true });
+        }, MOVE_SOURCES.BOT, { skipPremove: true });
         lastBotMove = {
           piece: fallbackMove.piece,
           from: fallbackMove.from,
@@ -2560,11 +2837,11 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
-    makeMove({
+    commitMoveFromSource({
       from: data.move.from,
       to: data.move.to,
       promotion: data.move.promotion || "q"
-    }, { skipPremove: true });
+    }, MOVE_SOURCES.BOT, { skipPremove: true });
     lastBotMove = {
       piece: data.move.piece,
       from: data.move.from,
@@ -3537,7 +3814,7 @@ document.addEventListener("DOMContentLoaded", function () {
         from: resistanceMove.from,
         to: resistanceMove.to,
         promotion: resistanceMove.promotion
-      }, { isLastResistance: true });
+      }, { isLastResistance: true, source: MOVE_SOURCES.BOT });
       lastBotMove = {
         piece: resistanceMove.piece,
         from: resistanceMove.from,
@@ -3567,7 +3844,7 @@ document.addEventListener("DOMContentLoaded", function () {
         from: turtleMove.from,
         to: turtleMove.to,
         promotion: turtleMove.promotion
-      });
+      }, { source: MOVE_SOURCES.BOT });
       lastBotMove = {
         piece: turtleMove.piece,
         from: turtleMove.from,
@@ -3585,11 +3862,11 @@ document.addEventListener("DOMContentLoaded", function () {
         return;
       }
 
-      makeMove({
+      commitMoveFromSource({
         from: turtle2Move.from,
         to: turtle2Move.to,
         promotion: turtle2Move.promotion || "q"
-      }, { skipPremove: true });
+      }, MOVE_SOURCES.BOT, { skipPremove: true });
       lastBotMove = {
         piece: turtle2Move.piece,
         from: turtle2Move.from,
@@ -3607,11 +3884,11 @@ document.addEventListener("DOMContentLoaded", function () {
         return;
       }
 
-      makeMove({
+      commitMoveFromSource({
         from: turtle3Move.from,
         to: turtle3Move.to,
         promotion: turtle3Move.promotion || "q"
-      }, { skipPremove: true });
+      }, MOVE_SOURCES.BOT, { skipPremove: true });
       lastBotMove = {
         piece: turtle3Move.piece,
         from: turtle3Move.from,
@@ -3646,11 +3923,11 @@ document.addEventListener("DOMContentLoaded", function () {
         return;
       }
 
-      makeMove({
+      commitMoveFromSource({
         from: bee3Move.from,
         to: bee3Move.to,
         promotion: bee3Move.promotion || "q"
-      }, { skipPremove: true });
+      }, MOVE_SOURCES.BOT, { skipPremove: true });
       lastBotMove = {
         piece: bee3Move.piece,
         from: bee3Move.from,
@@ -3674,11 +3951,11 @@ document.addEventListener("DOMContentLoaded", function () {
         return;
       }
 
-      makeMove({
+      commitMoveFromSource({
         from: beeMove.from,
         to: beeMove.to,
         promotion: beeMove.promotion || "q"
-      }, { skipPremove: true });
+      }, MOVE_SOURCES.BOT, { skipPremove: true });
       lastBotMove = {
         piece: beeMove.piece,
         from: beeMove.from,
@@ -3695,11 +3972,11 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
-    makeMove({
+    commitMoveFromSource({
       from: move.from,
       to: move.to,
       promotion: move.promotion || "q"
-    }, { skipPremove: true });
+    }, MOVE_SOURCES.BOT, { skipPremove: true });
     renderBoard();
   }
 
@@ -3736,6 +4013,12 @@ document.addEventListener("DOMContentLoaded", function () {
   function applyGameSettings() {
     cancelPendingBee3Move();
     currentMode = modeSelect.value;
+    if (currentMode === "online") {
+      ensureOnlineMockRoom();
+    } else {
+      onlineMockRoom = null;
+      closeOnlineRoomModal();
+    }
     playerColor = playerColorSelect.value;
     botDifficulty = isTurtle1NewbornMode() ? "greedy" : isTurtle1StandardMode() || isTurtle2Mode() || isTurtle3Mode() || isBee1Mode() || isBee2Mode() || isBee3Mode() ? "turtle-standard" : botDifficultySelect.value;
     if (isTurtle3Mode() || isBee1Mode() || isBee2Mode() || isBee3Mode()) {
@@ -3759,7 +4042,12 @@ document.addEventListener("DOMContentLoaded", function () {
     updateLegalMovesButtonText();
     renderBoard();
     setApplySettingsPending(false);
-    scheduleBotMove();
+    updateControlLayout();
+    if (isOnlineMode()) {
+      openOnlineRoomModal();
+    } else {
+      scheduleBotMove();
+    }
     scheduleSaveMainGameSession();
   }
 
@@ -4536,6 +4824,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function makeTurtleMove(moveData, options) {
     const settings = options || {};
+    const moveSource = settings.source || MOVE_SOURCES.LOCAL_HUMAN;
 
     if (!isTurtle1Mode()) {
       return false;
@@ -4646,8 +4935,48 @@ document.addEventListener("DOMContentLoaded", function () {
       scheduleBotMove();
     }
 
+    handleMoveCommittedBySource(historyItem, {
+      source: moveSource,
+      moveData: moveData,
+      options: settings
+    });
     scheduleSaveMainGameSession();
     return true;
+  }
+
+  function commitMoveFromSource(moveData, source, options) {
+    const settings = options || {};
+    return makeMove(moveData, Object.assign({}, settings, {
+      source: source || MOVE_SOURCES.LOCAL_HUMAN
+    }));
+  }
+
+  function shouldNotifyOnlineMoveCommitted(source) {
+    return source === MOVE_SOURCES.LOCAL_HUMAN;
+  }
+
+  function notifyOnlineMoveCommitted(moveResult, context) {
+    // Intentionally no-op in ONLINE-MOVE-SOURCE-1. Future online code can plug in here.
+  }
+
+  function handleMoveCommittedBySource(moveResult, context) {
+    const moveSource = context && context.source ? context.source : MOVE_SOURCES.LOCAL_HUMAN;
+
+    if (!shouldNotifyOnlineMoveCommitted(moveSource)) {
+      return;
+    }
+
+    notifyOnlineMoveCommitted(moveResult, context || {
+      source: moveSource
+    });
+  }
+
+  function shouldScheduleBotAfterStandardMove(moveSource) {
+    return moveSource !== MOVE_SOURCES.BOT &&
+      moveSource !== MOVE_SOURCES.REMOTE_OPPONENT &&
+      moveSource !== MOVE_SOURCES.REDO &&
+      moveSource !== MOVE_SOURCES.RESTORE &&
+      moveSource !== MOVE_SOURCES.SYSTEM;
   }
 
   function makeMove(moveData, options) {
@@ -4668,6 +4997,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     const settings = options || {};
+    const moveSource = settings.source || MOVE_SOURCES.LOCAL_HUMAN;
 
     if (!moveData.promotion && isPromotionMove(moveData.from, moveData.to)) {
       showPromotionPicker(moveData.from, moveData.to, promotionOptions);
@@ -4718,6 +5048,12 @@ document.addEventListener("DOMContentLoaded", function () {
       tryExecutePremove();
     }
 
+    handleMoveCommittedBySource(move, {
+      source: moveSource,
+      moveData: moveData,
+      options: settings
+    });
+
     const gameOverInfoAfterMove = getGameOverInfo(game);
     if (gameOverInfoAfterMove.isGameOver) {
       saveCompletedGameToHistory(gameOverInfoAfterMove.reasonKey || "unknown", getWinnerColorFromGameOverInfo(gameOverInfoAfterMove));
@@ -4728,7 +5064,7 @@ document.addEventListener("DOMContentLoaded", function () {
       return true;
     }
 
-    if (!settings.skipBotSchedule) {
+    if (!settings.skipBotSchedule && shouldScheduleBotAfterStandardMove(moveSource)) {
       scheduleBotMove();
     }
 
@@ -4953,11 +5289,11 @@ document.addEventListener("DOMContentLoaded", function () {
 
     if (Array.isArray(redoItem)) {
       redoItem.slice().reverse().forEach(function (move) {
-        makeMove({
+        commitMoveFromSource({
           from: move.from,
           to: move.to,
           promotion: move.promotion
-        }, { keepRedo: true, skipPremove: true, skipBotSchedule: true, suppressSound: true });
+        }, MOVE_SOURCES.REDO, { keepRedo: true, skipPremove: true, skipBotSchedule: true, suppressSound: true });
       });
       markUndoDebtRepaid();
       renderBoard();
@@ -4967,11 +5303,11 @@ document.addEventListener("DOMContentLoaded", function () {
 
     const move = redoItem;
 
-    makeMove({
+    commitMoveFromSource({
       from: move.from,
       to: move.to,
       promotion: move.promotion
-    }, { keepRedo: true, skipPremove: true, skipBotSchedule: true, suppressSound: true });
+    }, MOVE_SOURCES.REDO, { keepRedo: true, skipPremove: true, skipBotSchedule: true, suppressSound: true });
     markUndoDebtRepaid();
     renderBoard();
     scheduleSaveMainGameSession();
@@ -5879,7 +6215,14 @@ document.addEventListener("DOMContentLoaded", function () {
 
   document.addEventListener("click", handleUiButtonClickSound, true);
 
-  undoButton.addEventListener("click", undoMove);
+  undoButton.addEventListener("click", function () {
+    if (isOnlineMode()) {
+      handleOnlineUndoMock();
+      return;
+    }
+
+    undoMove();
+  });
   redoButton.addEventListener("click", redoMove);
   flipButton.addEventListener("click", flipBoard);
   applySettingsButton.addEventListener("click", applyGameSettings);
@@ -5975,6 +6318,34 @@ document.addEventListener("DOMContentLoaded", function () {
         closeGameHistoryModal();
       }
     });
+  }
+
+  if (onlineTableInfoButton) {
+    onlineTableInfoButton.addEventListener("click", openOnlineRoomModal);
+  }
+
+  if (onlineResignButton) {
+    onlineResignButton.addEventListener("click", handleOnlineResignMock);
+  }
+
+  if (onlineDrawButton) {
+    onlineDrawButton.addEventListener("click", handleOnlineDrawMock);
+  }
+
+  if (onlineLeaveButton) {
+    onlineLeaveButton.addEventListener("click", leaveOnlineMockRoom);
+  }
+
+  if (onlineCopyCodeButton) {
+    onlineCopyCodeButton.addEventListener("click", copyOnlineRoomCode);
+  }
+
+  if (onlineInviteLinkButton) {
+    onlineInviteLinkButton.addEventListener("click", copyOnlineInviteLink);
+  }
+
+  if (onlineModalLeaveButton) {
+    onlineModalLeaveButton.addEventListener("click", leaveOnlineMockRoom);
   }
 
   if (clearSavedMainGameButton) {

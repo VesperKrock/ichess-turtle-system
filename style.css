@@ -356,6 +356,152 @@ body.dark-theme #status.warning {
   text-align: center;
 }
 
+.online-room-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.52);
+  font-family: Inter, "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+}
+
+.online-room-modal.hidden,
+.online-only.hidden,
+.controls > .hidden {
+  display: none;
+}
+
+.online-room-modal__card {
+  width: min(92vw, 440px);
+  max-height: min(82vh, 620px);
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  background: var(--panel-bg);
+  color: var(--text-color);
+  box-shadow: 0 24px 54px rgba(0, 0, 0, 0.28);
+  text-align: left;
+}
+
+.online-room-modal__header {
+  display: grid;
+  place-items: center;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--panel-border);
+}
+
+.online-room-modal__header h2 {
+  margin: 0;
+  font-size: 25px;
+  font-weight: 780;
+  line-height: 1.12;
+  text-align: center;
+}
+
+.online-room-info {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  background: var(--status-bg);
+}
+
+.online-room-code-section {
+  display: grid;
+  gap: 7px;
+  padding-bottom: 4px;
+}
+
+.online-room-code-label {
+  color: var(--muted-text);
+  font-size: 13px;
+  font-weight: 760;
+  line-height: 1.2;
+}
+
+.online-room-code-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  gap: 8px;
+  align-items: center;
+  padding: 10px;
+  border: 1px solid color-mix(in srgb, var(--button-bg) 34%, var(--panel-border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--button-bg) 10%, var(--panel-bg));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 8px 18px rgba(15, 23, 42, 0.10);
+}
+
+.online-room-code-value {
+  min-width: 0;
+  color: var(--text-color);
+  font-family: "Segoe UI Mono", "Roboto Mono", Consolas, monospace;
+  font-size: clamp(28px, 8vw, 38px);
+  font-variant-numeric: tabular-nums;
+  font-weight: 820;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  text-align: center;
+}
+
+.online-room-code-copy {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--button-bg) 42%, var(--panel-border));
+  border-radius: 8px;
+  background: var(--panel-bg);
+  color: var(--text-color);
+  font-size: 20px;
+  line-height: 1;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.10);
+}
+
+.online-room-code-copy:hover {
+  background: var(--button-bg);
+  color: var(--button-text);
+}
+
+.online-room-info__row {
+  display: grid;
+  grid-template-columns: minmax(98px, auto) minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.online-room-info__row span {
+  color: var(--muted-text);
+  font-weight: 680;
+}
+
+.online-room-info__row strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 760;
+}
+
+.online-room-modal__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--panel-border);
+}
+
+.online-room-modal__actions button {
+  min-width: 0;
+  min-height: 44px;
+  padding-inline: 10px;
+}
+
 .game-history-profile-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto auto;
@@ -827,6 +973,46 @@ body.dark-theme .mode-panel select option {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+.controls--online #undoButton {
+  order: 1;
+}
+
+.controls--online #onlineResignButton {
+  order: 2;
+}
+
+.controls--online #onlineTableInfoButton {
+  order: 3;
+}
+
+.controls--online #onlineDrawButton {
+  order: 4;
+}
+
+.controls--online #flipButton {
+  order: 5;
+}
+
+.controls--online #soundButton {
+  order: 6;
+}
+
+.controls--online #notationButton {
+  order: 7;
+}
+
+.controls--online #languageButton {
+  order: 8;
+}
+
+.controls--online #themeButton {
+  order: 9;
+}
+
+.controls--online #onlineLeaveButton {
+  order: 10;
 }
 
 .controls button,

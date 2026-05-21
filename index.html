@@ -78,6 +78,7 @@
               <option value="bee-1">Bee 1 - Test</option>
               <option value="bee-2">Bee 2 - Thi lên lớp</option>
               <option value="bee-3">Bee 3 - Boss cuối</option>
+              <option value="online">Online</option>
             </select>
           </label>
           <label>
@@ -100,12 +101,16 @@
         <div class="controls">
           <button id="undoButton" type="button">Hoàn tác</button>
           <button id="redoButton" type="button">Làm lại</button>
+          <button id="onlineResignButton" class="online-only hidden" type="button">Chịu thua</button>
+          <button id="onlineTableInfoButton" class="online-only hidden" type="button">Thông tin bàn</button>
+          <button id="onlineDrawButton" class="online-only hidden" type="button">Cầu hòa</button>
           <button id="flipButton" type="button">Góc nhìn: Trắng</button>
           <button id="soundButton" type="button">Âm thanh: Bật</button>
           <button id="legalMovesButton" type="button">Gợi ý nước: Bật</button>
           <button id="notationButton" type="button">Ký hiệu: EN</button>
           <button id="languageButton" type="button">Ngôn ngữ: VI</button>
           <button id="themeButton" type="button">Giao diện: Sáng</button>
+          <button id="onlineLeaveButton" class="online-only hidden" type="button">Rời bàn</button>
           <button id="clearSavedMainGameButton" type="button">Xóa ván đang lưu</button>
           <button id="resetButton" type="button">Chơi lại</button>
         </div>
@@ -129,6 +134,42 @@
         <div class="game-history-modal__actions">
           <button id="gameHistoryClearAllButton" type="button">Xóa toàn bộ</button>
           <button id="gameHistoryCloseButton" type="button">Đóng</button>
+        </div>
+      </div>
+    </div>
+    <div id="onlineRoomModal" class="online-room-modal hidden" aria-live="polite">
+      <div class="online-room-modal__card" role="dialog" aria-modal="true" aria-labelledby="onlineRoomModalTitle">
+        <div class="online-room-modal__header">
+          <h2 id="onlineRoomModalTitle">Thông tin bàn</h2>
+        </div>
+        <div class="online-room-info">
+          <div class="online-room-code-section">
+            <span id="onlineRoomCodeLabel" class="online-room-code-label">Mã bàn</span>
+            <div class="online-room-code-card">
+              <strong id="onlineRoomCodeValue" class="online-room-code-value">------</strong>
+              <button id="onlineCopyCodeButton" class="online-room-code-copy" type="button" aria-label="Sao chép mã">📋</button>
+            </div>
+          </div>
+          <div class="online-room-info__row">
+            <span id="onlineWhiteLabel">Trắng:</span>
+            <strong id="onlineWhiteValue">Ẩn danh</strong>
+          </div>
+          <div class="online-room-info__row">
+            <span id="onlineBlackLabel">Đen:</span>
+            <strong id="onlineBlackValue">Đang chờ...</strong>
+          </div>
+          <div class="online-room-info__row">
+            <span id="onlineTimeLabel">Thời gian:</span>
+            <strong id="onlineTimeValue">Không giới hạn</strong>
+          </div>
+          <div class="online-room-info__row">
+            <span id="onlineStatusLabel">Trạng thái:</span>
+            <strong id="onlineStatusValue">Đang chờ người chơi vào bàn...</strong>
+          </div>
+        </div>
+        <div class="online-room-modal__actions">
+          <button id="onlineInviteLinkButton" type="button">Link mời</button>
+          <button id="onlineModalLeaveButton" type="button">Rời bàn</button>
         </div>
       </div>
     </div>
