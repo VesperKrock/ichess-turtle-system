@@ -129,7 +129,25 @@ to anon
 with check (true);
 
 -- Realtime note:
--- In Supabase Dashboard, enable Realtime for online_rooms and online_moves.
--- If needed, run the publication statements below after confirming your project setup:
--- alter publication supabase_realtime add table online_rooms;
--- alter publication supabase_realtime add table online_moves;
+-- Run this block in Supabase SQL Editor to add the tables to Realtime publication.
+-- online_moves is added for the next phase, but the app must not use move sync yet.
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'online_rooms'
+  ) then
+    alter publication supabase_realtime add table public.online_rooms;
+  end if;
+
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'online_moves'
+  ) then
+    alter publication supabase_realtime add table public.online_moves;
+  end if;
+end $$;

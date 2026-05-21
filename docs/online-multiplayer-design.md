@@ -514,6 +514,50 @@ Security note:
 - Do not use those policies for public production.
 - `clientId` in localStorage is weak; later phases should add Supabase Auth, anonymous auth, room secrets, invite tokens, or RPC-only writes before broader testing.
 
+### Supabase Create/Join Notes
+
+`ONLINE-SUPABASE-CREATE-JOIN-1` implements room-level Supabase create/join only.
+
+`ONLINE-SUPABASE-CREATE-JOIN-QA-FIX-1` tightens QA:
+
+- `docs/supabase-online-schema.sql` includes a safe `supabase_realtime` publication block for `online_rooms` and `online_moves`.
+- `online-supabase.js` keeps the current snapshot if Realtime reports `CHANNEL_ERROR` and starts a lightweight polling fallback for the current room.
+- Opening the table info modal asks the adapter to refresh the room snapshot when supported.
+- Online room create/join uses the current non-default local profile name; the default local profile still maps to anonymous online display.
+
+Runtime loading:
+
+- `index.html` loads Supabase JS CDN before `supabase-config.js`.
+- `supabase-config.js` remains local and ignored by git.
+- `online-supabase.js` loads before `script.js`.
+- If CDN, config, or backend mode is missing, `createSupabaseOnlineRoomAdapter()` returns `null` and the app falls back to mock.
+
+Backend mode commands:
+
+```js
+localStorage.setItem("ichessOnlineBackend", "supabase")
+localStorage.removeItem("ichessOnlineBackend")
+```
+
+Create/join QA:
+
+1. Ensure `supabase-config.js` has the local Project URL and publishable/anon key.
+2. Run `localStorage.setItem("ichessOnlineBackend", "supabase")` and reload.
+3. Browser A: choose Online and create a table.
+4. Confirm `online_rooms` has a row with `status = 'waiting'`.
+5. Browser B or Incognito: enable backend mode, reload, enter the same room code, and join.
+6. Confirm the row changes to `status = 'active'` and `black_client_id` is set.
+7. Confirm both browsers show room info without `undefined`/`null`.
+8. If Browser A still shows waiting, run the Realtime publication block in `docs/supabase-online-schema.sql`, reload A/B, and test again.
+
+Still out of scope:
+
+- No writes to `online_moves`.
+- No remote move application.
+- No turn lock.
+- No timer.
+- No draw/undo/resign backend behavior.
+
 ## Firebase Backend Archive
 
 This archived section documents the Firebase path explored before the Supabase pivot. It is no longer the main roadmap because Firestore setup was blocked by billing requirements in the current user flow. Do not add Firebase SDK, config, rules, or network calls for the Supabase pivot phase.

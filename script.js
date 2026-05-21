@@ -2637,8 +2637,20 @@ document.addEventListener("DOMContentLoaded", function () {
     return getOnlineRoomAdapter().getSnapshot();
   }
 
+  function getOnlineLocalPlayerName() {
+    const profile = getCurrentProfile();
+
+    if (!profile || profile.id === "default") {
+      return t("onlineAnonymous");
+    }
+
+    return profile.name || t("onlineAnonymous");
+  }
+
   function createOnlineMockRoom() {
-    const room = getOnlineRoomAdapter().createRoom();
+    const room = getOnlineRoomAdapter().createRoom({
+      playerName: getOnlineLocalPlayerName()
+    });
     updateOnlineRoomModal();
     return room;
   }
@@ -2646,7 +2658,8 @@ document.addEventListener("DOMContentLoaded", function () {
   function joinOnlineMockRoom(roomCode) {
     const room = getOnlineRoomAdapter().joinRoom(roomCode, {
       whiteName: t("onlineAnonymous"),
-      blackName: t("onlineWaitingSeat"),
+      blackName: getOnlineLocalPlayerName(),
+      playerName: getOnlineLocalPlayerName(),
       localSide: "black"
     });
     updateOnlineRoomModal();
@@ -2661,6 +2674,15 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!getOnlineRoomSnapshot()) {
       showTemporaryStatus("onlineEntryStatus", null, 1400);
       return;
+    }
+
+    const adapter = getOnlineRoomAdapter();
+    if (adapter && typeof adapter.refreshSnapshot === "function") {
+      Promise.resolve(adapter.refreshSnapshot()).then(function () {
+        updateOnlineRoomModal();
+      }).catch(function (error) {
+        console.warn("Online room snapshot refresh failed:", error);
+      });
     }
 
     updateOnlineRoomModal();
