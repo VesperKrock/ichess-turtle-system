@@ -2,3 +2,6 @@ project-backup-turtle3.txt
 project-source-backup-turtle3.txt
 bots/bee1_old.js
 local-backups/
+firebase-config.js
+supabase-config.js
+database Postgres.txt

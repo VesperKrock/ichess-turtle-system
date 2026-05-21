@@ -2609,7 +2609,25 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function getOnlineRoomAdapter() {
     if (!currentOnlineRoomAdapter) {
-      currentOnlineRoomAdapter = createMockOnlineRoomAdapter();
+      const supabaseOnline = window.IChessSupabaseOnline;
+      const supabaseAdapter = supabaseOnline &&
+        typeof supabaseOnline.createSupabaseOnlineRoomAdapter === "function" ?
+        supabaseOnline.createSupabaseOnlineRoomAdapter() :
+        null;
+      const firebaseOnline = window.IChessFirebaseOnline;
+      const firebaseAdapter = firebaseOnline &&
+        typeof firebaseOnline.createFirebaseOnlineRoomAdapter === "function" ?
+        firebaseOnline.createFirebaseOnlineRoomAdapter() :
+        null;
+
+      currentOnlineRoomAdapter = supabaseAdapter || firebaseAdapter || createMockOnlineRoomAdapter();
+
+      if (typeof currentOnlineRoomAdapter.onSnapshot === "function") {
+        currentOnlineRoomAdapter.onSnapshot(function () {
+          updateOnlineRoomModal();
+          updateStatus();
+        });
+      }
     }
 
     return currentOnlineRoomAdapter;
@@ -2768,12 +2786,17 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function createOnlineRoomFromEntry() {
     prepareOnlineModeForRoomEntry();
-    createOnlineMockRoom();
-    hideOnlineJoinPanel();
-    updateOnlineEntryPanel();
-    openOnlineRoomModal();
-    updateStatus();
-    scheduleSaveMainGameSession();
+
+    Promise.resolve(createOnlineMockRoom()).then(function () {
+      hideOnlineJoinPanel();
+      updateOnlineEntryPanel();
+      openOnlineRoomModal();
+      updateStatus();
+      scheduleSaveMainGameSession();
+    }).catch(function (error) {
+      console.warn("Online room create failed:", error);
+      showTemporaryStatus("onlineEntryStatus", null, 1600);
+    });
   }
 
   function joinOnlineRoomFromEntry() {
@@ -2781,12 +2804,17 @@ document.addEventListener("DOMContentLoaded", function () {
     setOnlineJoinCode(roomCode);
 
     prepareOnlineModeForRoomEntry();
-    joinOnlineMockRoom(roomCode);
-    hideOnlineJoinPanel();
-    updateOnlineEntryPanel();
-    openOnlineRoomModal();
-    updateStatus();
-    scheduleSaveMainGameSession();
+
+    Promise.resolve(joinOnlineMockRoom(roomCode)).then(function () {
+      hideOnlineJoinPanel();
+      updateOnlineEntryPanel();
+      openOnlineRoomModal();
+      updateStatus();
+      scheduleSaveMainGameSession();
+    }).catch(function (error) {
+      console.warn("Online room join failed:", error);
+      showTemporaryStatus("onlineEntryStatus", null, 1600);
+    });
   }
 
   function leaveOnlineMockRoom() {
