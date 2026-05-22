@@ -842,9 +842,11 @@ Still deferred:
 - `supabase-config.example.js` is the safe template. Copy it to `supabase-config.js`, fill in the Project URL and publishable/anon key, and do not commit the copied file.
 - A copied `supabase-config.js` enables Supabase mode through `window.IChessOnlineBackendMode = "supabase"` / `window.ICHESS_ONLINE_BACKEND = "supabase"`, so normal QA no longer needs console/localStorage commands.
 - `supabase-config.js` stays ignored by git; `supabase-config.example.js` remains tracked.
+- `supabase-config.public.js` is the tracked public beta config for GitHub Pages. It may contain only the Supabase Project URL and publishable/anon key.
+- `index.html` loads `supabase-config.public.js` first, then optional local `supabase-config.js`, so local/private config can override public beta config during local QA.
 - If Supabase config is missing/placeholder or the SDK fails to load, the app falls back safely and the Online modal shows a clear message instead of relying on hidden global status.
 - The browser may contain a publishable/anon key only when RLS policies are appropriate. Never put a `service_role` key or other secret key in client code.
-- Current SQL policies are still DEV ONLY and broad for private QA. They are not production-hard for unknown public users.
+- Current SQL policies are public-beta hardened, but still not production-hard for unknown public users because there is no Auth/RPC/room secret yet.
 - No SQL change is required for this phase.
 
 Local checklist:
@@ -857,10 +859,33 @@ Local checklist:
 
 GitHub Pages/public checklist:
 
-1. Decide how to provide public config. Committing a browser config is acceptable only for publishable/anon keys and only with tightened RLS.
-2. Never expose Supabase secret/service keys.
-3. Tighten RLS before inviting unknown users: restrict seated updates, enforce append-only moves, and prefer RPC or Auth/anonymous Auth for turn validation.
+1. Keep `supabase-config.public.js` tracked only if it contains a publishable/anon key and no secrets.
+2. Never expose Supabase secret/service keys, database passwords, JWT secrets, or personal access tokens.
+3. Confirm RLS has been reviewed before inviting unknown users.
 4. Treat the current build as public beta/dev-safe, not production security.
+
+### Online GitHub Pages Public Config Notes
+
+`ONLINE-GITHUB-PAGES-PUBLIC-CONFIG-1` adds a tracked public config file for GitHub Pages:
+
+- `supabase-config.public.js` is loaded by `index.html` before `supabase-config.js`.
+- GitHub Pages can now use Supabase without the ignored local `supabase-config.js`.
+- Local QA can keep using `supabase-config.js`; if both files exist, the local file loads later and can override the public config.
+- Do not commit `supabase-config.js`.
+- Do not put `service_role`, database password, JWT secret, or access token in any frontend config file.
+- The publishable/anon key is visible to browsers by design; safety depends on RLS, rate limits, and future Auth/RPC hardening.
+- No SQL change is required for this phase.
+
+GitHub Pages manual QA:
+
+1. Open the GitHub Pages URL.
+2. Choose Online.
+3. Confirm the app no longer reports missing Supabase config.
+4. Create a room.
+5. Join from another browser/profile by link or room code.
+6. Play at least one move each way.
+7. Confirm no normal-flow RLS `401`/`403` errors appear in the console.
+8. Confirm invite links use the GitHub Pages origin/path, not localhost.
 
 ### Online Public Beta QA Notes
 
