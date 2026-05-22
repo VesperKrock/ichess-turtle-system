@@ -884,6 +884,68 @@ Manual public beta checklist:
 5. After endgame: confirm result overlay, resign/draw/rematch behavior, and no accidental local reset of the online room.
 6. GitHub Pages/public config: test separately after deciding whether to publish a browser config and after reviewing RLS exposure.
 
+### Online Supabase Cleanup Notes
+
+`ONLINE-CLEANUP-AND-ENDGAME-FONT-1` adds a manual cleanup helper for public beta test data:
+
+- `docs/supabase-online-schema.sql` defines `cleanup_old_online_rooms(...)` for manual use from Supabase SQL Editor.
+- Default cleanup behavior:
+  - `waiting` rooms older than 6 hours become `abandoned`.
+  - `active` rooms older than 24 hours become `abandoned`.
+  - `abandoned` and `finished` rooms older than 3 days are deleted.
+- `online_moves` are removed through the existing `online_moves.room_code references online_rooms(room_code) on delete cascade`.
+- The helper returns counts for abandoned waiting rooms, abandoned active rooms, and deleted rooms.
+- This is not a cron/scheduled job. Run it manually only after reviewing the age thresholds and data risk.
+- Do not run cleanup against data you want to keep without a backup/export.
+- Running this function definition requires re-running the SQL file or at least the cleanup function block in Supabase SQL Editor.
+
+Manual cleanup example:
+
+```sql
+select * from cleanup_old_online_rooms();
+```
+
+### Online RLS Hardening Notes
+
+`ONLINE-RLS-HARDENING-1` tightens Supabase policies for public beta without adding Auth:
+
+- `online_rooms` SELECT remains open to anon so room-code links and joins can read room snapshots.
+- `online_rooms` INSERT now requires a 6-digit room code, a waiting room, creator as White, empty Black seat, `side_to_move = 'white'`, `move_count = 0`, `result = 'none'`, `game_number = 1`, and valid version.
+- `online_rooms` UPDATE is no longer `with check (true)`; it must keep status/result/side/offer status/game number/version within allowed public-beta values.
+- `online_moves` SELECT remains open to anon so reconnect/restore and remote move sync can read room moves.
+- `online_moves` INSERT is append-only for anon: no UPDATE/DELETE policy is added, source must be `local-human`, squares must look like board coordinates, `ply > 0`, and promotion must be one of `q/r/b/n` or null.
+- Additional check constraints are added with `not valid` for `game_number`, `draw_offer_status`, and `rematch_offer_status` so old rows are not immediately forced through validation.
+- Cleanup default delete retention changes from 7 days to 3 days for public beta test data.
+
+Important limitation:
+
+- This is still not production-hard. Without Supabase Auth, room secret, or RPC-only writes, RLS cannot prove that a browser really owns `white_client_id` or `black_client_id`.
+- A publishable/anon key is acceptable in browser code only with RLS and abuse limits that match the exposure level.
+- Do not use `service_role` in frontend code.
+
+Production hardening still needs:
+
+1. Supabase Auth or anonymous Auth.
+2. Room secret / invite token or signed room actions.
+3. RPC-only writes for join, move submit, resign/draw/rematch, and leave.
+4. Transactional turn lock that validates `move_count`, `side_to_move`, and seated player identity server-side.
+5. Rate limiting / cleanup automation if the app is opened to unknown users.
+
+### Endgame Vietnamese Font Notes
+
+`ONLINE-CLEANUP-AND-ENDGAME-FONT-1` also improves the result overlay font:
+
+- The shared `.game-over-card` now uses a system UI font stack with good Vietnamese coverage.
+- This targets result text such as `Trắng thắng`, `Đen thắng`, `Chiếu bí`, `Hòa`, `Chịu thua`, and `Thỏa thuận hòa`.
+- Chess piece fonts are intentionally untouched. Do not change `.square.white-piece`, `.square.black-piece`, `.drag-ghost`, or iOS glyph-specific rules for this polish.
+
+Manual font QA:
+
+1. Trigger White win, Black win, draw, resignation, and draw agreement if possible.
+2. Confirm Vietnamese accents look clean in the result overlay.
+3. Confirm local, bot, and online endgame overlays still fit.
+4. Confirm chess pieces still render exactly as before on desktop and iOS.
+
 ### Online Ready/Start Notes
 
 `ONLINE-READY-START-1` adds a start gate before testing live online moves:
@@ -1283,6 +1345,20 @@ Commit checklist before backend QA:
 - Include `firebase-config.example.js`; real `firebase-config.js` should remain local unless the team explicitly decides otherwise.
 - Include `docs/firebase-firestore-rules.md`; rules must be reviewed before broader testing.
 - Do not proceed to `ONLINE-MOVE-SYNC-1` until create/join is verified with a real Firebase project in two browsers or devices.
+
+### ONLINE-FINISHED-ROOM-REMATCH-LIFECYCLE-FIX-1
+
+- Fix the Online restore render path so the `Người chơi` color dropdown is hidden immediately when the restored mode is Online.
+- When one player leaves a `finished` Supabase room and another player remains, the room becomes reusable instead of trapping the next player in the old result state:
+  - clear the leaving seat;
+  - clear ready/start, draw offer, and rematch offer state;
+  - reset result fields and move counters;
+  - increment `game_number` so old `online_moves` do not apply to the next game;
+  - set room status back to `waiting`.
+- If both seats are empty, the room still becomes `abandoned`.
+- The room info modal now exposes `Tái đấu` when a finished room still has both players seated, so rematch is available after the result overlay is closed.
+- Pending rematch offers are cleared when a player leaves, so the remaining player returns to the normal waiting flow.
+- No SQL/schema change is required for this phase; it reuses the existing `game_number` and rematch fields.
 
 ## Future Phase Roadmap
 

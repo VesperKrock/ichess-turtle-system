@@ -546,6 +546,7 @@ document.addEventListener("DOMContentLoaded", function () {
       onlineRematch: "Tái đấu",
       onlineRematchOfferReceived: "Đối thủ muốn tái đấu",
       onlineRematchOfferSent: "Đã gửi lời mời tái đấu.",
+      onlineRematchSentShort: "Đã gửi tái đấu",
       onlineRematchOfferDeclined: "Đối thủ đã từ chối tái đấu.",
       onlineRematchAccept: "Chấp nhận",
       onlineRematchDecline: "Từ chối",
@@ -705,6 +706,7 @@ document.addEventListener("DOMContentLoaded", function () {
       onlineRematch: "Rematch",
       onlineRematchOfferReceived: "Opponent wants a rematch",
       onlineRematchOfferSent: "Rematch offer sent.",
+      onlineRematchSentShort: "Rematch sent",
       onlineRematchOfferDeclined: "Opponent declined the rematch.",
       onlineRematchAccept: "Accept",
       onlineRematchDecline: "Decline",
@@ -990,10 +992,19 @@ document.addEventListener("DOMContentLoaded", function () {
     }
     if (onlineReadyButton) {
       const canReady = room && room.backend === "supabase" && room.status === "active" && !room.gameStarted && room.localSide;
+      const canOfferRematch = room && room.backend === "supabase" && room.status === "finished" &&
+        room.localSide && room.whiteClientId && room.blackClientId;
       const alreadyReady = room && (room.localSide === "white" ? room.whiteReady : room.blackReady);
-      onlineReadyButton.classList.toggle("hidden", !canReady);
-      onlineReadyButton.disabled = Boolean(alreadyReady);
-      onlineReadyButton.textContent = alreadyReady ? t("onlineReadyDone") : t("onlineReady");
+      const rematchSentByMe = canOfferRematch && room.hasPendingRematchOffer && !room.isRematchOfferFromOpponent;
+
+      onlineReadyButton.classList.toggle("hidden", !(canReady || canOfferRematch));
+      if (canOfferRematch) {
+        onlineReadyButton.disabled = Boolean(rematchSentByMe);
+        onlineReadyButton.textContent = rematchSentByMe ? t("onlineRematchSentShort") : t("onlineRematch");
+      } else {
+        onlineReadyButton.disabled = Boolean(alreadyReady);
+        onlineReadyButton.textContent = alreadyReady ? t("onlineReadyDone") : t("onlineReady");
+      }
     }
     if (onlineSwitchSeatButton) {
       const canSwitchToWhite = room && room.backend === "supabase" && room.status === "waiting" &&
@@ -1345,7 +1356,7 @@ document.addEventListener("DOMContentLoaded", function () {
     onlineRematchDeclinedNoticeKey = null;
     renderBoard();
     openOnlineRoomModal();
-    showTemporaryStatus("onlineRematchReady", null, 1600);
+    showTemporaryStatus(room.status === "waiting" ? "onlineWaitingStatus" : "onlineRematchReady", null, 1600);
     scheduleSaveMainGameSession();
   }
 
@@ -1387,6 +1398,9 @@ document.addEventListener("DOMContentLoaded", function () {
 
     if (!info) {
       onlineFinishedOverlayKey = null;
+      if (isOnlineMode() && room && room.backend === "supabase") {
+        hideGameOverOverlay();
+      }
       return;
     }
 
@@ -3200,6 +3214,8 @@ document.addEventListener("DOMContentLoaded", function () {
           updateOnlineMoveSubmitLockFromSnapshot();
           handleOnlineRematchGameNumberChange();
           applyOnlineBoardOrientationFromSnapshot();
+          updateModeControls();
+          updateControlLayout();
           updateOnlineRoomModal();
           handleOnlineRoomInfoAttention();
           handleOnlineFinishedSnapshot();
@@ -3696,6 +3712,8 @@ document.addEventListener("DOMContentLoaded", function () {
       hideOnlineJoinPanel();
       setOnlineEntryMessage(null);
       updateOnlineEntryPanel();
+      updateModeControls();
+      updateControlLayout();
       updateOnlineRoomModal();
       updateStatus();
       scheduleSaveMainGameSession();
@@ -3926,6 +3944,13 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function markOnlineReady() {
+    const room = getOnlineRoomSnapshot();
+
+    if (room && room.backend === "supabase" && room.status === "finished") {
+      requestOnlineRematch();
+      return;
+    }
+
     const adapter = getOnlineRoomAdapter();
 
     if (!adapter || typeof adapter.markReady !== "function") {

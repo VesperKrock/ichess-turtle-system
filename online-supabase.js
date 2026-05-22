@@ -1117,6 +1117,24 @@
         updates.draw_offer_by_color = null;
         updates.draw_offer_at = null;
         updates.draw_offer_status = "none";
+      } else if (latestSnapshot.status === ROOM_STATUSES.FINISHED) {
+        updates.status = ROOM_STATUSES.WAITING;
+        updates.white_ready = false;
+        updates.black_ready = false;
+        updates.ready_deadline_at = null;
+        updates.start_countdown_at = null;
+        updates.game_started = false;
+        updates.game_started_at = null;
+        updates.side_to_move = "white";
+        updates.move_count = 0;
+        updates.last_move_id = null;
+        updates.result = "none";
+        updates.result_reason = null;
+        updates.draw_offer_by_client_id = null;
+        updates.draw_offer_by_color = null;
+        updates.draw_offer_at = null;
+        updates.draw_offer_status = "none";
+        updates.game_number = (Number(latestSnapshot.gameNumber) || 1) + 1;
       } else {
         updates.status = latestSnapshot.status;
       }
