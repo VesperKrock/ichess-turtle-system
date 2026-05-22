@@ -49,11 +49,13 @@
         </section>
       </aside>
       <div class="board-area">
+        <div id="onlineBoardTopPlayer" class="online-board-player online-board-player--top hidden"></div>
         <div class="board-frame">
           <div id="rankCoordinates" class="rank-coordinates"></div>
           <div id="board"></div>
           <div id="fileCoordinates" class="file-coordinates"></div>
         </div>
+        <div id="onlineBoardBottomPlayer" class="online-board-player online-board-player--bottom hidden"></div>
         <div id="gameOverOverlay" class="game-over-overlay hidden" aria-live="polite">
           <div class="game-over-card">
             <div id="gameOverTitle" class="game-over-title"></div>
@@ -111,6 +113,7 @@
               <button id="onlineCreateRoomButton" type="button">Tạo bàn</button>
               <button id="onlineShowJoinButton" type="button">Nhập mã</button>
             </div>
+            <div id="onlineEntryMessage" class="online-modal-status hidden" aria-live="polite"></div>
             <div id="onlineJoinPanel" class="online-join-panel hidden">
               <label class="online-join-field" for="onlineJoinCodeInput">
                 <span id="onlineJoinCodeLabel">Mã bàn</span>
@@ -146,6 +149,20 @@
           <button id="onlineResignButton" class="online-only hidden" type="button">Chịu thua</button>
           <button id="onlineTableInfoButton" class="online-only hidden" type="button">Thông tin bàn</button>
           <button id="onlineDrawButton" class="online-only hidden" type="button">Cầu hòa</button>
+          <div id="onlineDrawOfferPanel" class="online-draw-offer-panel hidden" aria-live="polite">
+            <span id="onlineDrawOfferText">Đối thủ đề nghị hòa</span>
+            <div class="online-draw-offer-actions">
+              <button id="onlineDrawAcceptButton" type="button">Chấp nhận</button>
+              <button id="onlineDrawDeclineButton" type="button">Từ chối</button>
+            </div>
+          </div>
+          <div id="onlineRematchOfferPanel" class="online-rematch-offer-panel hidden" aria-live="polite">
+            <span id="onlineRematchOfferText">Đối thủ muốn tái đấu</span>
+            <div class="online-rematch-offer-actions">
+              <button id="onlineRematchAcceptButton" type="button">Chấp nhận</button>
+              <button id="onlineRematchDeclineButton" type="button">Từ chối</button>
+            </div>
+          </div>
           <button id="flipButton" type="button">Góc nhìn: Trắng</button>
           <button id="soundButton" type="button">Âm thanh: Bật</button>
           <button id="legalMovesButton" type="button">Gợi ý nước: Bật</button>
@@ -183,6 +200,7 @@
       <div class="online-room-modal__card" role="dialog" aria-modal="true" aria-labelledby="onlineRoomModalTitle">
         <div class="online-room-modal__header">
           <h2 id="onlineRoomModalTitle">Thông tin bàn</h2>
+          <button id="onlineRoomHeaderCloseButton" class="online-room-modal__x" type="button" aria-label="Đóng">×</button>
         </div>
         <div class="online-room-info">
           <div class="online-room-code-section">
@@ -196,6 +214,7 @@
             <span id="onlineWhiteLabel">Trắng:</span>
             <strong id="onlineWhiteValue">Ẩn danh</strong>
           </div>
+          <button id="onlineSwitchSeatButton" type="button" class="online-room-seat-swap hidden" title="Đổi ghế" aria-label="Đổi ghế">⇅</button>
           <div class="online-room-info__row">
             <span id="onlineBlackLabel">Đen:</span>
             <strong id="onlineBlackValue">Đang chờ...</strong>
@@ -211,7 +230,9 @@
         </div>
         <div class="online-room-modal__actions">
           <button id="onlineInviteLinkButton" type="button">Link mời</button>
+          <button id="onlineReadyButton" type="button" class="hidden">Sẵn sàng</button>
           <button id="onlineModalLeaveButton" type="button">Rời bàn</button>
+          <button id="onlineRoomCloseButton" type="button">Đóng</button>
         </div>
       </div>
     </div>

@@ -459,19 +459,19 @@ Do not put Supabase calls directly inside board click handlers, modal handlers, 
 
 - `supabase-config.example.js`: sample config; copy to `supabase-config.js` only for local/backend testing.
 - `online-supabase.js`: browser helper and placeholder `createSupabaseOnlineRoomAdapter()`.
-- `index.html` loads `online-supabase.js` before `script.js`, but does not load Supabase SDK or real config by default.
+- `index.html` now loads Supabase JS CDN, optional `supabase-config.js`, `online-supabase.js`, then `script.js`.
 - `.gitignore` excludes `supabase-config.js` so local project URL/anon key are not committed by accident.
 
 This phase does not create or join real Supabase rooms yet. It also does not create SQL tables, write database rows, subscribe to Realtime, or sync moves.
 
-Backend mode commands:
+Legacy backend mode commands are still useful for debugging, but local/public beta should prefer `supabase-config.js`:
 
 ```js
 localStorage.setItem("ichessOnlineBackend", "supabase")
 localStorage.removeItem("ichessOnlineBackend")
 ```
 
-After changing the key, reload the page so `getOnlineRoomAdapter()` can choose the correct adapter. If Supabase SDK or `supabase-config.js` is missing, `createSupabaseOnlineRoomAdapter()` returns `null` and the app falls back to mock.
+After changing the key, reload the page so `getOnlineRoomAdapter()` can choose the correct adapter. If Supabase SDK or `supabase-config.js` is missing, `createSupabaseOnlineRoomAdapter()` returns `null`, the app falls back to mock, and the Online modal should explain the missing config/SDK.
 
 Manual Supabase setup later:
 
@@ -479,8 +479,8 @@ Manual Supabase setup later:
 2. Copy Project URL and anon public key.
 3. Copy `supabase-config.example.js` to `supabase-config.js`.
 4. Replace placeholder values with the project URL and anon key.
-5. Load Supabase JS from CDN or a static local script before `online-supabase.js` for backend testing.
-6. Run `localStorage.setItem("ichessOnlineBackend", "supabase")` and reload.
+5. Ensure `supabase-config.js` sets `window.IChessOnlineBackendMode = "supabase"` or `window.ICHESS_ONLINE_BACKEND = "supabase"`.
+6. Reload the page; console/localStorage commands are no longer required for normal Supabase use.
 7. Continue with `ONLINE-SUPABASE-SCHEMA-1` before real create/join.
 
 Future adapter priority:
@@ -530,9 +530,9 @@ Runtime loading:
 - `index.html` loads Supabase JS CDN before `supabase-config.js`.
 - `supabase-config.js` remains local and ignored by git.
 - `online-supabase.js` loads before `script.js`.
-- If CDN, config, or backend mode is missing, `createSupabaseOnlineRoomAdapter()` returns `null` and the app falls back to mock.
+- If CDN, config, or backend mode is missing, `createSupabaseOnlineRoomAdapter()` returns `null`, the app falls back to mock, and the Online modal should show a clear fallback/config message.
 
-Backend mode commands:
+Legacy backend mode commands:
 
 ```js
 localStorage.setItem("ichessOnlineBackend", "supabase")
@@ -542,7 +542,7 @@ localStorage.removeItem("ichessOnlineBackend")
 Create/join QA:
 
 1. Ensure `supabase-config.js` has the local Project URL and publishable/anon key.
-2. Run `localStorage.setItem("ichessOnlineBackend", "supabase")` and reload.
+2. Reload the page. A copied `supabase-config.js` from the example enables Supabase mode automatically.
 3. Browser A: choose Online and create a table.
 4. Confirm `online_rooms` has a row with `status = 'waiting'`.
 5. Browser B or Incognito: enable backend mode, reload, enter the same room code, and join.
@@ -557,6 +557,363 @@ Still out of scope:
 - No turn lock.
 - No timer.
 - No draw/undo/resign backend behavior.
+
+### Supabase Move Sync Notes
+
+`ONLINE-SUPABASE-MOVE-SYNC-1` adds minimal move sync:
+
+- Local `local-human` moves in Online mode call the current adapter `sendMove()`.
+- Supabase adapter inserts one row into `online_moves`.
+- The room row is updated with `move_count`, `side_to_move`, and `last_move_id`.
+- The adapter subscribes to `online_moves` INSERT events for the current room.
+- Remote rows from the other `clientId` are emitted to `script.js`.
+- `script.js` applies remote moves through `commitMoveFromSource(..., MOVE_SOURCES.REMOTE_OPPONENT)`.
+- Remote moves are not sent back to Supabase and do not schedule bots.
+- If move Realtime fails, the adapter starts lightweight polling for moves with higher `ply`.
+
+Still deferred:
+
+- Hard turn lock and backend RPC/transaction validation.
+- Reconnect/restore from the full move list.
+- Endgame sync.
+- Timer.
+- Draw/undo/resign backend actions.
+
+Move sync QA:
+
+1. Browser A creates a Supabase room.
+2. Browser B joins the room.
+3. A plays a legal move.
+4. Confirm `online_moves` has row `ply = 1`.
+5. Confirm B applies the move once.
+6. B plays a legal reply.
+7. Confirm `online_moves` has row `ply = 2`.
+8. Confirm A applies the reply once.
+9. Confirm no bot move is scheduled and no duplicate move is applied.
+
+### Online Turn Lock Notes
+
+`ONLINE-TURN-LOCK-1` adds a basic client-side turn lock for Supabase rooms:
+
+- Local board input is blocked until the room has `game_started = true`.
+- The current client must be seated as `white_client_id` or `black_client_id`.
+- The current client may only move when `side_to_move` matches its seat.
+- After a local move is submitted, the app holds a short submit lock until the room snapshot advances away from that side.
+- The Supabase adapter also checks seat, `game_started`, `side_to_move`, and expected `ply = move_count + 1` before inserting `online_moves`.
+- Remote moves still apply through `MOVE_SOURCES.REMOTE_OPPONENT`, so the local turn lock does not block opponent moves received from Supabase.
+- This is not a perfect backend transaction/RPC lock. Two clients racing through stale snapshots can still require a stricter server-side phase later.
+
+Turn lock QA:
+
+1. Browser A creates a Supabase room.
+2. Browser B joins, both players ready, and the countdown completes.
+3. Confirm White can move first.
+4. Confirm Black is blocked before White moves.
+5. After White moves, confirm `side_to_move = 'black'` and Black can move.
+6. Confirm White is blocked until Black moves.
+7. Confirm no duplicate rows are inserted for the same `(room_code, ply)`.
+
+Still deferred:
+
+- Backend RPC/transaction turn validation.
+- Premove.
+- Rematch.
+- Reconnect/restore from the full move list.
+- Timer.
+- Public-safe RLS/config hardening.
+
+### Online Player Board UX Notes
+
+`ONLINE-PLAYER-BOARD-UX-1` adds lightweight player identity around the online board:
+
+- Supabase room snapshots expose the local seated side through `currentClientColor`.
+- When the local client is seated as Black, the app automatically flips the board to the Black view once for that room/seat.
+- When the local client is seated as White, the app keeps the White view.
+- The manual View button remains available; later snapshots should not keep forcing the view after the initial room/seat auto-flip.
+- Player names are shown near the board using `whiteName` and `blackName`, with Anonymous fallback.
+- Labels follow the current board orientation, so the side at the bottom of the visible board is labeled below the board.
+
+Still deferred:
+
+- Premove.
+- Rematch.
+- Spectator layout.
+- Avatars/account identity.
+
+### Online Endgame Sync Notes
+
+`ONLINE-ENDGAME-SYNC-1` syncs completed online games through the room row:
+
+- When a local `local-human` move ends the game, the app updates `online_rooms` with `status = 'finished'`.
+- `result` uses the existing schema values: `white-win`, `black-win`, or `draw`.
+- `result_reason` stores the local end reason, such as `checkmate`, `stalemate`, `threefold`, `insufficient`, or `draw`.
+- Remote clients read the finished room snapshot and show the existing game-over overlay.
+- Finished rooms are not deleted, reset, or left automatically.
+- `Rời bàn` and `Thông tin bàn` remain available after the game ends.
+
+Still deferred:
+
+- Rematch.
+- Cleanup/expiration for old rooms.
+- Public-safe result validation through RPC or stricter RLS.
+- Resignation/draw-offer backend actions.
+
+### Online Resign Sync Notes
+
+`ONLINE-RESIGN-SYNC-1` enables the Online Resign button for Supabase rooms:
+
+- Resignation uses the same room-level endgame path as `ONLINE-ENDGAME-SYNC-1`.
+- If White resigns, the room is updated with `status = 'finished'`, `result = 'black-win'`, and `result_reason = 'resign'`.
+- If Black resigns, the room is updated with `status = 'finished'`, `result = 'white-win'`, and `result_reason = 'resign'`.
+- Remote clients receive the finished room snapshot and show the existing game-over overlay.
+- The players remain in the room after resignation; `Rời bàn` stays as the explicit exit action.
+
+Still deferred:
+
+- Rematch.
+- Resign confirmation modal.
+- Draw offer backend actions.
+- Cleanup/expiration for old rooms.
+
+### Online Draw Offer Sync Notes
+
+`ONLINE-DRAW-OFFER-SYNC-1` adds a room-level draw offer flow:
+
+- `online_rooms` gains `draw_offer_by_client_id`, `draw_offer_by_color`, `draw_offer_at`, and `draw_offer_status`.
+- A seated player can offer a draw after `game_started = true`.
+- The opponent sees a lightweight draw-offer panel with Accept and Decline actions.
+- Accepting a draw uses the room-level endgame path with `result = 'draw'` and `result_reason = 'draw-agreement'`.
+- Declining sets `draw_offer_status = 'declined'` and the game continues.
+- Players remain in the room; no board reset or rematch is performed.
+
+Still deferred:
+
+- Rematch, including color swap after each game.
+- Draw offer expiration.
+- Backend RPC/policy validation for public-safe draw actions.
+
+### Online Draw/Resign QA Fix Notes
+
+`ONLINE-DRAW-RESIGN-QA-FIX-1` tightens the first draw/resign QA pass:
+
+- Fixes Supabase resignation so `resign()` uses the shared room-level finish path instead of referencing an out-of-scope `finishGame`.
+- Adds a two-step Online Supabase resignation confirmation; the first click arms `Chịu thua?`, the second click sends the resignation.
+- Adds a basic submit lock while resignation is being sent.
+- Moves the draw-offer panel into the right controls area near `Cầu hòa` and `Chịu thua`.
+- Shows declined-draw feedback to the player who sent the offer, not the player who clicked Decline.
+
+Still deferred:
+
+- Rematch.
+- Premove.
+- Full backend RPC/policy hardening.
+
+### Online Seat Swap UX Notes
+
+`ONLINE-SEAT-SWAP-UX-1` moves Online color choice into the room:
+
+- The main `Người chơi` color dropdown is hidden while the selected mode is Online.
+- A seated player can switch between White and Black from the table-info modal while the room is still waiting and the other seat is empty.
+- Seat switching clears ready/start/draw-offer state so a waiting room cannot keep stale readiness.
+- The second player joins whichever seat is empty; the creator is no longer assumed to always be White.
+- Once both seats are occupied, the game has started, or the room is finished, seat switching is locked.
+- Board auto-flip and player labels update from the new `currentClientColor` snapshot.
+
+Still deferred:
+
+- Spectator seat handling.
+- Reconnect seat recovery beyond the current `clientId` match.
+
+### Online Rematch Notes
+
+`ONLINE-REMATCH-1` adds rematch inside the same Supabase room after an online game is finished:
+
+- Online finished overlay uses `Tái đấu` instead of the local `Chơi ván mới` reset.
+- A seated player can send a rematch offer only when `online_rooms.status = 'finished'`.
+- The opponent sees a lightweight rematch panel in the right controls area with Accept and Decline actions.
+- Accepting a rematch resets the room to a fresh active game, clears result/draw/rematch state, resets ready/start fields, and returns both players to the ready/start countdown flow.
+- Rematch swaps the seats: old White becomes Black and old Black becomes White.
+- `online_rooms.game_number` and `online_moves.game_number` separate moves from each game so old moves are not applied to the rematch.
+- The SQL migration for this phase is in `docs/supabase-online-schema.sql`; run it again in Supabase SQL Editor before QA.
+- Local, bot, and replay `Chơi ván mới` behavior remains unchanged.
+
+Still deferred:
+
+- Premove.
+- Full reconnect/restore across rematches.
+- Cleanup of old rooms/moves.
+- Public-safe RPC/RLS validation.
+
+### Online Rematch/Seat UX QA Fix Notes
+
+`ONLINE-REMATCH-SEAT-UX-QA-FIX-1` tightens the first rematch QA pass:
+
+- Replaces the text seat-switch button (`Đổi sang Trắng` / `Đổi sang Đen`) with a compact seat-swap icon in the table-info modal.
+- The icon keeps the same guard rules: only a seated player in a waiting Supabase room can swap when the other seat is empty.
+- Rematch offer detection now treats an offer from the opposite color as an opponent offer, which protects QA cases where two browser profiles accidentally share the same stored client id.
+- The room snapshot fallback polling remains active even when Realtime subscribes successfully, so rematch pending/declined states can still reach the opponent if a Realtime event is missed.
+- No SQL change is required beyond the existing `ONLINE-REMATCH-1` migration.
+
+### Online Room Lifecycle UX Notes
+
+`ONLINE-ROOM-LIFECYCLE-UX-1` tightens room lifecycle around rematch and leave:
+
+- After a rematch is accepted and `game_number` changes, both clients reset the board and reopen the table-info modal so the ready button and countdown are visible again.
+- If one seated player leaves before the game starts, that seat is cleared and the remaining player stays in the room with the other seat shown as waiting.
+- A new player can join the open seat while the room is still `waiting`.
+- If the last seated player leaves, the room becomes `abandoned` and should not be joinable by the old code.
+- If one player leaves after a finished game, that seat is cleared while the remaining player can still inspect the finished room.
+- If a player leaves during an active started game, the app asks for a second confirmation and then marks the room `abandoned` to avoid a half-playable state.
+- No new SQL is required for this phase; it reuses the existing seat, ready/start, status, and rematch fields.
+
+Still deferred:
+
+- Treating mid-game leave as a formal resignation/result.
+- Reconnect/restore after a player leaves.
+- Periodic cleanup of abandoned rooms.
+
+### Online Room Info UX Polish Notes
+
+`ONLINE-ROOM-INFO-UX-POLISH-1` improves the table-info affordance:
+
+- The `Thông tin bàn` control changes to `Thông tin bàn (!)` when an important Supabase room snapshot changes while the modal is closed.
+- The alert state uses a subtle amber border/tint and clears when the player opens the table-info modal.
+- Important changes include seat changes, player join/leave, ready state, room status, result, draw offer, rematch offer, and game number changes.
+- The table-info modal now has a `Đóng` button in its action area. It only closes the modal and never leaves the room or changes ready/game state.
+- Rematch accepted can still reopen the modal to show the ready state; the user can close it manually, and the existing game-start auto-close remains.
+- No SQL change is required for this phase.
+
+### Online Room Info Invite Link Fix Notes
+
+`ONLINE-ROOM-INFO-INVITE-LINK-FIX-1` tightens the invite and table-info UX:
+
+- The table-info modal has both a header `×` close control and a bottom `Đóng` button; both only close the modal and never leave the room.
+- The bottom action layout is ordered as invite/ready above leave/close when space allows, and wraps on narrow screens.
+- The `Thông tin bàn (!)` indicator is limited to people/room lifecycle changes: seats changing, seats clearing/filling, or the room closing.
+- The indicator no longer fires for game start, game finish, ready countdown, move sync, result changes, draw offers, or rematch offers.
+- Invite links keep the current origin/path and add `?room=ROOM_CODE`.
+- On page load, `?room=...` is read. If Supabase backend is available, the app attempts to join that room. Otherwise, it opens the Online join flow with the code prefilled.
+- Pressing Enter in the room-code input triggers the same join path as the join button.
+- Rejoining after leaving works when the room is still open and the seat is empty; abandoned/closed rooms remain blocked.
+- No SQL change is required for this phase.
+
+### Online Rejoin Layout Fix Notes
+
+`ONLINE-REJOIN-LAYOUT-FIX-1` fixes the rejoin and table-info layout QA issues:
+
+- A player who leaves a room before the room is closed can join the same code again when their old seat is empty.
+- `leaveRoom()` refreshes the latest Supabase row before clearing a seat, so stale local snapshots are less likely to leave an old client id behind.
+- `joinRoom()` accepts rooms that are `waiting`, or `active` but not started, when at least one seat is empty.
+- A room still becomes `abandoned` when the last seated player leaves; abandoned and finished rooms remain blocked for normal invite/code joins.
+- The table-info modal action area uses a 2-column layout: `Link mời` / `Sẵn sàng`, then `Rời bàn` / `Đóng` on desktop and tablet, with a 1-column fallback on very narrow screens.
+- The room-code input keeps Enter-to-join behavior and uses the same join path as the join button.
+- No SQL change is required for this phase.
+
+### Online Rejoin Finished Room Fix Notes
+
+`ONLINE-REJOIN-FINISHED-ROOM-FIX-1` fixes the finished-room rejoin and join-failure UX:
+
+- A `finished` room can be joined again when it is not `abandoned`, one seat is still occupied, and the other seat is empty.
+- Joining a `finished` room only restores the seat for review/rematch. It does not reset the board, clear the result, or allow moves.
+- `abandoned` rooms, rooms with no seated players, and full rooms still reject join attempts.
+- Same-client reconnect remains lightweight: if the client id is still seated, joining the same code simply restores the room snapshot.
+- Join failures stay inside the Online join screen, preserve the typed code, and show a readable modal message instead of relying on the global status behind the modal.
+- The generic Online entry text no longer says `online mock`; it now uses neutral Online wording unless a true mock-specific flow says otherwise.
+- Join rejection logs include only safe diagnostics: room code, status, seat occupancy, current-client seat flags, and reason. No config or key values are logged.
+- No SQL change is required for this phase.
+
+### Online Reconnect Restore Notes
+
+`ONLINE-RECONNECT-RESTORE-1` adds lightweight Supabase reconnect/restore:
+
+- Supabase rooms remember the current `roomCode` in localStorage after a seated create, join, reconnect, or restore.
+- Refresh/F5 tries to restore the saved room only when the current client id is still seated as White or Black.
+- `?room=ROOM_CODE` remains higher priority than saved localStorage state: links attempt the invite/join path first.
+- Restore fetches `online_moves` for the current `room_code` and `game_number`, marks them as seen, and applies them locally with source `restore`.
+- Restore moves do not write back to Supabase, do not schedule bots, and do not duplicate already seen remote moves.
+- If the saved room is gone or `abandoned`, the saved room code is cleared and the Online join modal can show a clear error.
+- Leaving a room clears the saved restore room code; closing the table-info modal does not.
+- No SQL change is required for this phase.
+
+### Online Public Config Safe Notes
+
+`ONLINE-PUBLIC-CONFIG-SAFE-1` prepares Supabase config for public beta/GitHub Pages:
+
+- `supabase-config.example.js` is the safe template. Copy it to `supabase-config.js`, fill in the Project URL and publishable/anon key, and do not commit the copied file.
+- A copied `supabase-config.js` enables Supabase mode through `window.IChessOnlineBackendMode = "supabase"` / `window.ICHESS_ONLINE_BACKEND = "supabase"`, so normal QA no longer needs console/localStorage commands.
+- `supabase-config.js` stays ignored by git; `supabase-config.example.js` remains tracked.
+- If Supabase config is missing/placeholder or the SDK fails to load, the app falls back safely and the Online modal shows a clear message instead of relying on hidden global status.
+- The browser may contain a publishable/anon key only when RLS policies are appropriate. Never put a `service_role` key or other secret key in client code.
+- Current SQL policies are still DEV ONLY and broad for private QA. They are not production-hard for unknown public users.
+- No SQL change is required for this phase.
+
+Local checklist:
+
+1. Copy `supabase-config.example.js` to `supabase-config.js`.
+2. Fill Project URL and publishable/anon key.
+3. Run locally with Live Server or an equivalent static server.
+4. Test create/join, ready/start, move sync, finish, rematch, and restore.
+5. Confirm `git status --short` does not show `supabase-config.js`.
+
+GitHub Pages/public checklist:
+
+1. Decide how to provide public config. Committing a browser config is acceptable only for publishable/anon keys and only with tightened RLS.
+2. Never expose Supabase secret/service keys.
+3. Tighten RLS before inviting unknown users: restrict seated updates, enforce append-only moves, and prefer RPC or Auth/anonymous Auth for turn validation.
+4. Treat the current build as public beta/dev-safe, not production security.
+
+### Online Public Beta QA Notes
+
+`ONLINE-PUBLIC-BETA-QA-1` is the pre-commit public beta review pass:
+
+- This phase should not add large features such as timer, premove, spectator mode, Auth, cleanup jobs, or RPC transaction lock.
+- Public beta QA should verify that Supabase create/join/move works from `supabase-config.js` without console/localStorage setup.
+- Missing config or missing SDK should not crash the app; the Online modal should show a clear fallback/config message.
+- Invite links with `?room=ROOM_CODE` should let another profile join when a seat is available, and should show an in-modal error for full/closed rooms.
+- Refresh/F5 should restore the current room, side, board moves, and labels when the client id is still seated.
+- Draw, resign, endgame, rematch, seat swap, leave/rejoin, and room abandoned flows should be checked before commit.
+- `supabase-config.js` must remain ignored and absent from `git status --short`; `supabase-config.example.js` stays tracked and placeholder-only.
+- Current RLS policies are still DEV ONLY/public-beta risk. They are not production-hard until seated updates, append-only moves, turn order, abuse limits, and optional Auth/RPC are reviewed.
+
+Manual public beta checklist:
+
+1. With real `supabase-config.js`: create room, join room, ready/start, play moves, finish, rematch, leave/rejoin, and F5 restore without console setup.
+2. Without `supabase-config.js`: load the app, open Online, confirm no crash and a clear fallback/config message inside the modal.
+3. From an invite link: join from another profile when a seat is free; confirm full/closed rooms show a clear modal error.
+4. During a live game: confirm turn lock, no duplicate moves, no bot scheduling after remote moves, and correct board orientation for Black.
+5. After endgame: confirm result overlay, resign/draw/rematch behavior, and no accidental local reset of the online room.
+6. GitHub Pages/public config: test separately after deciding whether to publish a browser config and after reviewing RLS exposure.
+
+### Online Ready/Start Notes
+
+`ONLINE-READY-START-1` adds a start gate before testing live online moves:
+
+- `online_rooms` gains `white_ready`, `black_ready`, `ready_deadline_at`, `start_countdown_at`, `game_started_at`, and `game_started`.
+- A newly created room starts with both ready flags false and `game_started = false`.
+- When the second player joins, the room becomes `active` but the game is not started yet.
+- `ready_deadline_at` is set about 15 seconds after join.
+- Each seated client can press Ready.
+- If the deadline passes, the client auto-readies its own side.
+- When both sides are ready, a 3-second countdown starts.
+- After the countdown, the adapter sets `game_started = true` and `game_started_at`.
+- Board input in Supabase Online is blocked until `game_started` is true.
+- `sendMove()` also skips writes before `game_started`, so `online_moves` should not receive pre-start moves.
+- `ONLINE-READY-START-POLISH-1` auto-closes the table-info modal once when the room transitions to `game_started = true`; players can reopen it with the Table Info button.
+
+This is not chess clock/time-control work. It is only a start gate for room readiness. Hard backend turn lock remains a later phase.
+
+Manual QA:
+
+1. Re-run `docs/supabase-online-schema.sql` in Supabase SQL Editor so the new columns exist.
+2. Browser A creates a room.
+3. Browser B joins the room.
+4. Confirm room is `active` but `game_started = false`.
+5. Try moving before ready/start; the app should block the move.
+6. A and B press Ready, or wait for auto-ready.
+7. Confirm countdown starts and then `game_started = true`.
+8. Confirm the table-info modal closes automatically once and the board can be used.
+9. Reopen the table-info modal with the Table Info button; it should stay open.
+10. Test move sync only after `game_started = true`.
 
 ## Firebase Backend Archive
 

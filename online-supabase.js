@@ -4,9 +4,12 @@
   const BACKEND_PROVIDER = "supabase";
   const BACKEND_MODE_STORAGE_KEY = "ichessOnlineBackend";
   const CLIENT_ID_STORAGE_KEY = "ichessOnlineClientId";
+  const RESTORE_ROOM_CODE_STORAGE_KEY = "ichessOnlineRoomCode";
   const DEFAULT_TIME_CONTROL_LABEL = "Kh\u00f4ng gi\u1edbi h\u1ea1n";
   const ANONYMOUS_NAME = "\u1ea8n danh";
   const WAITING_SEAT_NAME = "\u0110ang ch\u1edd...";
+  const READY_SECONDS = 15;
+  const COUNTDOWN_SECONDS = 3;
   const ROOM_STATUSES = {
     WAITING: "waiting",
     ACTIVE: "active",
@@ -36,10 +39,15 @@
     }
 
     try {
-      return localStorage.getItem(BACKEND_MODE_STORAGE_KEY) || "mock";
+      const storedMode = localStorage.getItem(BACKEND_MODE_STORAGE_KEY);
+      if (storedMode && storedMode !== "mock") {
+        return storedMode;
+      }
     } catch (error) {
-      return "mock";
+      // Fall through to config auto-detection.
     }
+
+    return hasUsableSupabaseConfig(getSupabaseOnlineConfig()) ? BACKEND_PROVIDER : "mock";
   }
 
   function shouldUseSupabaseOnlineBackend() {
@@ -55,6 +63,47 @@
 
     return shouldUseSupabaseOnlineBackend() &&
       Boolean(supabaseGlobal && typeof supabaseGlobal.createClient === "function");
+  }
+
+  function getSupabaseOnlineStatus() {
+    const config = getSupabaseOnlineConfig();
+    const supabaseGlobal = getSupabaseGlobal();
+    const mode = getOnlineBackendMode();
+
+    if (!config) {
+      return {
+        available: false,
+        mode: mode,
+        reason: "missing-config"
+      };
+    }
+    if (!hasUsableSupabaseConfig(config)) {
+      return {
+        available: false,
+        mode: mode,
+        reason: "placeholder-config"
+      };
+    }
+    if (!supabaseGlobal || typeof supabaseGlobal.createClient !== "function") {
+      return {
+        available: false,
+        mode: mode,
+        reason: "missing-sdk"
+      };
+    }
+    if (mode !== BACKEND_PROVIDER) {
+      return {
+        available: false,
+        mode: mode,
+        reason: "backend-mode-off"
+      };
+    }
+
+    return {
+      available: true,
+      mode: mode,
+      reason: null
+    };
   }
 
   function getOnlineSupabaseClient() {
@@ -86,6 +135,26 @@
     }
   }
 
+  function rememberOnlineRoomCode(roomCode) {
+    try {
+      if (roomCode) {
+        localStorage.setItem(RESTORE_ROOM_CODE_STORAGE_KEY, roomCode);
+      }
+    } catch (error) {
+      // Restore is a convenience only.
+    }
+  }
+
+  function clearRememberedOnlineRoomCode(roomCode) {
+    try {
+      if (!roomCode || localStorage.getItem(RESTORE_ROOM_CODE_STORAGE_KEY) === roomCode) {
+        localStorage.removeItem(RESTORE_ROOM_CODE_STORAGE_KEY);
+      }
+    } catch (error) {
+      // Restore is a convenience only.
+    }
+  }
+
   function generateRoomCode() {
     return String(Math.floor(Math.random() * 1000000)).padStart(6, "0");
   }
@@ -94,15 +163,33 @@
     return String(roomCode || "").replace(/\D/g, "").slice(0, 6).padStart(6, "0");
   }
 
-  function getStatusLabel(status) {
+  function getStatusLabel(row) {
+    const status = row && row.status;
+    const now = Date.now();
+
+    if (row && row.game_started) {
+      if (status === ROOM_STATUSES.FINISHED) {
+        return "V\u00e1n \u0111\u00e3 k\u1ebft th\u00fac";
+      }
+      return "V\u00e1n \u0111\u00e3 b\u1eaft \u0111\u1ea7u";
+    }
+    if (row && row.start_countdown_at) {
+      const elapsed = Math.floor((now - Date.parse(row.start_countdown_at)) / 1000);
+      const remaining = Math.max(0, COUNTDOWN_SECONDS - elapsed);
+      return remaining > 0 ? "B\u1eaft \u0111\u1ea7u sau " + remaining + "..." : "V\u00e1n \u0111ang b\u1eaft \u0111\u1ea7u...";
+    }
     if (status === ROOM_STATUSES.ACTIVE) {
-      return "\u0110\u00e3 v\u00e0o b\u00e0n";
+      if (row.ready_deadline_at) {
+        const remainingReady = Math.max(0, Math.ceil((Date.parse(row.ready_deadline_at) - now) / 1000));
+        return remainingReady > 0 ? "T\u1ef1 s\u1eb5n s\u00e0ng sau " + remainingReady + " gi\u00e2y..." : "\u0110ang ch\u1edd s\u1eb5n s\u00e0ng...";
+      }
+      return "\u0110ang ch\u1edd s\u1eb5n s\u00e0ng...";
     }
     if (status === ROOM_STATUSES.FINISHED) {
       return "V\u00e1n \u0111\u00e3 k\u1ebft th\u00fac";
     }
     if (status === ROOM_STATUSES.ABANDONED) {
-      return "B\u00e0n \u0111\u00e3 b\u1ecb r\u1eddi/h\u1ee7y";
+      return "Ph\u00f2ng \u0111\u00e3 \u0111\u00f3ng";
     }
 
     return "\u0110ang ch\u1edd ng\u01b0\u1eddi ch\u01a1i v\u00e0o b\u00e0n...";
@@ -114,26 +201,72 @@
     }
 
     const status = row.status || ROOM_STATUSES.WAITING;
-    const blackName = row.black_name || (status === ROOM_STATUSES.WAITING ? WAITING_SEAT_NAME : ANONYMOUS_NAME);
+    const whiteName = row.white_client_id ? row.white_name || ANONYMOUS_NAME : WAITING_SEAT_NAME;
+    const blackName = row.black_client_id ? row.black_name || ANONYMOUS_NAME : WAITING_SEAT_NAME;
     const localSide = row.white_client_id === clientId ? "white" : row.black_client_id === clientId ? "black" : null;
+    const sideToMove = row.side_to_move || "white";
+    const isDrawOfferFromOpponent = Boolean(row.draw_offer_status === "pending" &&
+      (row.draw_offer_by_client_id && row.draw_offer_by_client_id !== clientId ||
+        localSide && row.draw_offer_by_color && row.draw_offer_by_color !== localSide));
+    const isRematchOfferFromOpponent = Boolean(row.rematch_offer_status === "pending" &&
+      (row.rematch_offer_by_client_id && row.rematch_offer_by_client_id !== clientId ||
+        localSide && row.rematch_offer_by_color && row.rematch_offer_by_color !== localSide));
 
     return {
       roomCode: row.room_code || "",
       status: status,
-      statusLabel: getStatusLabel(status),
-      whiteName: row.white_name || ANONYMOUS_NAME,
+      statusLabel: getStatusLabel(row),
+      whiteName: whiteName,
       blackName: blackName,
       localSide: localSide,
+      currentClientColor: localSide,
+      isMyTurn: Boolean(status === ROOM_STATUSES.ACTIVE && row.game_started && localSide && sideToMove === localSide),
+      whiteClientId: row.white_client_id || null,
+      blackClientId: row.black_client_id || null,
+      whiteReady: Boolean(row.white_ready),
+      blackReady: Boolean(row.black_ready),
+      readyDeadlineAt: row.ready_deadline_at || null,
+      startCountdownAt: row.start_countdown_at || null,
+      gameStartedAt: row.game_started_at || null,
+      gameStarted: Boolean(row.game_started),
       timeControlLabel: row.time_control_label || DEFAULT_TIME_CONTROL_LABEL,
       timeLabel: row.time_control_label || DEFAULT_TIME_CONTROL_LABEL,
       inviteLink: null,
-      sideToMove: row.side_to_move || "white",
+      sideToMove: sideToMove,
       moveCount: typeof row.move_count === "number" ? row.move_count : 0,
       lastMoveId: row.last_move_id || null,
       result: row.result || "none",
       resultReason: row.result_reason || null,
+      gameNumber: typeof row.game_number === "number" ? row.game_number : 1,
+      drawOfferByClientId: row.draw_offer_by_client_id || null,
+      drawOfferByColor: row.draw_offer_by_color || null,
+      drawOfferAt: row.draw_offer_at || null,
+      drawOfferStatus: row.draw_offer_status || "none",
+      hasPendingDrawOffer: row.draw_offer_status === "pending",
+      isDrawOfferFromOpponent: isDrawOfferFromOpponent,
+      rematchOfferByClientId: row.rematch_offer_by_client_id || null,
+      rematchOfferByColor: row.rematch_offer_by_color || null,
+      rematchOfferAt: row.rematch_offer_at || null,
+      rematchOfferStatus: row.rematch_offer_status || "none",
+      hasPendingRematchOffer: row.rematch_offer_status === "pending",
+      isRematchOfferFromOpponent: isRematchOfferFromOpponent,
       backend: BACKEND_PROVIDER
     };
+  }
+
+  function updateSnapshotStatusLabel(snapshot) {
+    if (!snapshot) {
+      return null;
+    }
+
+    return Object.assign({}, snapshot, {
+      statusLabel: getStatusLabel({
+        status: snapshot.status,
+        ready_deadline_at: snapshot.readyDeadlineAt,
+        start_countdown_at: snapshot.startCountdownAt,
+        game_started: snapshot.gameStarted
+      })
+    });
   }
 
   function createSupabaseOnlineRoomAdapter() {
@@ -143,23 +276,63 @@
       return null;
     }
 
-    // Room-level adapter only. Move sync is intentionally left for ONLINE-SUPABASE-MOVE-SYNC-1.
+    // Supabase adapter with room state, ready/start, and minimal move sync.
     const clientId = getOnlineClientId();
     const listeners = [];
+    const moveListeners = [];
+    const seenMoveIds = {};
     let currentRoomCode = null;
     let currentRoomSnapshot = null;
     let roomChannel = null;
     let roomPollTimer = null;
+    let moveChannel = null;
+    let movePollTimer = null;
+    let readyTimer = null;
+    let countdownTimer = null;
+    let statusTickTimer = null;
+    let lastSeenMovePly = 0;
+    let currentMoveGameNumber = 1;
+    let pendingMoveSubmit = false;
+    let pendingGameFinish = false;
 
     function emitSnapshot() {
+      if (currentRoomSnapshot) {
+        currentRoomSnapshot = updateSnapshotStatusLabel(currentRoomSnapshot);
+      }
       const snapshot = currentRoomSnapshot ? Object.assign({}, currentRoomSnapshot) : null;
       listeners.slice().forEach(function (callback) {
         callback(snapshot);
       });
     }
 
+    function clearMoveTracking() {
+      Object.keys(seenMoveIds).forEach(function (key) {
+        delete seenMoveIds[key];
+      });
+      lastSeenMovePly = 0;
+    }
+
+    function resetMoveTrackingForGame(gameNumber) {
+      const nextGameNumber = Number(gameNumber) || 1;
+      if (currentMoveGameNumber === nextGameNumber) {
+        return;
+      }
+
+      clearMoveTracking();
+      currentMoveGameNumber = nextGameNumber;
+    }
+
     function setCurrentRoomFromRow(row) {
       currentRoomSnapshot = getRoomSnapshotFromRow(row, clientId);
+      if (currentRoomSnapshot) {
+        if (currentRoomSnapshot.localSide && currentRoomSnapshot.status !== ROOM_STATUSES.ABANDONED) {
+          rememberOnlineRoomCode(currentRoomSnapshot.roomCode);
+        } else if (currentRoomSnapshot.status === ROOM_STATUSES.ABANDONED) {
+          clearRememberedOnlineRoomCode(currentRoomSnapshot.roomCode);
+        }
+        resetMoveTrackingForGame(currentRoomSnapshot.gameNumber);
+      }
+      scheduleReadyStartTimers();
       emitSnapshot();
       return currentRoomSnapshot ? Object.assign({}, currentRoomSnapshot) : null;
     }
@@ -170,6 +343,97 @@
       }
       roomChannel = null;
       stopRoomPolling();
+      stopMoveListener();
+      clearReadyStartTimers();
+    }
+
+    function clearReadyStartTimers() {
+      if (readyTimer) {
+        clearTimeout(readyTimer);
+        readyTimer = null;
+      }
+      if (countdownTimer) {
+        clearTimeout(countdownTimer);
+        countdownTimer = null;
+      }
+      if (statusTickTimer) {
+        clearInterval(statusTickTimer);
+        statusTickTimer = null;
+      }
+    }
+
+    function getLocalReadyField(snapshot) {
+      if (!snapshot || !snapshot.localSide) {
+        return null;
+      }
+      return snapshot.localSide === "white" ? "white_ready" : "black_ready";
+    }
+
+    function isLocalReady(snapshot) {
+      if (!snapshot || !snapshot.localSide) {
+        return false;
+      }
+      return snapshot.localSide === "white" ? snapshot.whiteReady : snapshot.blackReady;
+    }
+
+    function scheduleStatusTicks() {
+      if (statusTickTimer || !currentRoomSnapshot || currentRoomSnapshot.gameStarted) {
+        return;
+      }
+      if (!currentRoomSnapshot.readyDeadlineAt && !currentRoomSnapshot.startCountdownAt) {
+        return;
+      }
+
+      statusTickTimer = setInterval(function () {
+        if (!currentRoomSnapshot || currentRoomSnapshot.gameStarted) {
+          clearReadyStartTimers();
+          return;
+        }
+        emitSnapshot();
+      }, 1000);
+    }
+
+    function scheduleReadyStartTimers() {
+      if (readyTimer) {
+        clearTimeout(readyTimer);
+        readyTimer = null;
+      }
+      if (countdownTimer) {
+        clearTimeout(countdownTimer);
+        countdownTimer = null;
+      }
+
+      const snapshot = currentRoomSnapshot;
+      if (!snapshot || snapshot.status !== ROOM_STATUSES.ACTIVE || snapshot.gameStarted) {
+        clearReadyStartTimers();
+        return;
+      }
+
+      scheduleStatusTicks();
+
+      if (!isLocalReady(snapshot) && snapshot.readyDeadlineAt) {
+        const readyDelay = Math.max(0, Date.parse(snapshot.readyDeadlineAt) - Date.now());
+        readyTimer = setTimeout(function () {
+          markReady().catch(function (error) {
+            console.warn("Supabase auto-ready failed:", error);
+          });
+        }, readyDelay);
+      }
+
+      if (snapshot.whiteReady && snapshot.blackReady && !snapshot.startCountdownAt) {
+        maybeStartGame().catch(function (error) {
+          console.warn("Supabase start countdown failed:", error);
+        });
+      }
+
+      if (snapshot.startCountdownAt) {
+        const countdownDelay = Math.max(0, Date.parse(snapshot.startCountdownAt) + COUNTDOWN_SECONDS * 1000 - Date.now());
+        countdownTimer = setTimeout(function () {
+          finishStartCountdown().catch(function (error) {
+            console.warn("Supabase game start failed:", error);
+          });
+        }, countdownDelay);
+      }
     }
 
     function stopRoomPolling() {
@@ -203,6 +467,8 @@
     function listenToRoom(roomCode) {
       stopRoomListener();
       currentRoomCode = roomCode;
+      clearMoveTracking();
+      currentMoveGameNumber = 1;
 
       if (typeof client.channel !== "function") {
         return;
@@ -230,7 +496,143 @@
             startRoomPolling();
           }
           if (status === "SUBSCRIBED") {
-            stopRoomPolling();
+            startRoomPolling();
+          }
+        });
+
+      startRoomPolling();
+      listenToMoves(roomCode);
+    }
+
+    function emitMove(moveRow) {
+      moveListeners.slice().forEach(function (callback) {
+        callback(Object.assign({}, moveRow));
+      });
+    }
+
+    function markMoveSeen(moveRow) {
+      if (!moveRow) {
+        return false;
+      }
+
+      const moveId = moveRow.id || moveRow.room_code + "-" + (moveRow.game_number || currentMoveGameNumber) + "-" + moveRow.ply;
+      if (seenMoveIds[moveId]) {
+        return false;
+      }
+
+      seenMoveIds[moveId] = true;
+      lastSeenMovePly = Math.max(lastSeenMovePly, Number(moveRow.ply) || 0);
+      return true;
+    }
+
+    function handleIncomingMove(moveRow) {
+      if (!moveRow || Number(moveRow.game_number || 1) !== currentMoveGameNumber ||
+          moveRow.by_client_id === clientId || !markMoveSeen(moveRow)) {
+        return;
+      }
+
+      emitMove(moveRow);
+    }
+
+    function stopMoveListener() {
+      if (moveChannel && typeof client.removeChannel === "function") {
+        client.removeChannel(moveChannel);
+      }
+      moveChannel = null;
+      stopMovePolling();
+    }
+
+    function stopMovePolling() {
+      if (movePollTimer) {
+        clearInterval(movePollTimer);
+        movePollTimer = null;
+      }
+    }
+
+    async function fetchNewMoves() {
+      if (!currentRoomCode) {
+        return [];
+      }
+
+      const response = await client
+        .from("online_moves")
+        .select("*")
+        .eq("room_code", currentRoomCode)
+        .eq("game_number", currentMoveGameNumber)
+        .gt("ply", lastSeenMovePly)
+        .order("ply", { ascending: true });
+
+      if (response.error) {
+        throw response.error;
+      }
+
+      return response.data || [];
+    }
+
+    async function fetchMovesForRoom(roomCode, gameNumber) {
+      const normalizedRoomCode = normalizeRoomCode(roomCode || currentRoomCode);
+      const targetGameNumber = Number(gameNumber || currentMoveGameNumber || 1) || 1;
+
+      if (!normalizedRoomCode) {
+        return [];
+      }
+
+      const response = await client
+        .from("online_moves")
+        .select("*")
+        .eq("room_code", normalizedRoomCode)
+        .eq("game_number", targetGameNumber)
+        .order("ply", { ascending: true });
+
+      if (response.error) {
+        throw response.error;
+      }
+
+      return (response.data || []).map(function (row) {
+        markMoveSeen(row);
+        return row;
+      });
+    }
+
+    function startMovePolling() {
+      if (movePollTimer || !currentRoomCode) {
+        return;
+      }
+
+      movePollTimer = setInterval(function () {
+        fetchNewMoves().then(function (rows) {
+          rows.forEach(handleIncomingMove);
+        }).catch(function (error) {
+          console.warn("Supabase move polling failed:", error);
+        });
+      }, 2500);
+    }
+
+    function listenToMoves(roomCode) {
+      stopMoveListener();
+
+      if (typeof client.channel !== "function") {
+        startMovePolling();
+        return;
+      }
+
+      moveChannel = client
+        .channel("ichess-online-moves-" + roomCode)
+        .on("postgres_changes", {
+          event: "INSERT",
+          schema: "public",
+          table: "online_moves",
+          filter: "room_code=eq." + roomCode
+        }, function (payload) {
+          handleIncomingMove(payload.new);
+        })
+        .subscribe(function (status) {
+          if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+            console.warn("Supabase move listener status:", status);
+            startMovePolling();
+          }
+          if (status === "SUBSCRIBED") {
+            stopMovePolling();
           }
         });
     }
@@ -289,6 +691,21 @@
         result: "none",
         result_reason: null,
         time_control_label: DEFAULT_TIME_CONTROL_LABEL,
+        white_ready: false,
+        black_ready: false,
+        ready_deadline_at: null,
+        start_countdown_at: null,
+        game_started_at: null,
+        game_started: false,
+        draw_offer_by_client_id: null,
+        draw_offer_by_color: null,
+        draw_offer_at: null,
+        draw_offer_status: "none",
+        rematch_offer_by_client_id: null,
+        rematch_offer_by_color: null,
+        rematch_offer_at: null,
+        rematch_offer_status: "none",
+        game_number: 1,
         version: 1
       };
 
@@ -306,34 +723,99 @@
       return setCurrentRoomFromRow(response.data || roomRow);
     }
 
-    async function joinRoom(roomCode, options) {
+    async function restoreRoom(roomCode) {
       const normalizedRoomCode = normalizeRoomCode(roomCode);
-      const blackName = getPlayerName(options);
       const room = await fetchRoom(normalizedRoomCode);
 
       if (!room) {
-        throw new Error("Online room not found.");
+        clearRememberedOnlineRoomCode(normalizedRoomCode);
+        const error = new Error("Online room not found.");
+        error.reason = "not-found";
+        throw error;
+      }
+      if (room.status === ROOM_STATUSES.ABANDONED) {
+        clearRememberedOnlineRoomCode(normalizedRoomCode);
+        const error = new Error("Online room is closed.");
+        error.reason = "abandoned";
+        throw error;
+      }
+      if (room.white_client_id !== clientId && room.black_client_id !== clientId) {
+        const error = new Error("Current client is not seated in this online room.");
+        error.reason = room.white_client_id && room.black_client_id ? "full" : "not-seated";
+        throw error;
+      }
+
+      listenToRoom(normalizedRoomCode);
+      return setCurrentRoomFromRow(room);
+    }
+
+    async function joinRoom(roomCode, options) {
+      const normalizedRoomCode = normalizeRoomCode(roomCode);
+      const playerName = getPlayerName(options);
+      const room = await fetchRoom(normalizedRoomCode);
+
+      if (!room) {
+        const error = new Error("Online room not found.");
+        error.reason = "not-found";
+        throw error;
       }
 
       const alreadyWhite = room.white_client_id === clientId;
       const alreadyBlack = room.black_client_id === clientId;
+      const hasWhite = Boolean(room.white_client_id);
+      const hasBlack = Boolean(room.black_client_id);
+
+      function rejectJoin(reason, message) {
+        console.warn("Online room join rejected:", {
+          roomCode: normalizedRoomCode,
+          status: room.status || ROOM_STATUSES.WAITING,
+          hasWhite: hasWhite,
+          hasBlack: hasBlack,
+          isCurrentClientWhite: alreadyWhite,
+          isCurrentClientBlack: alreadyBlack,
+          reason: reason
+        });
+        const error = new Error(message || "Online room is full or unavailable.");
+        error.reason = reason;
+        throw error;
+      }
 
       if (alreadyWhite || alreadyBlack) {
         listenToRoom(normalizedRoomCode);
         return setCurrentRoomFromRow(room);
       }
 
-      if (room.status === ROOM_STATUSES.WAITING && !room.black_client_id) {
+      if (room.status === ROOM_STATUSES.ABANDONED) {
+        rejectJoin("abandoned", "Online room is closed.");
+      }
+
+      const targetSeat = !room.white_client_id ? "white" : !room.black_client_id ? "black" : null;
+
+      if (!hasWhite && !hasBlack) {
+        rejectJoin("closed", "Online room is closed.");
+      }
+      if (!targetSeat) {
+        rejectJoin("full", "Online room is full.");
+      }
+
+      if (room.status === ROOM_STATUSES.FINISHED && targetSeat) {
+        const updates = {};
+        if (targetSeat === "white") {
+          updates.white_client_id = clientId;
+          updates.white_name = playerName;
+          updates.white_ready = false;
+        } else {
+          updates.black_client_id = clientId;
+          updates.black_name = playerName;
+          updates.black_ready = false;
+        }
+
         const response = await client
           .from("online_rooms")
-          .update({
-            black_client_id: clientId,
-            black_name: blackName,
-            status: ROOM_STATUSES.ACTIVE
-          })
+          .update(updates)
           .eq("room_code", normalizedRoomCode)
-          .eq("status", ROOM_STATUSES.WAITING)
-          .is("black_client_id", null)
+          .eq("status", ROOM_STATUSES.FINISHED)
+          .is(targetSeat === "white" ? "white_client_id" : "black_client_id", null)
           .select("*")
           .maybeSingle();
 
@@ -341,14 +823,214 @@
           throw response.error;
         }
         if (!response.data) {
-          throw new Error("Online room is full or unavailable.");
+          rejectJoin("full", "Online room is full or unavailable.");
         }
 
         listenToRoom(normalizedRoomCode);
         return setCurrentRoomFromRow(response.data);
       }
 
-      throw new Error("Online room is full or unavailable.");
+      const isJoinableStatus = room.status === ROOM_STATUSES.WAITING ||
+        room.status === ROOM_STATUSES.ACTIVE && !room.game_started;
+
+      if (isJoinableStatus && targetSeat) {
+        const updates = {
+          status: ROOM_STATUSES.ACTIVE,
+          ready_deadline_at: new Date(Date.now() + READY_SECONDS * 1000).toISOString(),
+          game_started: false,
+          game_started_at: null,
+          start_countdown_at: null,
+          white_ready: false,
+          black_ready: false,
+          draw_offer_by_client_id: null,
+          draw_offer_by_color: null,
+          draw_offer_at: null,
+          draw_offer_status: "none",
+          rematch_offer_by_client_id: null,
+          rematch_offer_by_color: null,
+          rematch_offer_at: null,
+          rematch_offer_status: "none"
+        };
+
+        if (targetSeat === "white") {
+          updates.white_client_id = clientId;
+          updates.white_name = playerName;
+        } else {
+          updates.black_client_id = clientId;
+          updates.black_name = playerName;
+        }
+
+        const response = await client
+          .from("online_rooms")
+          .update(updates)
+          .eq("room_code", normalizedRoomCode)
+          .in("status", [ROOM_STATUSES.WAITING, ROOM_STATUSES.ACTIVE])
+          .eq("game_started", false)
+          .is(targetSeat === "white" ? "white_client_id" : "black_client_id", null)
+          .select("*")
+          .maybeSingle();
+
+        if (response.error) {
+          throw response.error;
+        }
+        if (!response.data) {
+          rejectJoin("full", "Online room is full or unavailable.");
+        }
+
+      listenToRoom(normalizedRoomCode);
+      return setCurrentRoomFromRow(response.data);
+      }
+
+      rejectJoin(room.status === ROOM_STATUSES.FINISHED ? "finished" : "unavailable", "Online room is full or unavailable.");
+    }
+
+    async function switchSeat(targetColor) {
+      const snapshot = currentRoomSnapshot;
+
+      if (!snapshot || !currentRoomCode || snapshot.status !== ROOM_STATUSES.WAITING ||
+          snapshot.gameStarted || !snapshot.localSide || snapshot.status === ROOM_STATUSES.FINISHED) {
+        return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
+      }
+
+      const currentColor = snapshot.localSide;
+      const nextColor = targetColor === "white" || targetColor === "black" ? targetColor :
+        currentColor === "white" ? "black" : "white";
+      if (currentColor === nextColor) {
+        return { ok: true, backend: BACKEND_PROVIDER, skipped: true };
+      }
+      if (nextColor === "white" && snapshot.whiteClientId || nextColor === "black" && snapshot.blackClientId) {
+        return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "seat-taken" };
+      }
+
+      const currentName = currentColor === "white" ? snapshot.whiteName : snapshot.blackName;
+      const updates = {
+        white_ready: false,
+        black_ready: false,
+        ready_deadline_at: null,
+        start_countdown_at: null,
+        game_started_at: null,
+        game_started: false,
+        draw_offer_by_client_id: null,
+        draw_offer_by_color: null,
+        draw_offer_at: null,
+        draw_offer_status: "none",
+        rematch_offer_by_client_id: null,
+        rematch_offer_by_color: null,
+        rematch_offer_at: null,
+        rematch_offer_status: "none"
+      };
+
+      if (currentColor === "white") {
+        updates.white_client_id = null;
+        updates.white_name = WAITING_SEAT_NAME;
+        updates.black_client_id = clientId;
+        updates.black_name = currentName || ANONYMOUS_NAME;
+      } else {
+        updates.black_client_id = null;
+        updates.black_name = WAITING_SEAT_NAME;
+        updates.white_client_id = clientId;
+        updates.white_name = currentName || ANONYMOUS_NAME;
+      }
+
+      const response = await client
+        .from("online_rooms")
+        .update(updates)
+        .eq("room_code", currentRoomCode)
+        .eq("status", ROOM_STATUSES.WAITING)
+        .eq(currentColor === "white" ? "white_client_id" : "black_client_id", clientId)
+        .is(nextColor === "white" ? "white_client_id" : "black_client_id", null)
+        .select("*")
+        .maybeSingle();
+
+      if (response.error) {
+        console.warn("Supabase seat switch failed:", response.error);
+        return { ok: false, backend: BACKEND_PROVIDER, error: response.error };
+      }
+      if (!response.data) {
+        return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
+      }
+
+      return {
+        ok: true,
+        backend: BACKEND_PROVIDER,
+        snapshot: setCurrentRoomFromRow(response.data)
+      };
+    }
+
+    async function markReady() {
+      const snapshot = currentRoomSnapshot;
+      const readyField = getLocalReadyField(snapshot);
+
+      if (!snapshot || !currentRoomCode || !readyField || snapshot.gameStarted || isLocalReady(snapshot)) {
+        return snapshot ? Object.assign({}, snapshot) : null;
+      }
+
+      const updates = {};
+      updates[readyField] = true;
+
+      const response = await client
+        .from("online_rooms")
+        .update(updates)
+        .eq("room_code", currentRoomCode)
+        .select("*")
+        .maybeSingle();
+
+      if (response.error) {
+        throw response.error;
+      }
+
+      return setCurrentRoomFromRow(response.data);
+    }
+
+    async function maybeStartGame() {
+      const snapshot = currentRoomSnapshot;
+
+      if (!snapshot || !currentRoomCode || snapshot.gameStarted || snapshot.startCountdownAt ||
+          !snapshot.whiteReady || !snapshot.blackReady) {
+        return snapshot ? Object.assign({}, snapshot) : null;
+      }
+
+      const response = await client
+        .from("online_rooms")
+        .update({
+          start_countdown_at: new Date().toISOString()
+        })
+        .eq("room_code", currentRoomCode)
+        .eq("game_started", false)
+        .is("start_countdown_at", null)
+        .select("*")
+        .maybeSingle();
+
+      if (response.error) {
+        throw response.error;
+      }
+
+      return response.data ? setCurrentRoomFromRow(response.data) : snapshot;
+    }
+
+    async function finishStartCountdown() {
+      const snapshot = currentRoomSnapshot;
+
+      if (!snapshot || !currentRoomCode || snapshot.gameStarted || !snapshot.startCountdownAt) {
+        return snapshot ? Object.assign({}, snapshot) : null;
+      }
+
+      const response = await client
+        .from("online_rooms")
+        .update({
+          game_started: true,
+          game_started_at: new Date().toISOString()
+        })
+        .eq("room_code", currentRoomCode)
+        .eq("game_started", false)
+        .select("*")
+        .maybeSingle();
+
+      if (response.error) {
+        throw response.error;
+      }
+
+      return response.data ? setCurrentRoomFromRow(response.data) : snapshot;
     }
 
     async function leaveRoom() {
@@ -360,24 +1042,274 @@
       currentRoomSnapshot = null;
       emitSnapshot();
 
-      if (!snapshot || !roomCode || !snapshot.localSide) {
+      if (!roomCode) {
         return null;
       }
 
-      if (snapshot.status === ROOM_STATUSES.WAITING || snapshot.status === ROOM_STATUSES.ACTIVE) {
+      let latestRoom = null;
+      try {
+        latestRoom = await fetchRoom(roomCode);
+      } catch (error) {
+        console.warn("Supabase room leave refresh failed:", error);
+      }
+
+      const latestSnapshot = latestRoom ? getRoomSnapshotFromRow(latestRoom, clientId) : snapshot;
+      const leavingSide = latestRoom && latestRoom.white_client_id === clientId ? "white" :
+        latestRoom && latestRoom.black_client_id === clientId ? "black" :
+        latestSnapshot && latestSnapshot.localSide ? latestSnapshot.localSide : null;
+
+      if (!latestSnapshot || !leavingSide) {
+        return null;
+      }
+
+      const leavingWhite = leavingSide === "white";
+      const otherSeatOccupied = leavingWhite ? Boolean(latestSnapshot.blackClientId) : Boolean(latestSnapshot.whiteClientId);
+      const updates = {
+        rematch_offer_by_client_id: null,
+        rematch_offer_by_color: null,
+        rematch_offer_at: null,
+        rematch_offer_status: "none"
+      };
+
+      if (leavingWhite) {
+        updates.white_client_id = null;
+        updates.white_name = WAITING_SEAT_NAME;
+        updates.white_ready = false;
+      } else {
+        updates.black_client_id = null;
+        updates.black_name = WAITING_SEAT_NAME;
+        updates.black_ready = false;
+      }
+
+      if (!otherSeatOccupied) {
+        updates.status = ROOM_STATUSES.ABANDONED;
+        updates.white_ready = false;
+        updates.black_ready = false;
+        updates.ready_deadline_at = null;
+        updates.start_countdown_at = null;
+        updates.game_started = false;
+        updates.game_started_at = null;
+        updates.draw_offer_by_client_id = null;
+        updates.draw_offer_by_color = null;
+        updates.draw_offer_at = null;
+        updates.draw_offer_status = "none";
+      } else if (latestSnapshot.status === ROOM_STATUSES.ACTIVE && latestSnapshot.gameStarted) {
+        updates.status = ROOM_STATUSES.ABANDONED;
+        updates.white_ready = false;
+        updates.black_ready = false;
+        updates.ready_deadline_at = null;
+        updates.start_countdown_at = null;
+        updates.game_started = false;
+        updates.game_started_at = null;
+        updates.draw_offer_by_client_id = null;
+        updates.draw_offer_by_color = null;
+        updates.draw_offer_at = null;
+        updates.draw_offer_status = "none";
+      } else if (latestSnapshot.status === ROOM_STATUSES.ACTIVE) {
+        updates.status = ROOM_STATUSES.WAITING;
+        updates.white_ready = false;
+        updates.black_ready = false;
+        updates.ready_deadline_at = null;
+        updates.start_countdown_at = null;
+        updates.game_started = false;
+        updates.game_started_at = null;
+        updates.draw_offer_by_client_id = null;
+        updates.draw_offer_by_color = null;
+        updates.draw_offer_at = null;
+        updates.draw_offer_status = "none";
+      } else {
+        updates.status = latestSnapshot.status;
+      }
+
+      const response = await client
+        .from("online_rooms")
+        .update(updates)
+        .eq("room_code", roomCode)
+        .eq(leavingWhite ? "white_client_id" : "black_client_id", clientId)
+        .select("room_code")
+        .maybeSingle();
+
+      if (response.error) {
+        console.warn("Supabase room leave failed:", response.error);
+      } else if (!response.data) {
+        console.warn("Supabase room leave skipped: seat was already empty.");
+      }
+
+      clearRememberedOnlineRoomCode(roomCode);
+      return null;
+    }
+
+    async function finishGame(resultPayload) {
+      if (!currentRoomCode || !currentRoomSnapshot || !resultPayload) {
+        return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
+      }
+      if (currentRoomSnapshot.status === ROOM_STATUSES.FINISHED) {
+        return { ok: true, backend: BACKEND_PROVIDER, skipped: true, reason: "already-finished" };
+      }
+      if (pendingGameFinish) {
+        return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "pending-finish" };
+      }
+
+      pendingGameFinish = true;
+      try {
         const response = await client
           .from("online_rooms")
           .update({
-            status: ROOM_STATUSES.ABANDONED
+            status: ROOM_STATUSES.FINISHED,
+            result: resultPayload.result || "draw",
+            result_reason: resultPayload.resultReason || null,
+            draw_offer_status: resultPayload.drawOfferStatus || currentRoomSnapshot.drawOfferStatus || "none",
+            rematch_offer_by_client_id: null,
+            rematch_offer_by_color: null,
+            rematch_offer_at: null,
+            rematch_offer_status: "none"
           })
-          .eq("room_code", roomCode);
+          .eq("room_code", currentRoomCode)
+          .neq("status", ROOM_STATUSES.FINISHED)
+          .select("*")
+          .maybeSingle();
 
         if (response.error) {
-          console.warn("Supabase room leave failed:", response.error);
+          console.warn("Supabase game finish update failed:", response.error);
+          return { ok: false, backend: BACKEND_PROVIDER, error: response.error };
         }
+        if (response.data) {
+          setCurrentRoomFromRow(response.data);
+        } else {
+          refreshCurrentRoomSnapshot().catch(function (error) {
+            console.warn("Supabase room snapshot refresh failed:", error);
+          });
+        }
+
+        return { ok: true, backend: BACKEND_PROVIDER };
+      } finally {
+        pendingGameFinish = false;
+      }
+    }
+
+    async function offerRematch() {
+      if (!currentRoomCode || !currentRoomSnapshot) {
+        return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
+      }
+      if (currentRoomSnapshot.status !== ROOM_STATUSES.FINISHED) {
+        return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "not-finished" };
+      }
+      if (!currentRoomSnapshot.localSide) {
+        return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "not-seated" };
+      }
+      if (currentRoomSnapshot.hasPendingRematchOffer && currentRoomSnapshot.isRematchOfferFromOpponent) {
+        return acceptRematch();
+      }
+      if (currentRoomSnapshot.hasPendingRematchOffer) {
+        return { ok: true, backend: BACKEND_PROVIDER, skipped: true, reason: "already-pending" };
       }
 
-      return null;
+      const response = await client
+        .from("online_rooms")
+        .update({
+          rematch_offer_by_client_id: clientId,
+          rematch_offer_by_color: currentRoomSnapshot.localSide,
+          rematch_offer_at: new Date().toISOString(),
+          rematch_offer_status: "pending"
+        })
+        .eq("room_code", currentRoomCode)
+        .eq("status", ROOM_STATUSES.FINISHED)
+        .select("*")
+        .maybeSingle();
+
+      if (response.error) {
+        console.warn("Supabase rematch offer failed:", response.error);
+        return { ok: false, backend: BACKEND_PROVIDER, error: response.error };
+      }
+      if (response.data) {
+        setCurrentRoomFromRow(response.data);
+      }
+
+      return { ok: true, backend: BACKEND_PROVIDER };
+    }
+
+    async function acceptRematch() {
+      if (!currentRoomCode || !currentRoomSnapshot || !currentRoomSnapshot.isRematchOfferFromOpponent) {
+        return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
+      }
+      if (!currentRoomSnapshot.whiteClientId || !currentRoomSnapshot.blackClientId) {
+        return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "missing-seat" };
+      }
+
+      const nextGameNumber = (Number(currentRoomSnapshot.gameNumber) || 1) + 1;
+      const response = await client
+        .from("online_rooms")
+        .update({
+          status: ROOM_STATUSES.ACTIVE,
+          white_client_id: currentRoomSnapshot.blackClientId,
+          black_client_id: currentRoomSnapshot.whiteClientId,
+          white_name: currentRoomSnapshot.blackName || ANONYMOUS_NAME,
+          black_name: currentRoomSnapshot.whiteName || ANONYMOUS_NAME,
+          white_ready: false,
+          black_ready: false,
+          ready_deadline_at: new Date(Date.now() + READY_SECONDS * 1000).toISOString(),
+          start_countdown_at: null,
+          game_started_at: null,
+          game_started: false,
+          side_to_move: "white",
+          move_count: 0,
+          last_move_id: null,
+          result: "none",
+          result_reason: null,
+          draw_offer_by_client_id: null,
+          draw_offer_by_color: null,
+          draw_offer_at: null,
+          draw_offer_status: "none",
+          rematch_offer_by_client_id: null,
+          rematch_offer_by_color: null,
+          rematch_offer_at: null,
+          rematch_offer_status: "none",
+          game_number: nextGameNumber
+        })
+        .eq("room_code", currentRoomCode)
+        .eq("status", ROOM_STATUSES.FINISHED)
+        .eq("rematch_offer_status", "pending")
+        .select("*")
+        .maybeSingle();
+
+      if (response.error) {
+        console.warn("Supabase rematch accept failed:", response.error);
+        return { ok: false, backend: BACKEND_PROVIDER, error: response.error };
+      }
+      if (!response.data) {
+        refreshCurrentRoomSnapshot().catch(function (error) {
+          console.warn("Supabase room snapshot refresh failed:", error);
+        });
+        return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
+      }
+
+      return { ok: true, backend: BACKEND_PROVIDER, snapshot: setCurrentRoomFromRow(response.data) };
+    }
+
+    async function declineRematch() {
+      if (!currentRoomCode || !currentRoomSnapshot || !currentRoomSnapshot.isRematchOfferFromOpponent) {
+        return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
+      }
+
+      const response = await client
+        .from("online_rooms")
+        .update({
+          rematch_offer_status: "declined"
+        })
+        .eq("room_code", currentRoomCode)
+        .eq("rematch_offer_status", "pending")
+        .select("*")
+        .maybeSingle();
+
+      if (response.error) {
+        console.warn("Supabase rematch decline failed:", response.error);
+        return { ok: false, backend: BACKEND_PROVIDER, error: response.error };
+      }
+      if (response.data) {
+        setCurrentRoomFromRow(response.data);
+      }
+
+      return { ok: true, backend: BACKEND_PROVIDER };
     }
 
     return {
@@ -385,10 +1317,36 @@
       joinRoom: joinRoom,
       leaveRoom: leaveRoom,
       getSnapshot: function () {
+        currentRoomSnapshot = updateSnapshotStatusLabel(currentRoomSnapshot);
         return currentRoomSnapshot ? Object.assign({}, currentRoomSnapshot) : null;
       },
       refreshSnapshot: function () {
         return refreshCurrentRoomSnapshot();
+      },
+      restoreRoom: function (roomCode) {
+        return restoreRoom(roomCode);
+      },
+      getMoves: function () {
+        return fetchMovesForRoom(currentRoomCode, currentMoveGameNumber);
+      },
+      markReady: function () {
+        return markReady();
+      },
+      switchSeat: function (targetColor) {
+        return switchSeat(targetColor);
+      },
+      onMove: function (callback) {
+        if (typeof callback !== "function") {
+          return function () {};
+        }
+
+        moveListeners.push(callback);
+        return function () {
+          const index = moveListeners.indexOf(callback);
+          if (index >= 0) {
+            moveListeners.splice(index, 1);
+          }
+        };
       },
       onSnapshot: function (callback) {
         if (typeof callback !== "function") {
@@ -396,6 +1354,7 @@
         }
 
         listeners.push(callback);
+        currentRoomSnapshot = updateSnapshotStatusLabel(currentRoomSnapshot);
         callback(currentRoomSnapshot ? Object.assign({}, currentRoomSnapshot) : null);
         return function () {
           const index = listeners.indexOf(callback);
@@ -404,21 +1363,213 @@
           }
         };
       },
-      sendMove: function () {
-        return {
-          ok: true,
-          backend: BACKEND_PROVIDER,
-          skipped: true
+      sendMove: async function (movePayload) {
+        if (!currentRoomCode || !currentRoomSnapshot || !movePayload || !movePayload.move) {
+          return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
+        }
+        if (!currentRoomSnapshot.gameStarted) {
+          return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "not-started" };
+        }
+        if (currentRoomSnapshot.status !== ROOM_STATUSES.ACTIVE) {
+          return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "not-active" };
+        }
+        if (!currentRoomSnapshot.localSide) {
+          return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "not-seated" };
+        }
+        if (pendingMoveSubmit) {
+          return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "pending-submit" };
+        }
+        if (currentRoomSnapshot.sideToMove !== currentRoomSnapshot.localSide) {
+          return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "not-your-turn" };
+        }
+
+        const move = movePayload.move;
+        const moveColor = move.color === "b" || move.color === "black" ? "black" : "white";
+        if (moveColor !== currentRoomSnapshot.localSide) {
+          return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "wrong-color" };
+        }
+
+        const expectedPly = currentRoomSnapshot.moveCount + 1;
+        const requestedPly = Number(movePayload.ply) || expectedPly;
+        const ply = requestedPly === expectedPly ? requestedPly : expectedPly;
+        const moveRow = {
+          room_code: currentRoomCode,
+          game_number: currentRoomSnapshot.gameNumber || 1,
+          ply: ply,
+          from_square: move.from,
+          to_square: move.to,
+          promotion: move.promotion || null,
+          notation: move.san || null,
+          fen_before: movePayload.fenBefore || null,
+          fen_after: movePayload.fenAfter || null,
+          by_client_id: clientId,
+          by_color: move.color === "b" || move.color === "black" ? "black" : "white",
+          source: "local-human"
         };
+
+        pendingMoveSubmit = true;
+        try {
+          const insertResponse = await client
+            .from("online_moves")
+            .insert(moveRow)
+            .select("id, ply")
+            .single();
+
+          if (insertResponse.error) {
+            console.warn("Supabase move insert failed:", insertResponse.error);
+            return { ok: false, backend: BACKEND_PROVIDER, error: insertResponse.error };
+          }
+
+          const insertedMove = insertResponse.data || {};
+          seenMoveIds[insertedMove.id || currentRoomCode + "-" + ply] = true;
+          lastSeenMovePly = Math.max(lastSeenMovePly, ply);
+
+          const nextSide = moveColor === "black" ? "white" : "black";
+          const updateResponse = await client
+            .from("online_rooms")
+            .update({
+              move_count: ply,
+              side_to_move: nextSide,
+              last_move_id: insertedMove.id || null
+            })
+            .eq("room_code", currentRoomCode)
+            .eq("game_number", currentRoomSnapshot.gameNumber || 1)
+            .eq("move_count", currentRoomSnapshot.moveCount)
+            .eq("side_to_move", currentRoomSnapshot.localSide)
+            .select("*")
+            .maybeSingle();
+
+          if (updateResponse.error) {
+            console.warn("Supabase room move_count update failed:", updateResponse.error);
+          } else if (updateResponse.data) {
+            setCurrentRoomFromRow(updateResponse.data);
+          } else {
+            console.warn("Supabase room move_count update skipped by turn guard.");
+            refreshCurrentRoomSnapshot().catch(function (error) {
+              console.warn("Supabase room snapshot refresh failed:", error);
+            });
+          }
+
+          return {
+            ok: true,
+            backend: BACKEND_PROVIDER,
+            moveId: insertedMove.id || null
+          };
+        } finally {
+          pendingMoveSubmit = false;
+        }
       },
+      finishGame: finishGame,
       requestUndo: function () {
         return { ok: true, backend: BACKEND_PROVIDER, skipped: true };
       },
-      offerDraw: function () {
-        return { ok: true, backend: BACKEND_PROVIDER, skipped: true };
+      offerDraw: async function () {
+        if (!currentRoomCode || !currentRoomSnapshot) {
+          return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
+        }
+        if (currentRoomSnapshot.status === ROOM_STATUSES.FINISHED) {
+          return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "already-finished" };
+        }
+        if (!currentRoomSnapshot.gameStarted) {
+          return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "not-started" };
+        }
+        if (!currentRoomSnapshot.localSide) {
+          return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "not-seated" };
+        }
+        if (currentRoomSnapshot.hasPendingDrawOffer && currentRoomSnapshot.isDrawOfferFromOpponent) {
+          return acceptDrawOffer();
+        }
+        if (currentRoomSnapshot.hasPendingDrawOffer) {
+          return { ok: true, backend: BACKEND_PROVIDER, skipped: true, reason: "already-pending" };
+        }
+
+        const response = await client
+          .from("online_rooms")
+          .update({
+            draw_offer_by_client_id: clientId,
+            draw_offer_by_color: currentRoomSnapshot.localSide,
+            draw_offer_at: new Date().toISOString(),
+            draw_offer_status: "pending"
+          })
+          .eq("room_code", currentRoomCode)
+          .eq("status", ROOM_STATUSES.ACTIVE)
+          .eq("game_started", true)
+          .select("*")
+          .maybeSingle();
+
+        if (response.error) {
+          console.warn("Supabase draw offer failed:", response.error);
+          return { ok: false, backend: BACKEND_PROVIDER, error: response.error };
+        }
+        if (response.data) {
+          setCurrentRoomFromRow(response.data);
+        }
+
+        return { ok: true, backend: BACKEND_PROVIDER };
+      },
+      acceptDrawOffer: function () {
+        if (!currentRoomSnapshot || !currentRoomSnapshot.isDrawOfferFromOpponent) {
+          return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
+        }
+
+        return finishGame({
+          result: "draw",
+          resultReason: "draw-agreement",
+          drawOfferStatus: "accepted"
+        });
+      },
+      offerRematch: function () {
+        return offerRematch();
+      },
+      acceptRematch: function () {
+        return acceptRematch();
+      },
+      declineRematch: function () {
+        return declineRematch();
+      },
+      declineDrawOffer: async function () {
+        if (!currentRoomCode || !currentRoomSnapshot || !currentRoomSnapshot.isDrawOfferFromOpponent) {
+          return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
+        }
+
+        const response = await client
+          .from("online_rooms")
+          .update({
+            draw_offer_status: "declined"
+          })
+          .eq("room_code", currentRoomCode)
+          .eq("draw_offer_status", "pending")
+          .select("*")
+          .maybeSingle();
+
+        if (response.error) {
+          console.warn("Supabase draw decline failed:", response.error);
+          return { ok: false, backend: BACKEND_PROVIDER, error: response.error };
+        }
+        if (response.data) {
+          setCurrentRoomFromRow(response.data);
+        }
+
+        return { ok: true, backend: BACKEND_PROVIDER };
       },
       resign: function () {
-        return { ok: true, backend: BACKEND_PROVIDER, skipped: true };
+        if (!currentRoomSnapshot) {
+          return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
+        }
+        if (currentRoomSnapshot.status === ROOM_STATUSES.FINISHED) {
+          return { ok: true, backend: BACKEND_PROVIDER, skipped: true, reason: "already-finished" };
+        }
+        if (!currentRoomSnapshot.gameStarted) {
+          return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "not-started" };
+        }
+        if (!currentRoomSnapshot.localSide) {
+          return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "not-seated" };
+        }
+
+        return finishGame({
+          result: currentRoomSnapshot.localSide === "white" ? "black-win" : "white-win",
+          resultReason: "resign"
+        });
       }
     };
   }
@@ -427,6 +1578,7 @@
     createSupabaseOnlineRoomAdapter: createSupabaseOnlineRoomAdapter,
     getOnlineBackendMode: getOnlineBackendMode,
     getOnlineSupabaseClient: getOnlineSupabaseClient,
+    getSupabaseOnlineStatus: getSupabaseOnlineStatus,
     getSupabaseOnlineConfig: getSupabaseOnlineConfig,
     isSupabaseOnlineAvailable: isSupabaseOnlineAvailable,
     shouldUseSupabaseOnlineBackend: shouldUseSupabaseOnlineBackend

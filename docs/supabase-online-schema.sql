@@ -56,11 +56,48 @@ create table if not exists online_moves (
     check (source in ('local-human', 'remote-opponent', 'system'))
 );
 
+alter table online_rooms
+  add column if not exists white_ready boolean not null default false,
+  add column if not exists black_ready boolean not null default false,
+  add column if not exists ready_deadline_at timestamptz,
+  add column if not exists start_countdown_at timestamptz,
+  add column if not exists game_started_at timestamptz,
+  add column if not exists game_started boolean not null default false,
+  add column if not exists draw_offer_by_client_id text,
+  add column if not exists draw_offer_by_color text,
+  add column if not exists draw_offer_at timestamptz,
+  add column if not exists draw_offer_status text not null default 'none',
+  add column if not exists rematch_offer_by_client_id text,
+  add column if not exists rematch_offer_by_color text,
+  add column if not exists rematch_offer_at timestamptz,
+  add column if not exists rematch_offer_status text not null default 'none',
+  add column if not exists game_number integer not null default 1;
+
+alter table online_moves
+  add column if not exists game_number integer not null default 1;
+
+alter table online_moves
+  drop constraint if exists online_moves_unique_room_ply;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'online_moves_unique_room_game_ply'
+  ) then
+    alter table online_moves
+      add constraint online_moves_unique_room_game_ply unique (room_code, game_number, ply);
+  end if;
+end $$;
+
 create index if not exists online_moves_room_code_idx
   on online_moves (room_code);
 
 create index if not exists online_moves_room_ply_idx
   on online_moves (room_code, ply);
+
+create index if not exists online_moves_room_game_ply_idx
+  on online_moves (room_code, game_number, ply);
 
 create index if not exists online_moves_room_created_at_idx
   on online_moves (room_code, created_at);
