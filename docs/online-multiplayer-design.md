@@ -884,6 +884,99 @@ Manual public beta checklist:
 5. After endgame: confirm result overlay, resign/draw/rematch behavior, and no accidental local reset of the online room.
 6. GitHub Pages/public config: test separately after deciding whether to publish a browser config and after reviewing RLS exposure.
 
+### ONLINE-BETA-QA-DEVICE-1
+
+Use this checklist before inviting people outside the dev machine to try Online Supabase beta. Mark each group as `PASS`, `PASS WITH LIMITATION`, or `FAIL`.
+
+Local QA:
+
+1. `PASS / PASS WITH LIMITATION / FAIL` - App loads from Live Server with real `supabase-config.js`.
+2. `PASS / PASS WITH LIMITATION / FAIL` - Online uses Supabase without console/localStorage setup.
+3. `PASS / PASS WITH LIMITATION / FAIL` - Missing or renamed `supabase-config.js` does not crash the app and shows a clear fallback/config message in the Online modal.
+4. `PASS / PASS WITH LIMITATION / FAIL` - `git status --short` does not show `supabase-config.js`.
+
+Two browser/profile QA:
+
+1. `PASS / PASS WITH LIMITATION / FAIL` - Profile A creates a room.
+2. `PASS / PASS WITH LIMITATION / FAIL` - A copies `Link mời`; profile B opens the link and joins the same room.
+3. `PASS / PASS WITH LIMITATION / FAIL` - B can also join by entering the room code and pressing Enter.
+4. `PASS / PASS WITH LIMITATION / FAIL` - Ready/start/countdown works for both players.
+5. `PASS / PASS WITH LIMITATION / FAIL` - A plays `e4`; B receives and applies the move.
+6. `PASS / PASS WITH LIMITATION / FAIL` - B plays a legal move; A receives and applies the move.
+7. `PASS / PASS WITH LIMITATION / FAIL` - Turn lock blocks the wrong side from moving.
+8. `PASS / PASS WITH LIMITATION / FAIL` - F5 on A restores the same room, side, board, labels, and moves.
+9. `PASS / PASS WITH LIMITATION / FAIL` - F5 on B restores Black orientation and move history.
+10. `PASS / PASS WITH LIMITATION / FAIL` - Draw offer can be sent, declined, sent again, and accepted.
+11. `PASS / PASS WITH LIMITATION / FAIL` - Resign requires two steps and writes the correct result.
+12. `PASS / PASS WITH LIMITATION / FAIL` - Rematch resets in the same room, swaps colors, increments `game_number`, and does not mix old moves.
+13. `PASS / PASS WITH LIMITATION / FAIL` - One player leaves after `finished`; room returns to waiting and a new player can join the empty seat.
+14. `PASS / PASS WITH LIMITATION / FAIL` - Both players leave; room becomes `abandoned` and the old code cannot be joined.
+
+GitHub Pages QA:
+
+1. `PASS / PASS WITH LIMITATION / FAIL` - App loads from the GitHub Pages URL.
+2. `PASS / PASS WITH LIMITATION / FAIL` - Project has decided whether a public browser config is deployed.
+3. `PASS / PASS WITH LIMITATION / FAIL` - If no public Supabase config is deployed, docs and UI treat GitHub Pages as limited/private beta only.
+4. `PASS / PASS WITH LIMITATION / FAIL` - If public Supabase config is deployed, create/join/ready/move works like local QA.
+5. `PASS / PASS WITH LIMITATION / FAIL` - Invite links use the GitHub Pages origin/path and do not hardcode localhost.
+6. `PASS / PASS WITH LIMITATION / FAIL` - No secret or `service_role` key is present in client files.
+
+Laptop or second machine QA:
+
+1. `PASS / PASS WITH LIMITATION / FAIL` - Open the GitHub Pages URL or local network URL on another machine.
+2. `PASS / PASS WITH LIMITATION / FAIL` - Join by invite link and by manual room code.
+3. `PASS / PASS WITH LIMITATION / FAIL` - Move sync works across devices.
+4. `PASS / PASS WITH LIMITATION / FAIL` - F5 restore works on the second machine.
+5. `PASS / PASS WITH LIMITATION / FAIL` - Supabase works without console/localStorage setup.
+
+Mobile/iPhone QA:
+
+1. `PASS / PASS WITH LIMITATION / FAIL` - Main app layout is usable on mobile.
+2. `PASS / PASS WITH LIMITATION / FAIL` - Board does not overflow or hide controls needed for Online.
+3. `PASS / PASS WITH LIMITATION / FAIL` - Chess pieces still render correctly on iOS; no glyph regression.
+4. `PASS / PASS WITH LIMITATION / FAIL` - Join by link or manual code works if a second device is available.
+5. `PASS / PASS WITH LIMITATION / FAIL` - At least one move sync test passes on mobile if two devices are available.
+
+Supabase table verification:
+
+1. `PASS / PASS WITH LIMITATION / FAIL` - `online_rooms` gets a new row when a room is created.
+2. `PASS / PASS WITH LIMITATION / FAIL` - Join updates the correct white/black seat.
+3. `PASS / PASS WITH LIMITATION / FAIL` - `online_moves` gets one row per submitted move.
+4. `PASS / PASS WITH LIMITATION / FAIL` - `game_number` increments after rematch or reusable-room reset.
+5. `PASS / PASS WITH LIMITATION / FAIL` - `status` becomes `finished` for checkmate/resign/draw agreement.
+6. `PASS / PASS WITH LIMITATION / FAIL` - `status` becomes `abandoned` when both seats leave.
+7. `PASS / PASS WITH LIMITATION / FAIL` - Normal flows do not produce RLS `401`/`403` errors in the console.
+
+Console/network verification:
+
+1. `PASS / PASS WITH LIMITATION / FAIL` - No serious console errors during create/join/start/move.
+2. `PASS / PASS WITH LIMITATION / FAIL` - No warning spam during normal Supabase realtime/polling.
+3. `PASS / PASS WITH LIMITATION / FAIL` - Full/closed/abandoned room failures are shown in the Online modal.
+4. `PASS / PASS WITH LIMITATION / FAIL` - A favicon `404`, if present, is non-blocking and not an Online beta blocker.
+5. `PASS / PASS WITH LIMITATION / FAIL` - Network requests do not expose secret keys.
+
+Config/fallback verification:
+
+1. `PASS / PASS WITH LIMITATION / FAIL` - Real `supabase-config.js` enables Supabase mode without console setup.
+2. `PASS / PASS WITH LIMITATION / FAIL` - Renaming/removing `supabase-config.js` does not crash the app.
+3. `PASS / PASS WITH LIMITATION / FAIL` - Missing config/SDK message is visible inside the Online modal.
+4. `PASS / PASS WITH LIMITATION / FAIL` - `supabase-config.example.js` contains placeholders only.
+5. `PASS / PASS WITH LIMITATION / FAIL` - `supabase-config.js` remains ignored and untracked.
+
+Known limitations:
+
+- No chess clock/timer yet.
+- No premove yet.
+- No spectator mode yet.
+- Cleanup is manual; there is no scheduled cleanup cron yet.
+- RLS is hardened for public beta but is not production-hard because there is still no Auth, room secret, RPC-only write path, or server-side transactional turn lock.
+
+Go/No-Go public beta:
+
+- `GO` for public beta only if local QA, two-browser QA, config/fallback checks, and either GitHub Pages or the intended public hosting path pass.
+- `PASS WITH LIMITATION` if local/private beta works but GitHub Pages does not yet have a deliberate public Supabase config path.
+- `NO-GO` if create/join/move sync, RLS normal-flow access, invite links, or restore fail on the intended public test path.
+
 ### Online Supabase Cleanup Notes
 
 `ONLINE-CLEANUP-AND-ENDGAME-FONT-1` adds a manual cleanup helper for public beta test data:
