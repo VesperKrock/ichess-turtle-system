@@ -24,6 +24,7 @@
   --legal-move: rgba(37, 99, 235, 0.42);
   --legal-capture: rgba(185, 28, 28, 0.65);
   --last-move: rgba(234, 179, 8, 0.65);
+  --check-square: #ef4444;
   --board-border: rgba(15, 23, 42, 0.32);
   --board-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
   --coordinate-text: rgba(31, 41, 55, 0.88);
@@ -42,6 +43,14 @@
   --black-piece-shadow:
     0 1px 0 rgba(255, 255, 255, 0.18),
     0 1px 1px rgba(0, 0, 0, 0.22);
+  --promotion-bg: rgba(255, 255, 255, 0.96);
+  --promotion-border: rgba(15, 23, 42, 0.26);
+  --promotion-choice-bg: #f8fafc;
+  --promotion-choice-border: rgba(15, 23, 42, 0.18);
+  --promotion-choice-hover: #ffffff;
+  --promotion-choice-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.68),
+    0 2px 8px rgba(15, 23, 42, 0.14);
 }
 
 body.dark-theme {
@@ -75,6 +84,14 @@ body.dark-theme {
   --black-piece-shadow:
     0 1px 0 rgba(255, 255, 255, 0.18),
     0 1px 1px rgba(0, 0, 0, 0.22);
+  --promotion-bg: rgba(31, 31, 31, 0.96);
+  --promotion-border: rgba(255, 255, 255, 0.18);
+  --promotion-choice-bg: rgba(255, 255, 255, 0.88);
+  --promotion-choice-border: rgba(255, 255, 255, 0.22);
+  --promotion-choice-hover: rgba(255, 255, 255, 0.98);
+  --promotion-choice-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.5),
+    0 3px 10px rgba(0, 0, 0, 0.34);
 }
 
 body {
@@ -867,6 +884,26 @@ body.dark-theme .online-rematch-offer-panel {
   filter: none;
 }
 
+.piece-image {
+  display: block;
+  width: 82%;
+  height: 82%;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+}
+
+.square .piece-image {
+  max-width: 86%;
+  max-height: 86%;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.26));
+}
+
+.drag-ghost .piece-image {
+  width: 100%;
+  height: 100%;
+}
+
 @supports (-webkit-touch-callout: none) {
   .square.white-piece,
   .square.black-piece,
@@ -955,7 +992,7 @@ body.dark-theme .online-rematch-offer-panel {
 }
 
 .checked-king {
-  background: #ef4444 !important;
+  background: var(--check-square) !important;
 }
 
 .turtle2-king-warning-flash {
@@ -1040,6 +1077,10 @@ body.dark-theme .online-rematch-offer-panel {
   left: 0;
   top: 0;
   z-index: 9999;
+  display: grid;
+  place-items: center;
+  width: calc(var(--square-size) * 0.82);
+  height: calc(var(--square-size) * 0.82);
   pointer-events: none;
   -webkit-text-stroke: 0.4px var(--piece-outline);
   paint-order: stroke fill;
@@ -1536,9 +1577,7 @@ body.dark-theme .history-row {
   position: absolute;
   inset: 0;
   z-index: 20;
-  display: grid;
-  place-items: center;
-  background: rgba(0, 0, 0, 0.2);
+  pointer-events: none;
 }
 
 .promotion-modal.hidden {
@@ -1546,25 +1585,45 @@ body.dark-theme .history-row {
 }
 
 .promotion-picker {
+  position: absolute;
   display: grid;
-  grid-template-columns: repeat(4, 56px);
+  grid-template-columns: repeat(4, minmax(44px, 56px));
   gap: 8px;
   padding: 10px;
-  border: 1px solid #333333;
-  background: var(--panel-bg);
+  border: 1px solid var(--promotion-border);
+  border-radius: 10px;
+  background: var(--promotion-bg);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.26);
+  pointer-events: auto;
 }
 
 .promotion-picker button {
-  width: 56px;
-  height: 56px;
+  width: clamp(44px, calc(var(--square-size) * 0.9), 56px);
+  height: clamp(44px, calc(var(--square-size) * 0.9), 56px);
   padding: 0;
-  background: var(--input-bg);
-  color: var(--text-color);
+  border: 1px solid var(--promotion-choice-border);
+  background: var(--promotion-choice-bg);
+  color: #111827;
   font-size: 32px;
+  display: grid;
+  place-items: center;
+  box-shadow: var(--promotion-choice-shadow);
+}
+
+.promotion-picker button .piece-image {
+  width: 78%;
+  height: 78%;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.28));
 }
 
 .promotion-picker button:hover {
-  background: #e5e5e5;
+  background: var(--promotion-choice-hover);
+  transform: translateY(-1px);
+}
+
+.promotion-picker button:focus-visible {
+  outline: 3px solid var(--selected-square);
+  outline-offset: 2px;
 }
 
 button {
@@ -1713,8 +1772,7 @@ body.dark-theme button:disabled {
     font-size: 11px;
   }
 
-  .game-over-overlay,
-  .promotion-modal {
+  .game-over-overlay {
     position: fixed;
     inset: 0;
   }

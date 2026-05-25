@@ -182,6 +182,7 @@ document.addEventListener("DOMContentLoaded", function () {
   let language = loadLanguage();
   let theme = loadTheme();
   let boardTheme = "classic";
+  let pieceTheme = "iChess";
   let turtleGameOver = false;
   let turtleWinner = null;
   let turtleMoveHistory = [];
@@ -323,6 +324,7 @@ document.addEventListener("DOMContentLoaded", function () {
   };
 
   const BOARD_THEME_STORAGE_KEY = "ichessBoardTheme";
+  const PIECE_THEME_STORAGE_KEY = "ichessPieceTheme";
   const MAIN_GAME_STORAGE_KEY = "ichessMainGame.v1";
   const MAIN_GAME_STORAGE_VERSION = 1;
   const MAIN_GAME_HISTORY_STORAGE_KEY = "ichessGameHistory.v1";
@@ -420,9 +422,52 @@ document.addEventListener("DOMContentLoaded", function () {
       annotationColor: "rgba(76, 201, 240, 0.88)",
       analysisArrow: "#4CC9F0",
       analysisCircle: "#4CC9F0"
+    },
+    iChessRed: {
+      boardLight: "#F8E8D0",
+      boardDark: "#A83246",
+      boardBorder: "#5D625E",
+      coordinateText: "#F6D6C4",
+      coordinateShadow: "0 1px 1px rgba(79, 74, 69, 0.76)",
+      pieceWhite: "#fff7ed",
+      pieceBlack: "#151515",
+      pieceOutline: "rgba(0, 0, 0, 0.84)",
+      whitePieceStroke: "rgba(0, 0, 0, 0.9)",
+      blackPieceStroke: "rgba(255, 255, 255, 0.12)",
+      whitePieceShadow: "0 1px 0 rgba(0, 0, 0, 0.62), 0 1px 1px rgba(0, 0, 0, 0.34)",
+      blackPieceShadow: "0 1px 0 rgba(255, 255, 255, 0.12), 0 1px 1px rgba(0, 0, 0, 0.24)",
+      selectedSquare: "#E9B44C",
+      legalMove: "rgba(246, 214, 196, 0.78)",
+      legalCapture: "rgba(37, 99, 235, 0.82)",
+      lastMove: "rgba(233, 180, 76, 0.70)",
+      checkSquare: "#6D28D9",
+      annotationColor: "rgba(246, 214, 196, 0.88)",
+      analysisArrow: "#F6D6C4",
+      analysisCircle: "#F6D6C4"
     }
   };
   boardTheme = loadBoardTheme();
+  const PIECE_THEMES = {
+    unicode: {},
+    iChess: {
+      assetBase: "assets/pieces/ichess"
+    }
+  };
+  const ICHESS_PIECE_ASSETS = {
+    wk: "white-king.svg",
+    wq: "white-queen.svg",
+    wr: "white-rook.svg",
+    wb: "white-bishop.svg",
+    wn: "white-knight.svg",
+    wp: "white-pawn.svg",
+    bk: "black-king.svg",
+    bq: "black-queen.svg",
+    br: "black-rook.svg",
+    bb: "black-bishop.svg",
+    bn: "black-knight.svg",
+    bp: "black-pawn.svg"
+  };
+  pieceTheme = loadPieceTheme();
 
   const translations = {
     vi: {
@@ -878,6 +923,68 @@ document.addEventListener("DOMContentLoaded", function () {
     return "classic";
   }
 
+  function loadPieceTheme() {
+    try {
+      const savedTheme = localStorage.getItem(PIECE_THEME_STORAGE_KEY);
+
+      if (savedTheme === "unicode") {
+        localStorage.setItem(PIECE_THEME_STORAGE_KEY, "iChess");
+        return "iChess";
+      }
+
+      if (savedTheme && PIECE_THEMES[savedTheme]) {
+        return savedTheme;
+      }
+    } catch (error) {}
+
+    return "iChess";
+  }
+
+  function getPieceCode(piece) {
+    return piece ? piece.color + piece.type : "";
+  }
+
+  function getPieceAssetPath(piece) {
+    const themeConfig = PIECE_THEMES[pieceTheme];
+    const pieceCode = getPieceCode(piece);
+    const assetName = ICHESS_PIECE_ASSETS[pieceCode];
+
+    if (!themeConfig || !themeConfig.assetBase || !assetName) {
+      return "";
+    }
+
+    return themeConfig.assetBase + "/" + assetName;
+  }
+
+  function setPieceContent(container, piece) {
+    const pieceCode = getPieceCode(piece);
+    const fallbackSymbol = pieces[pieceCode] || "";
+
+    container.textContent = "";
+
+    if (pieceTheme !== "iChess") {
+      container.textContent = fallbackSymbol;
+      return;
+    }
+
+    const assetPath = getPieceAssetPath(piece);
+    if (!assetPath) {
+      container.textContent = fallbackSymbol;
+      return;
+    }
+
+    const image = document.createElement("img");
+    image.className = "piece-image";
+    image.alt = fallbackSymbol;
+    image.draggable = false;
+    image.src = assetPath;
+    image.addEventListener("error", function () {
+      container.textContent = fallbackSymbol;
+    }, { once: true });
+
+    container.appendChild(image);
+  }
+
   function t(key, params) {
     const dictionary = translations[language] || translations.vi;
     const extraDictionary = extraTranslations[language] || extraTranslations.vi;
@@ -915,11 +1022,12 @@ document.addEventListener("DOMContentLoaded", function () {
     boardThemeLabel.textContent = vi ? "Màu bàn" : "Board colors";
 
     updateSelectOptionText(boardThemeSelect, {
-      classic: vi ? "Classic / Cổ điển" : "Classic / Cổ điển",
-      ocean: vi ? "Ocean / Đại dương" : "Ocean / Ocean",
-      forest: vi ? "Forest / Rừng" : "Forest / Forest",
-      rose: vi ? "Rose / Hoa hồng" : "Rose / Rose",
-      darkWood: vi ? "Dark Wood / Gỗ tối" : "Dark Wood / Dark Wood"
+      iChessRed: vi ? "R\u01b0\u1ee3u vang" : "Wine",
+      classic: vi ? "C\u1ed5 \u0111i\u1ec3n" : "Classic",
+      ocean: vi ? "\u0110\u1ea1i d\u01b0\u01a1ng" : "Ocean",
+      forest: vi ? "R\u1eebng" : "Forest",
+      rose: vi ? "Hoa h\u1ed3ng" : "Rose",
+      darkWood: vi ? "G\u1ed7 t\u1ed1i" : "Dark Wood"
     });
 
     boardThemeSelect.value = boardTheme;
@@ -1418,7 +1526,7 @@ document.addEventListener("DOMContentLoaded", function () {
   function updateControlLayout() {
     const isOnline = currentMode === "online";
     const onlineButtons = [onlineResignButton, onlineTableInfoButton, onlineDrawButton, onlineLeaveButton];
-    const localOnlyButtons = [redoButton, legalMovesButton, clearSavedMainGameButton, resetButton, boardThemeAnchor];
+    const localOnlyButtons = [redoButton, legalMovesButton, clearSavedMainGameButton, resetButton];
 
     if (controlsPanel) {
       controlsPanel.classList.toggle("controls--online", isOnline);
@@ -1712,6 +1820,17 @@ document.addEventListener("DOMContentLoaded", function () {
     document.body.style.setProperty("--legal-move", themeConfig.legalMove);
     document.body.style.setProperty("--legal-capture", themeConfig.legalCapture);
     document.body.style.setProperty("--last-move", themeConfig.lastMove);
+    ["boardBorder", "coordinateText", "coordinateShadow", "checkSquare"].forEach(function (name) {
+      const cssName = "--" + name.replace(/[A-Z]/g, function (letter) {
+        return "-" + letter.toLowerCase();
+      });
+
+      if (themeConfig[name]) {
+        document.body.style.setProperty(cssName, themeConfig[name]);
+      } else {
+        document.body.style.removeProperty(cssName);
+      }
+    });
     document.body.style.setProperty("--annotation-color", themeConfig.annotationColor);
     document.body.style.setProperty("--analysis-arrow", themeConfig.analysisArrow);
     document.body.style.setProperty("--analysis-circle", themeConfig.analysisCircle);
@@ -1720,6 +1839,23 @@ document.addEventListener("DOMContentLoaded", function () {
       localStorage.setItem(BOARD_THEME_STORAGE_KEY, boardTheme);
     } catch (error) {
       console.warn("Could not save board theme preference:", error);
+    }
+
+    updateBoardThemeUI();
+    renderBoard();
+  }
+
+  function applyPieceTheme(themeKey) {
+    pieceTheme = PIECE_THEMES[themeKey] ? themeKey : "unicode";
+
+    if (document.body) {
+      document.body.dataset.pieceTheme = pieceTheme;
+    }
+
+    try {
+      localStorage.setItem(PIECE_THEME_STORAGE_KEY, pieceTheme);
+    } catch (error) {
+      console.warn("Could not save piece theme preference:", error);
     }
 
     updateBoardThemeUI();
@@ -1763,7 +1899,7 @@ document.addEventListener("DOMContentLoaded", function () {
     boardThemeSelect = document.createElement("select");
     boardThemeSelect.id = "boardThemeSelect";
 
-    ["classic", "ocean", "forest", "rose", "darkWood"].forEach(function (themeKey) {
+    ["classic", "iChessRed", "ocean", "forest", "rose", "darkWood"].forEach(function (themeKey) {
       const option = document.createElement("option");
       option.value = themeKey;
       boardThemeSelect.appendChild(option);
@@ -1906,6 +2042,7 @@ document.addEventListener("DOMContentLoaded", function () {
       notationLocale: notationLocale,
       theme: theme,
       boardTheme: boardTheme,
+      pieceTheme: pieceTheme,
       boardFlipped: boardFlipped,
       soundEnabled: soundEnabled,
       legalMovesEnabled: legalMovesEnabled,
@@ -2038,6 +2175,8 @@ document.addEventListener("DOMContentLoaded", function () {
       notationLocale = savedData.notationLocale === "VI" ? "VI" : "EN";
       theme = savedData.theme === "dark" ? "dark" : "light";
       boardTheme = BOARD_THEMES[savedData.boardTheme] ? savedData.boardTheme : "classic";
+      pieceTheme = savedData.pieceTheme === "unicode" ? "iChess" :
+        PIECE_THEMES[savedData.pieceTheme] ? savedData.pieceTheme : loadPieceTheme();
       boardFlipped = Boolean(savedData.boardFlipped);
       soundEnabled = savedData.soundEnabled !== false;
       legalMovesEnabled = savedData.legalMovesEnabled !== false;
@@ -2094,6 +2233,7 @@ document.addEventListener("DOMContentLoaded", function () {
       document.documentElement.lang = language === "vi" ? "vi" : "en";
       applyTheme();
       applyBoardTheme(boardTheme);
+      applyPieceTheme(pieceTheme);
       updateModeControls();
       updateLanguageUI();
       renderBoard();
@@ -2896,7 +3036,7 @@ document.addEventListener("DOMContentLoaded", function () {
     dragGhostElement = document.createElement("div");
     dragGhostElement.className = "drag-ghost";
     dragGhostElement.classList.add(draggedPiece.color === "w" ? "white-piece" : "black-piece");
-    dragGhostElement.textContent = pieces[draggedPiece.color + draggedPiece.type];
+    setPieceContent(dragGhostElement, draggedPiece);
 
     const originSquare = getSquareElement(dragFromSquare);
     dragGhostElement.style.fontSize = originSquare ? window.getComputedStyle(originSquare).fontSize : "46px";
@@ -5705,6 +5845,43 @@ document.addEventListener("DOMContentLoaded", function () {
     return Boolean(piece && piece.type === "p" && ((piece.color === "w" && targetRank === "8") || (piece.color === "b" && targetRank === "1")));
   }
 
+  function clampNumber(value, min, max) {
+    return Math.min(Math.max(value, min), max);
+  }
+
+  function positionPromotionPicker(targetSquare) {
+    if (!promotionModal || !promotionPicker || !board || !targetSquare) {
+      return;
+    }
+
+    const boardRect = board.getBoundingClientRect();
+    const containerRect = promotionModal.getBoundingClientRect();
+    const position = squareToDisplay(targetSquare);
+    const squareSize = boardRect.width / 8;
+    const squareLeft = boardRect.left - containerRect.left + position.col * squareSize;
+    const squareTop = boardRect.top - containerRect.top + position.row * squareSize;
+    const boardLeft = boardRect.left - containerRect.left;
+    const boardTop = boardRect.top - containerRect.top;
+    const boardRight = boardLeft + boardRect.width;
+    const boardBottom = boardTop + boardRect.height;
+    const gap = Math.max(4, Math.min(8, squareSize * 0.12));
+    const pickerWidth = promotionPicker.offsetWidth || 260;
+    const pickerHeight = promotionPicker.offsetHeight || 72;
+    const squareCenterX = squareLeft + squareSize / 2;
+    const squareCenterY = squareTop + squareSize / 2;
+    const preferBelow = squareCenterY < boardTop + boardRect.height / 2;
+    const minLeft = boardLeft + 4;
+    const maxLeft = boardRight - pickerWidth - 4;
+    const minTop = boardTop + 4;
+    const maxTop = boardBottom - pickerHeight - 4;
+    const preferredTop = preferBelow ? squareTop + squareSize + gap : squareTop - pickerHeight - gap;
+    const left = clampNumber(squareCenterX - pickerWidth / 2, minLeft, Math.max(minLeft, maxLeft));
+    const top = clampNumber(preferredTop, minTop, Math.max(minTop, maxTop));
+
+    promotionPicker.style.left = left + "px";
+    promotionPicker.style.top = top + "px";
+  }
+
   function showPromotionPicker(from, to, options) {
     pendingPromotion = {
       from: from,
@@ -5716,10 +5893,11 @@ document.addEventListener("DOMContentLoaded", function () {
     options.forEach(function (option) {
       const piece = game.get(from);
       const button = document.createElement("button");
+      const promotionPiece = piece ? { color: piece.color, type: option.piece } : null;
 
       button.type = "button";
       button.title = t(option.labelKey);
-      button.textContent = pieces[piece.color + option.piece];
+      setPieceContent(button, promotionPiece);
       button.addEventListener("click", function () {
         const moveData = {
           from: pendingPromotion.from,
@@ -5737,12 +5915,22 @@ document.addEventListener("DOMContentLoaded", function () {
     });
 
     promotionModal.classList.remove("hidden");
+    requestAnimationFrame(function () {
+      positionPromotionPicker(to);
+    });
   }
 
   function hidePromotionPicker() {
     pendingPromotion = null;
     promotionModal.classList.add("hidden");
     promotionPicker.innerHTML = "";
+    promotionPicker.removeAttribute("style");
+  }
+
+  function repositionPromotionPicker() {
+    if (pendingPromotion && promotionModal && !promotionModal.classList.contains("hidden")) {
+      positionPromotionPicker(pendingPromotion.to);
+    }
   }
 
   function isLegalPremove(from, to, promotion) {
@@ -7342,7 +7530,7 @@ document.addEventListener("DOMContentLoaded", function () {
         square.dataset.square = name;
 
         if (piece) {
-          square.textContent = pieces[piece.color + piece.type];
+          setPieceContent(square, piece);
           square.classList.add(piece.color === "w" ? "white-piece" : "black-piece");
         }
 
@@ -7888,7 +8076,10 @@ document.addEventListener("DOMContentLoaded", function () {
     renderBoard();
   });
 
-  window.addEventListener("resize", drawAnnotations);
+  window.addEventListener("resize", function () {
+    drawAnnotations();
+    repositionPromotionPicker();
+  });
 
   document.addEventListener("keydown", function (event) {
     if (event.key === "Escape") {
@@ -8165,6 +8356,7 @@ document.addEventListener("DOMContentLoaded", function () {
   preloadGameSounds();
   applyTheme();
   applyBoardTheme(boardTheme);
+  applyPieceTheme(pieceTheme);
   updateLanguageUI();
   const restoredMainGameSession = restoreMainGameSession();
   const handledInviteRoom = handleOnlineInviteRoomParam();
