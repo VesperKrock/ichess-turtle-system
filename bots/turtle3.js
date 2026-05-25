@@ -3,57 +3,59 @@
 
   const DEBUG_TURTLE3_BOT = false;
 
-  const TURTLE3_CHECKMATE_SCORE = 100000;
-  const TURTLE3_ESCAPE_CHECK_BONUS = 650;
-  const TURTLE3_CHECK_BONUS = 95;
-  const TURTLE3_MATE_THREAT_BONUS = 260;
-  const TURTLE3_CAPTURE_HANGING_BONUS = 145;
-  const TURTLE3_PROFITABLE_TRADE_BONUS = 95;
-  const TURTLE3_QUEEN_BLUNDER_PENALTY = 1150;
-  const TURTLE3_ROOK_BLUNDER_PENALTY = 660;
-  const TURTLE3_MINOR_BLUNDER_PENALTY = 420;
-  const TURTLE3_OPENING_DEVELOPMENT_BONUS = 58;
-  const TURTLE3_CENTER_CONTROL_BONUS = 24;
-  const TURTLE3_CASTLING_BONUS = 230;
-  const TURTLE3_REPEATED_PIECE_PENALTY = 85;
-  const TURTLE3_EARLY_QUEEN_PENALTY = 95;
-  const TURTLE3_EARLY_ROOK_PENALTY = 85;
-  const TURTLE3_TEMPO_PRESSURE_BONUS = 70;
-  const TURTLE3_ENDGAME_KING_ACTIVITY_BONUS = 38;
-  const TURTLE3_RANDOM_NOISE_MAX = 16;
-  const TURTLE3_SAVE_QUEEN_BONUS = 760;
-  const TURTLE3_SAVE_ROOK_BONUS = 460;
-  const TURTLE3_SAVE_MINOR_BONUS = 250;
-  const TURTLE3_DANGER_SCORE_WINDOW = 14;
-  const TURTLE3_OPENING_STABILITY_BONUS = 42;
-  const TURTLE3_OPENING_BACKWARD_MOVE_PENALTY = 120;
-  const TURTLE3_OPENING_RETURN_HOME_PENALTY = 320;
-  const TURTLE3_OPENING_BISHOP_RETREAT_HOME_PENALTY = 260;
-  const TURTLE3_OPENING_RANDOM_WANDER_PENALTY = 90;
-  const TURTLE3_OPENING_UNDEVELOPMENT_PENALTY = 185;
-  const TURTLE3_OPENING_MINOR_DEVELOPMENT_BONUS = 120;
-  const TURTLE3_OPENING_SAFE_QUEEN_DEVELOPMENT_BONUS = 55;
-  const TURTLE3_OPENING_CASTLING_BONUS = 115;
-  const TURTLE3_OPENING_ROOK_ACTIVATION_BONUS = 52;
-  const TURTLE3_OPENING_CENTER_CONTROL_BONUS = 44;
-  const TURTLE3_OPENING_REPEATED_PIECE_PENALTY = 125;
-  const TURTLE3_OPENING_EARLY_QUEEN_PENALTY = 150;
-  const TURTLE3_OPENING_BLOCK_DEVELOPMENT_PENALTY = 95;
-  const TURTLE3_OPENING_EXTRA_PAWN_MOVE_PENALTY = 42;
-  const TURTLE3_OPENING_KNIGHT_RIM_PENALTY = 95;
-  const TURTLE3_OPENING_PREMATURE_PAWN_BREAK_PENALTY = 78;
-  const TURTLE3_EARLY_QUEEN_PRESSURE_BONUS = 110;
-  const TURTLE3_SCHOLAR_DEFENSE_BONUS = 220;
-  const TURTLE3_SLOW_OPENING_PRESSURE_BONUS = 85;
-  const TURTLE3_PREMATURE_QUEEN_TRADE_PENALTY = 85;
-  const TURTLE3_WINNING_ENDGAME_TRADE_BONUS = 70;
-  const TURTLE3_WINNING_ENDGAME_PASSED_PAWN_BONUS = 58;
-  const TURTLE3_WINNING_ENDGAME_KING_ACTIVITY_BONUS = 44;
-  const TURTLE3_WIN_QUEEN_BONUS = 960;
-  const TURTLE3_WIN_ROOK_BONUS = 640;
-  const TURTLE3_WIN_MINOR_BONUS = 290;
-  const TURTLE3_SAFE_CAPTURE_BONUS = 125;
-  const TURTLE3_RETURN_HOME_EMERGENCY_PENALTY = 140;
+  // Turtle 3 là bản "thi lên lớp": vẫn dùng scoring thủ công, nhưng có nhiều luật nhỏ
+  // để tránh lỗi khai cuộc, giữ quân quan trọng, tạo áp lực và chuyển sang kế hoạch tàn cuộc.
+  const TURTLE3_CHECKMATE_SCORE = 100000; // Điểm tuyệt đối cho nước chiếu hết; gặp là chọn ngay.
+  const TURTLE3_ESCAPE_CHECK_BONUS = 650; // Thưởng lớn cho nước giải quyết tình trạng đang bị chiếu.
+  const TURTLE3_CHECK_BONUS = 95; // Thưởng vừa phải cho nước tạo chiếu, tránh chiếu vô nghĩa lấn át chiến thuật thật.
+  const TURTLE3_MATE_THREAT_BONUS = 260; // Thưởng cho nước tạo đe dọa mate một nước ở lượt sau.
+  const TURTLE3_CAPTURE_HANGING_BONUS = 145; // Thưởng khi ăn quân đối thủ đang treo, vì đây thường là vật chất miễn phí.
+  const TURTLE3_PROFITABLE_TRADE_BONUS = 95; // Thưởng trao đổi có lời: quân rẻ ăn quân đắt.
+  const TURTLE3_QUEEN_BLUNDER_PENALTY = 1150; // Phạt cực nặng nếu tự làm Hậu nguy hiểm.
+  const TURTLE3_ROOK_BLUNDER_PENALTY = 660; // Phạt nặng nếu tự treo Xe hoặc để Xe vào trao đổi xấu.
+  const TURTLE3_MINOR_BLUNDER_PENALTY = 420; // Phạt cho Mã/Tượng bị treo; thấp hơn Hậu/Xe nhưng vẫn đủ lớn.
+  const TURTLE3_OPENING_DEVELOPMENT_BONUS = 58; // Thưởng nền cho phát triển quân nhẹ trong khai cuộc.
+  const TURTLE3_CENTER_CONTROL_BONUS = 24; // Điểm kiểm soát trung tâm, dùng cho cả khai cuộc và trung cuộc.
+  const TURTLE3_CASTLING_BONUS = 230; // Nhập thành rất quan trọng: an toàn Vua và nối Xe.
+  const TURTLE3_REPEATED_PIECE_PENALTY = 85; // Phạt đi lại cùng một quân khi chưa có lý do chiến thuật.
+  const TURTLE3_EARLY_QUEEN_PENALTY = 95; // Phạt Hậu ra sớm nếu không bắt quân hay tạo áp lực rõ.
+  const TURTLE3_EARLY_ROOK_PENALTY = 85; // Phạt Xe chạy ngang hàng đầu quá sớm.
+  const TURTLE3_TEMPO_PRESSURE_BONUS = 70; // Thưởng tempo khi vừa phát triển vừa tấn công hoặc gây ép đối thủ.
+  const TURTLE3_ENDGAME_KING_ACTIVITY_BONUS = 38; // Tàn cuộc cần Vua hoạt động hơn, không chỉ đứng nhà.
+  const TURTLE3_RANDOM_NOISE_MAX = 16; // Nhiễu nhỏ để bot không lặp y hệt khi các nước gần ngang điểm.
+  const TURTLE3_SAVE_QUEEN_BONUS = 760; // Thưởng cứu Hậu khỏi nguy hiểm.
+  const TURTLE3_SAVE_ROOK_BONUS = 460; // Thưởng cứu Xe khỏi nguy hiểm.
+  const TURTLE3_SAVE_MINOR_BONUS = 250; // Thưởng cứu Mã/Tượng khỏi nguy hiểm.
+  const TURTLE3_DANGER_SCORE_WINDOW = 14; // Khi có nguy hiểm, chỉ random trong cửa sổ rất hẹp quanh nước tốt nhất.
+  const TURTLE3_OPENING_STABILITY_BONUS = 42; // Thưởng phát triển ổn định khi có đe dọa nhẹ chưa cần xử lý gấp.
+  const TURTLE3_OPENING_BACKWARD_MOVE_PENALTY = 120; // Phạt quân nhẹ lùi trong khai cuộc nếu không cần thiết.
+  const TURTLE3_OPENING_RETURN_HOME_PENALTY = 320; // Phạt mạnh việc đưa quân đã phát triển quay về nhà.
+  const TURTLE3_OPENING_BISHOP_RETREAT_HOME_PENALTY = 260; // Tượng quay về nhà thường làm nghẽn phát triển, nên phạt riêng.
+  const TURTLE3_OPENING_RANDOM_WANDER_PENALTY = 90; // Phạt đi lang thang cùng quân khi không tạo phát triển/trung tâm/áp lực.
+  const TURTLE3_OPENING_UNDEVELOPMENT_PENALTY = 185; // Phạt "không phát triển" trong khai cuộc khi không có tình huống khẩn cấp.
+  const TURTLE3_OPENING_MINOR_DEVELOPMENT_BONUS = 120; // Thưởng mạnh cho Mã/Tượng ra ô tự nhiên.
+  const TURTLE3_OPENING_SAFE_QUEEN_DEVELOPMENT_BONUS = 55; // Cho phép Hậu ra nếu đủ quân nhẹ và ô đến an toàn.
+  const TURTLE3_OPENING_CASTLING_BONUS = 115; // Thưởng nhập thành trong bộ luật khai cuộc riêng.
+  const TURTLE3_OPENING_ROOK_ACTIVATION_BONUS = 52; // Sau nhập thành, Xe ra cột trung tâm là kế hoạch hợp lý.
+  const TURTLE3_OPENING_CENTER_CONTROL_BONUS = 44; // Thưởng riêng cho kiểm soát trung tâm ở khai cuộc.
+  const TURTLE3_OPENING_REPEATED_PIECE_PENALTY = 125; // Phạt lặp quân trong khai cuộc mạnh hơn phạt chung.
+  const TURTLE3_OPENING_EARLY_QUEEN_PENALTY = 150; // Hậu ra sớm ở khai cuộc bị phạt mạnh hơn trung cuộc.
+  const TURTLE3_OPENING_BLOCK_DEVELOPMENT_PENALTY = 95; // Phạt nước làm kẹt Tượng/Mã còn ở nhà.
+  const TURTLE3_OPENING_EXTRA_PAWN_MOVE_PENALTY = 42; // Phạt đi tốt biên/phụ khi quân nhẹ chưa phát triển.
+  const TURTLE3_OPENING_KNIGHT_RIM_PENALTY = 95; // Mã ra biên thường yếu và ít kiểm soát trung tâm.
+  const TURTLE3_OPENING_PREMATURE_PAWN_BREAK_PENALTY = 78; // Phạt phá tốt sớm khi chưa đủ phát triển.
+  const TURTLE3_EARLY_QUEEN_PRESSURE_BONUS = 110; // Thưởng nước đuổi/đánh Hậu ra sớm của đối thủ.
+  const TURTLE3_SCHOLAR_DEFENSE_BONUS = 220; // Thưởng phòng thủ motif Scholar mate quanh f2/f7.
+  const TURTLE3_SLOW_OPENING_PRESSURE_BONUS = 85; // Nếu đối thủ khai cuộc chậm, thưởng chiếm trung tâm hoặc ép Hậu.
+  const TURTLE3_PREMATURE_QUEEN_TRADE_PENALTY = 85; // Tránh đổi Hậu quá sớm khi chưa có lợi ích rõ.
+  const TURTLE3_WINNING_ENDGAME_TRADE_BONUS = 70; // Khi đang hơn chất ở tàn cuộc, đổi quân thường tốt.
+  const TURTLE3_WINNING_ENDGAME_PASSED_PAWN_BONUS = 58; // Thưởng đẩy tốt khi đang hơn lớn, hướng tới phong cấp.
+  const TURTLE3_WINNING_ENDGAME_KING_ACTIVITY_BONUS = 44; // Khi hơn chất, Vua tiến lên hỗ trợ chuyển hóa lợi thế.
+  const TURTLE3_WIN_QUEEN_BONUS = 960; // Thưởng cực lớn khi thắng Hậu.
+  const TURTLE3_WIN_ROOK_BONUS = 640; // Thưởng lớn khi thắng Xe.
+  const TURTLE3_WIN_MINOR_BONUS = 290; // Thưởng khi thắng Mã/Tượng.
+  const TURTLE3_SAFE_CAPTURE_BONUS = 125; // Bắt quân mà quân mình không nguy hiểm thì đáng tin hơn.
+  const TURTLE3_RETURN_HOME_EMERGENCY_PENALTY = 140; // Phạt thêm nếu quay về nhà mà không có ngoại lệ khẩn cấp.
 
   function getContext() {
     if (!window.Turtle3BotContext) {
@@ -64,6 +66,8 @@
   }
 
   function getTurtle3Vision() {
+    // Turtle 3 mượn một số "thị giác" của BeeVision nếu có sẵn để nhận ra quân che chắn.
+    // Nếu thiếu helper này thì bot vẫn chạy, chỉ bỏ qua lớp phạt pin/shield nâng cao.
     if (typeof window !== "undefined" && window.BeeVision) {
       return window.BeeVision;
     }
@@ -74,6 +78,7 @@
   function evaluateTurtle3PinShieldExposure(chessGame, move, color) {
     const vision = getTurtle3Vision();
     if (vision && typeof vision.evaluateMoveExposesValuableBehindShield === "function") {
+      // Guard này giúp bot tránh kéo quân đang che Hậu/Xe/Vua phía sau rồi để lộ mục tiêu lớn.
       return vision.evaluateMoveExposesValuableBehindShield(chessGame, move, color);
     }
 
@@ -148,6 +153,8 @@
       return false;
     }
 
+    // Hàm này cố ý kiểm tra theo hình đi của quân, không hỏi "nước có hợp lệ không".
+    // Bot cần biết quân đang kiểm soát ô nào để đánh giá treo quân và phòng thủ.
     if (piece.type === "p") {
       const direction = piece.color === "w" ? 1 : -1;
       return absFile === 1 && rankDelta === direction;
@@ -248,6 +255,8 @@
       const responseType = classifyTurtle3CheckResponse(game, item.move, botColor, checkingPieces);
       let bonus = 0;
 
+      // Khi bị chiếu, bot ưu tiên thứ tự rất thực dụng:
+      // bắt quân chiếu nếu được, chặn đường chiếu, rồi mới chạy Vua.
       if (responseType === "CAPTURE_CHECKER") {
         bonus += 9000 + (ctx.pieceValues[item.move.captured] || 0) * 8;
       } else if (responseType === "BLOCK_CHECK") {
@@ -334,6 +343,8 @@
     const badTrade = attackerCount > 0 && weakestAttackerValue < pieceValue && defenderCount <= attackerCount;
     const actuallyInDanger = hanging || underDefended || badTrade;
 
+    // Threat profile gom nhiều cách hiểu "nguy hiểm" vào một object:
+    // treo hẳn, bị đánh nhiều hơn được bảo vệ, hoặc bị quân rẻ hơn đổi lời.
     return {
       attackers: attackers,
       defenders: defenders,
@@ -357,6 +368,7 @@
   }
 
   function blunderPenaltyForPiece(pieceType) {
+    // Phạt theo giá trị quân để Hậu/Xe được bảo vệ quyết liệt hơn quân nhẹ.
     if (pieceType === "q") {
       return TURTLE3_QUEEN_BLUNDER_PENALTY;
     }
@@ -373,6 +385,7 @@
   }
 
   function saveBonusForPiece(pieceType) {
+    // Điểm cứu quân tương ứng với độ đau khi mất quân đó.
     if (pieceType === "q") {
       return TURTLE3_SAVE_QUEEN_BONUS;
     }
@@ -391,6 +404,8 @@
   function isSeriousThreat(chessGame, item, color) {
     const profile = getThreatProfile(chessGame, item, color);
 
+    // Với Turtle 3, "bị tấn công" chưa chắc phải phản ứng.
+    // Chỉ khi profile cho thấy thật sự thiệt thì mới đẩy vào nhóm nguy hiểm.
     if (item.piece.type === "q" || item.piece.type === "r") {
       return profile.isActuallyInDanger;
     }
@@ -415,6 +430,7 @@
     const homeRank = color === "w" ? 1 : 8;
 
     if (move.captured || movingPiece.type === "k" || movingPiece.type === "q") {
+      // Bắt quân, Vua, Hậu là ngoại lệ; hàm này chỉ nhắm lỗi Mã/Tượng lùi vô cớ.
       return false;
     }
 
@@ -456,6 +472,8 @@
     let nonPawnMaterial = 0;
     let queens = 0;
 
+    // Tóm tắt vật chất dùng để đo phase. Không cần chính xác như engine,
+    // chỉ cần đủ biết khai cuộc/trung cuộc/tàn cuộc.
     rows.forEach(function (row) {
       row.forEach(function (piece) {
         if (!piece) {
@@ -517,15 +535,18 @@
       return 0;
     }
 
+    // Khi đang hơn chất, đổi quân giúp giảm rủi ro và đưa ván về thắng kỹ thuật.
     if (materialBalance >= 3 && move.captured && (move.piece === "p" || move.piece === "k" || move.piece === "r" || move.piece === "q")) {
       score += TURTLE3_WINNING_ENDGAME_TRADE_BONUS;
     }
 
+    // Hơn nhiều thì tốt tiến lên có giá trị lớn hơn vì có cơ hội phong cấp.
     if (materialBalance >= 5 && movingPiece.type === "p") {
       const advance = color === "w" ? Number(move.to[1]) - Number(move.from[1]) : Number(move.from[1]) - Number(move.to[1]);
       score += Math.max(0, advance) * TURTLE3_WINNING_ENDGAME_PASSED_PAWN_BONUS;
     }
 
+    // Vua tàn cuộc cần tham chiến; khi chưa hơn rõ thì chỉ thưởng nhẹ để tránh lao Vua quá tay.
     if (movingPiece.type === "k") {
       score += materialBalance >= 3 ? TURTLE3_WINNING_ENDGAME_KING_ACTIVITY_BONUS : Math.round(TURTLE3_WINNING_ENDGAME_KING_ACTIVITY_BONUS * 0.35);
     }
@@ -541,6 +562,8 @@
     const side = game.turn();
     const developedMinors = countDevelopedMinorPieces(game, side);
 
+    // Phase quyết định bộ luật nào nặng hơn:
+    // khai cuộc ưu tiên phát triển, tàn cuộc ưu tiên Vua/tốt/đổi quân.
     if (summary.queens === 0 || summary.nonPawnMaterial <= 18 || summary.pieceCount <= 12) {
       return "endgame";
     }
@@ -610,6 +633,8 @@
     const queen = queenInfo.queen;
     const bishops = findPieces(chessGame, opponentColor, ["b"]);
 
+    // Motif Scholar mate: Hậu và Tượng cùng nhìn f2/f7.
+    // Bot không cần biết tên thế trận, chỉ cần nhận ra điểm yếu này để phòng thủ.
     if (!queen || !doesPieceAttackSquare(chessGame, queen.square, targetSquare)) {
       return false;
     }
@@ -655,6 +680,8 @@
       return false;
     }
 
+    // Nếu đối thủ đưa Hậu ra sớm, phát triển chậm, hoặc đi lặp quân,
+    // Turtle 3 được phép chơi chủ động hơn bằng trung tâm/tempo.
     return opponentQueenInfo.developedEarly || opponentMinorDevelopment < 2 || samePieceRepeats > 0;
   }
 
@@ -674,6 +701,8 @@
       return move.piece === "q";
     }).length;
 
+    // Profile khai cuộc là trạng thái gọn để nhiều rule cùng dùng,
+    // tránh mỗi rule tự đọc history/FEN rồi lệch nhau.
     return {
       fullmoveNumber: Number(chessGame.fen().split(" ")[5]) || 1,
       minorDevelopmentCount: getMinorDevelopmentCount(chessGame, color),
@@ -702,6 +731,8 @@
   }
 
   function hasOpeningEmergencyException(positionInfo) {
+    // Ngoại lệ khẩn cấp cho phép phá nguyên tắc khai cuộc:
+    // đang bị chiếu, có Scholar danger, quân lớn nguy hiểm, hoặc có vật chất lớn để ăn.
     return Boolean(
       positionInfo.botWasInCheck ||
       positionInfo.scholarDangerBefore ||
@@ -731,6 +762,8 @@
       return false;
     }
 
+    // Một quân đã đi rồi mà lại đi tiếp nhưng không phát triển/trung tâm/ép Hậu
+    // thì thường chỉ là "đi cho có", nên bị phạt.
     if (doesMoveDevelopMinor(chessGame, move, color) || doesMoveControlCenter(chessGame, move, color) || isEarlyQueenPressureMove(move, color)) {
       return false;
     }
@@ -749,6 +782,7 @@
       return false;
     }
 
+    // Danh sách ô phát triển được cố tình hẹp để Turtle 3 học các ô tự nhiên trước.
     if (movingPiece.type === "n") {
       return color === "w" ? ["f3", "c3", "d2"].includes(move.to) : ["f6", "c6", "d7"].includes(move.to);
     }
@@ -822,6 +856,8 @@
       return false;
     }
 
+    // Giả lập nước đi rồi kiểm tra nó có tự nhốt Tượng/Mã nhà mình không.
+    // Đây là lớp chống các nước Hậu/Tốt làm bí đường quân nhẹ.
     return applyMoveForScore(move, function () {
       const homeKnightB1 = chessGame.get(color === "w" ? "b1" : "b8");
       const homeKnightG1 = chessGame.get(color === "w" ? "g1" : "g8");
@@ -849,6 +885,7 @@
     }
 
     if (["d", "e"].includes(move.from[0])) {
+      // Tốt trung tâm là ngoại lệ: thường phục vụ tranh trung tâm nên không bị coi là thừa.
       return false;
     }
 
@@ -875,6 +912,7 @@
     }
 
     if (positionInfo.botWasInCheck || positionInfo.importantDangersBefore.length || positionInfo.scholarDangerBefore) {
+      // Khi có chiến thuật/phòng thủ khẩn cấp, được phép đi lại cùng quân.
       return true;
     }
 
@@ -935,6 +973,7 @@
 
     let bonus = 0;
 
+    // Thưởng bắt quân theo bậc thang vật chất, để thắng Hậu/Xe nổi bật hơn ăn tốt.
     if (targetValue >= 9) {
       bonus += TURTLE3_WIN_QUEEN_BONUS;
     } else if (targetValue >= 5) {
@@ -954,6 +993,7 @@
     }
 
     if (postMoveThreatProfile && postMoveThreatProfile.isActuallyInDanger && targetValue <= movingValue) {
+      // Nếu bắt xong quân mình bị nguy và không ăn lời rõ, trừ để chống "tham ăn rồi mất lại".
       bonus -= 90 + (movingValue - targetValue) * 24;
     }
 
@@ -988,6 +1028,8 @@
       };
     }
 
+    // Các rule khai cuộc được cộng/trừ riêng để dễ debug: phát triển, trung tâm,
+    // nhập thành, không chặn quân, không lặp quân, không quay về nhà.
     if (doesMoveDevelopMinor(chessGame, move, positionInfo.botColor)) {
       score += TURTLE3_OPENING_MINOR_DEVELOPMENT_BONUS;
       reasons.push("develop-minor");
@@ -1044,6 +1086,7 @@
     }
 
     if (movedPieceCount > 0 && returnHome) {
+      // Quân đã phát triển mà quay về nhà là lỗi rất thường gặp, nên có phạt nhiều tầng.
       score -= TURTLE3_OPENING_RETURN_HOME_PENALTY;
       reasons.push("return-home");
 
@@ -1069,6 +1112,7 @@
     }
 
     if (!emergencyException && movedPieceCount > 0 && !doesMoveDevelopMinor(chessGame, move, positionInfo.botColor) && !doesMoveControlCenter(chessGame, move, positionInfo.botColor) && !doesMoveCastle(move) && positionInfo.stableThreatsBefore.length === 0) {
+      // Nếu không có việc gấp mà vẫn đi lại quân cũ, bot mất nhịp phát triển.
       score -= TURTLE3_OPENING_UNDEVELOPMENT_PENALTY;
       reasons.push("undevelopment");
     }
@@ -1107,12 +1151,14 @@
     });
 
     if (!appliedMove) {
+      // Không throw trong scoring; nước lỗi bị điểm âm vô cực để vòng chọn nước tiếp tục chạy.
       return -Infinity;
     }
 
     try {
       return callback(appliedMove);
     } finally {
+      // Undo bắt buộc để mọi nước ứng viên được chấm từ cùng một vị trí.
       game.undo();
     }
   }
@@ -1147,6 +1193,7 @@
     parts[1] = botColor;
 
     try {
+      // Đổi lượt trong FEN để hỏi: "sau nước này, bên bot có mate một nước không?"
       const threatGame = new Chess(parts.join(" "));
       return sideHasMateInOne(threatGame);
     } catch (error) {
@@ -1176,6 +1223,8 @@
       return "develop";
     }
 
+    // Intent là nhãn ý đồ cho nước đi. Nó không thay thế scoring chính,
+    // nhưng giúp thưởng thêm cho các nước có mục tiêu rõ như tạo mate threat.
     return applyMoveForScore(move, function () {
       const botColor = movingPiece.color;
       const opponentColor = ctx.oppositeColor(botColor);
@@ -1287,6 +1336,7 @@
     };
     let score = centerBonus(move.to);
 
+    // Tầng 1: vật chất và chiến thuật trực tiếp.
     if (move.captured) {
       score += targetValue * 38;
       score += tacticalCaptureBonus(move, movingValue, targetValue, targetWasHanging, postMoveThreatProfile);
@@ -1305,11 +1355,13 @@
     }
 
     if (shieldExposure.exposes) {
+      // Phạt nếu nước đi kéo mất quân che chắn làm lộ mục tiêu giá trị phía sau.
       score -= shieldExposure.penalty || 1200;
     }
 
     score += scoreTurtle3Intent(move);
 
+    // Tầng 2: luật khai cuộc. Các phạt ở đây chỉ mạnh khi chưa có nguy hiểm thật cần xử lý.
     if (phase === "opening" && isEarlyQueenPressureMove(move, botColor)) {
       score += TURTLE3_EARLY_QUEEN_PRESSURE_BONUS;
 
@@ -1332,6 +1384,7 @@
       }
 
       if (!importantDangersBefore.length && (moveFlagIncludes(move, "k") || moveFlagIncludes(move, "q"))) {
+        // Trung tâm mở thì nhập thành càng cấp thiết hơn, nên cộng thêm.
         score += TURTLE3_CASTLING_BONUS + (openCenterFiles >= 2 ? 45 : 0);
       }
 
@@ -1360,6 +1413,7 @@
       }
 
       if (scholarDangerBefore) {
+        // Nếu đang có motif Scholar mate, thưởng nước làm motif đó biến mất.
         score += applyMoveForScore(move, function () {
           return detectScholarMateThreat(game, botColor) ? 0 : TURTLE3_SCHOLAR_DEFENSE_BONUS;
         });
@@ -1387,10 +1441,12 @@
         score += TURTLE3_CHECK_BONUS / 2;
       }
 
+      // Trung cuộc vẫn phạt quân nhẹ quay về nhà nếu có đường thoát khác hợp lý.
       if (["n", "b"].includes(move.piece) && isMoveReturningHome(move, botColor) && !hasReturnHomeEmergencyException(positionInfo) && hasReasonableNonHomeEscape(game, move, botColor)) {
         score -= TURTLE3_OPENING_RETURN_HOME_PENALTY + TURTLE3_RETURN_HOME_EMERGENCY_PENALTY;
       }
     } else {
+      // Tàn cuộc dùng kế hoạch riêng: Vua hoạt động, đẩy tốt khi hơn, đổi quân khi đang thắng.
       score += evaluateTurtle3EndgamePlan(game, move, botColor);
 
       if (movingPiece.type === "k") {
@@ -1413,6 +1469,7 @@
       });
       const saveValue = Math.max(saveBonusForPiece(threat.piece.type), blunderPenaltyForPiece(threat.piece.type) * 0.65);
 
+      // Nếu trước nước đi có quân quan trọng nguy hiểm, thưởng cho hành động cứu hoặc bắt kẻ tấn công.
       if (movesThreatenedPiece) {
         score += saveValue;
       }
@@ -1428,6 +1485,7 @@
       const opponentMateInOne = sideHasMateInOne(game);
       let afterScore = 0;
 
+      // Tầng 3: hậu quả sau nước đi. Đây là lớp chống blunder chính của Turtle 3.
       if (game.in_checkmate()) {
         return TURTLE3_CHECKMATE_SCORE;
       }
@@ -1441,6 +1499,7 @@
       }
 
       if (opponentMateInOne && !game.in_checkmate()) {
+        // Nếu sau nước này đối thủ có mate một nước, phạt gần như tuyệt đối.
         afterScore -= TURTLE3_CHECKMATE_SCORE / 2;
       }
 
@@ -1491,6 +1550,8 @@
     const candidates = scoredMoves.slice(0, poolSize).filter(function (item) {
       return item.score >= bestScore - scoreWindow;
     });
+    // Random chỉ nằm trong nhóm gần điểm tốt nhất. Khi đang thắng tàn cuộc, nhiễu rất nhỏ
+    // để bot không tự phá kỹ thuật chuyển hóa.
     const noisyCandidates = candidates.map(function (item) {
       return {
         move: item.move,
@@ -1509,6 +1570,8 @@
 
   function openingBookSans(history) {
     const key = history.map(normalizeSan).join(" ");
+    // Book nhẹ chỉ gợi ý những nhánh khai cuộc cơ bản. Bên dưới vẫn lọc lại bằng safety,
+    // nên book không được phép ép bot đi nước làm treo quân.
     const book = {
       "": ["e4"],
       "e4": ["e5"],
@@ -1586,6 +1649,7 @@
     });
 
     if (directCandidates.length) {
+      // Nước có trong book vẫn phải qua rule khai cuộc và kiểm tra nguy hiểm sau nước đi.
       return directCandidates.filter(function (item) {
         const move = item.move;
         const positionInfo = {
@@ -1633,6 +1697,8 @@
       const openingRules = evaluateTurtle3OpeningRules(game, item.move, positionInfo);
 
       if (!movingPiece || movingPiece.type === "q" || openingRules.score <= -90) {
+        // Khi hết nhánh book trực tiếp, chỉ nhận các nước "nhẹ": không dùng Hậu sớm,
+        // không vi phạm rule khai cuộc nặng.
         return false;
       }
 
@@ -1699,10 +1765,12 @@
     }
 
     if (scoredMoves[0].score >= TURTLE3_CHECKMATE_SCORE) {
+      // Mate rõ ràng thì chọn ngay, không dùng book hay random.
       return scoredMoves[0].move;
     }
 
     if (game.in_check()) {
+      // Khi bị chiếu, dùng bộ chọn riêng để ưu tiên bắt quân chiếu/chặn chiếu/chạy Vua.
       return chooseTurtle3CheckResponse(scoredMoves) || scoredMoves[0].move;
     }
 
@@ -1715,10 +1783,12 @@
     });
 
     if (tacticalMaterialMoves.length) {
+      // Nếu có chiến thuật thắng vật chất rõ, chọn trước cả book khai cuộc.
       return tacticalMaterialMoves[0].move;
     }
 
     if (importantPieceDangers.length || openingDanger) {
+      // Có nguy hiểm thật thì giới hạn random cực hẹp để vẫn xử lý đúng mà không quá máy móc.
       const close = scoredMoves.filter(function (item) {
         return item.score >= scoredMoves[0].score - TURTLE3_DANGER_SCORE_WINDOW;
       }).slice(0, 2);
@@ -1730,6 +1800,7 @@
       const bookMove = chooseTurtle3OpeningBookMove(scoredMoves);
 
       if (bookMove) {
+        // Book chỉ dùng khi không có nguy hiểm và nước book vẫn qua các bộ lọc an toàn.
         return bookMove;
       }
     }

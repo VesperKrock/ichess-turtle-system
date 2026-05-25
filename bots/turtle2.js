@@ -3,25 +3,30 @@
 
   const DEBUG_TURTLE2_BOT = false;
 
-  const TURTLE2_CHECKMATE_SCORE = 100000;
-  const TURTLE2_CHECK_BONUS = 70;
-  const TURTLE2_ESCAPE_CHECK_BONUS = 500;
-  const TURTLE2_CAPTURE_HANGING_BONUS = 120;
-  const TURTLE2_PROFITABLE_TRADE_BONUS = 85;
-  const TURTLE2_QUEEN_BLUNDER_PENALTY = 1100;
-  const TURTLE2_ROOK_BLUNDER_PENALTY = 620;
-  const TURTLE2_BISHOP_BLUNDER_PENALTY = 240;
-  const TURTLE2_KNIGHT_BLUNDER_PENALTY = 240;
-  const TURTLE2_MINOR_PIECE_UNDER_ATTACK_PENALTY = 95;
-  const TURTLE2_MINOR_PIECE_SAVE_BONUS = 125;
-  const TURTLE2_QUEEN_SAVE_BONUS = 760;
-  const TURTLE2_ROOK_SAVE_BONUS = 430;
-  const TURTLE2_CASTLING_BONUS = 150;
-  const TURTLE2_EN_PASSANT_BONUS = 55;
-  const TURTLE2_RANDOM_NOISE_MAX = 12;
-  const TURTLE2_OPENING_RANDOMNESS = 34;
-  const TURTLE2_TOP_MOVE_POOL_SIZE = 5;
+  // Turtle 2 nâng cấp từ Turtle 1 bằng cách nhìn rõ hơn chuyện "quân đang treo",
+  // "quân bị đe dọa nghiêm trọng", và hậu quả sau khi thử đi một nước thật.
+  // Các điểm dưới đây không phải engine sâu; chúng là luật ưu tiên để bot ít blunder hơn.
+  const TURTLE2_CHECKMATE_SCORE = 100000; // cộng điểm cực cao cho nước đi dẫn đến chiếu hết
+  const TURTLE2_CHECK_BONUS = 70; // cộng điểm nếu nước đi tạo ra chiếu
+  const TURTLE2_ESCAPE_CHECK_BONUS = 500; // cộng điểm lớn nếu nước đi giúp thoát khỏi chiếu
+  const TURTLE2_CAPTURE_HANGING_BONUS = 120; // cộng điểm nếu nước đi bắt được quân đang bị đe dọa (treo) của đối phương
+  const TURTLE2_PROFITABLE_TRADE_BONUS = 85; // cộng điểm nếu nước đi dẫn đến trao đổi có lợi (bắt quân có giá trị cao hơn quân bị mất)
+  const TURTLE2_QUEEN_BLUNDER_PENALTY = 1100; // trừ điểm nếu nước đi khiến hậu bị đe dọa mà không có lợi ích rõ ràng
+  const TURTLE2_ROOK_BLUNDER_PENALTY = 620; // trừ điểm nếu nước đi khiến xe bị đe dọa mà không có lợi ích rõ ràng
+  const TURTLE2_BISHOP_BLUNDER_PENALTY = 240; // trừ điểm nếu nước đi khiến tượng bị đe dọa mà không có lợi ích rõ ràng
+  const TURTLE2_KNIGHT_BLUNDER_PENALTY = 240; // trừ điểm nếu nước đi khiến mã bị đe dọa mà không có lợi ích rõ ràng
+  const TURTLE2_MINOR_PIECE_UNDER_ATTACK_PENALTY = 95; // trừ điểm nếu nước đi khiến mã hoặc tượng bị đe dọa mà không có lợi ích rõ ràng
+  const TURTLE2_MINOR_PIECE_SAVE_BONUS = 125; // cộng điểm nếu nước đi giúp cứu mã hoặc tượng khỏi bị đe dọa
+  const TURTLE2_QUEEN_SAVE_BONUS = 760; // cộng điểm nếu nước đi giúp cứu hậu khỏi bị đe dọa
+  const TURTLE2_ROOK_SAVE_BONUS = 430; // cộng điểm nếu nước đi giúp cứu xe khỏi bị đe dọa
+  const TURTLE2_CASTLING_BONUS = 150; // cộng điểm nếu nước đi là một nước nhập thành
+  const TURTLE2_EN_PASSANT_BONUS = 55; // cộng điểm nếu nước đi là bắt tốt qua đường
+  const TURTLE2_RANDOM_NOISE_MAX = 12; // mức độ ngẫu nhiên tối đa để thêm vào điểm số của nước đi trong giai đoạn giữa và cuối trận để tránh bị lặp đi lặp lại cùng một nước đi
+  const TURTLE2_OPENING_RANDOMNESS = 34; // mức độ ngẫu nhiên tối đa để thêm vào điểm số của nước đi trong giai đoạn mở đầu để tạo ra nhiều nước đi đa dạng hơn
+  const TURTLE2_TOP_MOVE_POOL_SIZE = 5; // số lượng nước đi hàng đầu để xem xét khi chọn nước đi, áp dụng một cửa sổ điểm để lọc ra những nước đi có điểm số thấp hơn đáng kể so với nước đi tốt nhất
 
+  // Context là cầu nối sang bàn cờ thật và bảng giá trị quân. Guard này giúp lỗi load
+  // hiện ra rõ ràng thay vì bot âm thầm chọn sai.
   function getContext() {
     if (!window.Turtle2BotContext) {
       throw new Error("Turtle 2 bot context is not ready.");
@@ -69,6 +74,8 @@
     const target = coordsFromSquare(square);
     const pawnDirection = byColor === "w" ? 1 : -1;
 
+    // Tự tính ô bị tấn công thay vì dựa hoàn toàn vào nước hợp lệ của chess.js.
+    // Bot cần câu trả lời "quân nào đang nhìn ô này" để đánh giá treo quân sau giả lập.
     for (let i = 0; i < 2; i++) {
       const file = target.file + (i === 0 ? -1 : 1);
       const rank = target.rank - pawnDirection;
@@ -115,6 +122,7 @@
       { offsets: [[1, 1], [1, -1], [-1, 1], [-1, -1]], pieces: ["b", "q"] }
     ];
 
+    // Xe/Hậu/Tượng cần quét theo đường thẳng cho tới khi gặp quân chặn.
     for (let line = 0; line < sliderLines.length; line++) {
       for (let i = 0; i < sliderLines[line].offsets.length; i++) {
         let file = target.file + sliderLines[line].offsets[i][0];
@@ -143,6 +151,8 @@
   function isPieceHanging(chessGame, square, color) {
     const ctx = getContext();
     const opponentColor = ctx.oppositeColor(color);
+    // Quân "treo" là quân không được bên mình bảo vệ nhưng đang bị đối thủ đánh.
+    // Đây là tín hiệu đơn giản nhưng rất hữu ích để bot biết lúc nào nên ăn/cứu.
     return !isSquareAttacked(chessGame, square, color) && isSquareAttacked(chessGame, square, opponentColor);
   }
 
@@ -209,6 +219,8 @@
     const rows = chessGame.board();
     const attackers = [];
 
+    // Danh sách quân tấn công dùng để phân biệt đe dọa nhẹ và đe dọa thật.
+    // Ví dụ Hậu bị Tốt đánh nguy hiểm hơn Hậu bị Hậu đánh nếu có thể đổi ngang.
     rows.forEach(function (row, rowIndex) {
       row.forEach(function (piece, colIndex) {
         const from = boardArraySquare(rowIndex, colIndex);
@@ -233,6 +245,8 @@
     const rows = chessGame.board();
     const hangingPieces = [];
 
+    // Tìm các quân đang treo theo nhóm loại quân. Hàm này được gọi riêng cho Hậu/Xe
+    // và Mã/Tượng để trọng số cứu quân lớn nhỏ khác nhau.
     rows.forEach(function (row, rowIndex) {
       row.forEach(function (piece, colIndex) {
         if (!piece || piece.color !== color || !types.includes(piece.type)) {
@@ -286,6 +300,8 @@
     const pieceValues = ctx.pieceValues;
     const threatenedValue = pieceValues[threat.piece.type] || 0;
 
+    // Đe dọa nghiêm trọng là khi đối thủ có quân rẻ hơn hoặc Tốt đang đánh quân mình,
+    // hoặc quân đó đang treo. Như vậy bot không hoảng trước mọi nước "bị nhìn".
     return threat.attackers.some(function (attacker) {
       const attackerValue = pieceValues[attacker.piece.type] || 0;
       return attacker.piece.type === "p" || attackerValue <= threatenedValue;
@@ -295,10 +311,14 @@
   function isOpeningPhase(chessGame) {
     const historyLength = chessGame.history().length;
     const fullmoveNumber = Number(chessGame.fen().split(" ")[5]) || 1;
+    // Giai đoạn khai cuộc được định nghĩa rộng bằng số ply và fullmove,
+    // để bot còn ưu tiên phát triển quân trong vài nước đầu.
     return historyLength <= 12 || fullmoveNumber <= 6;
   }
 
   function blunderPenaltyForPiece(pieceType) {
+    // Bảng phạt theo giá trị chiến lược: Hậu nặng nhất, Xe sau đó,
+    // Mã/Tượng thấp hơn nhưng vẫn đủ đau để bot tránh tự treo.
     if (pieceType === "q") {
       return TURTLE2_QUEEN_BLUNDER_PENALTY;
     }
@@ -319,6 +339,7 @@
   }
 
   function saveBonusForPiece(pieceType) {
+    // Điểm thưởng cứu quân đi cùng bảng phạt blunder để bot biết ưu tiên chữa cháy.
     if (pieceType === "q") {
       return TURTLE2_QUEEN_SAVE_BONUS;
     }
@@ -369,16 +390,20 @@
     });
 
     if (!appliedMove) {
+      // Nước không áp dụng được bị coi là tệ nhất; không throw để vòng chấm điểm không gãy.
       return -Infinity;
     }
 
     try {
       return callback(appliedMove);
     } finally {
+      // Luôn undo để các lần chấm điểm sau nhìn đúng vị trí ban đầu.
       game.undo();
     }
   }
 
+  // Hàm chấm điểm trung tâm của Turtle 2: cộng điểm trước nước đi cho lợi ích dễ thấy,
+  // rồi giả lập nước đi để phạt hậu quả như treo quân, bị chiếu, hoặc bỏ lỡ cứu quân.
   function evaluateTurtle2Move(move) {
     const ctx = getContext();
     const game = ctx.game;
@@ -407,6 +432,8 @@
     });
     let score = centerBonus(move.to);
 
+    // Phần vật chất trực tiếp: bắt càng nhiều giá trị càng tốt, nhưng sẽ bị chỉnh lại
+    // nếu ô đến nguy hiểm hoặc quân bị đổi lỗ.
     if (move.captured) {
       score += targetValue * 35;
     }
@@ -424,10 +451,12 @@
     }
 
     if (moveFlagIncludes(move, "k") || moveFlagIncludes(move, "q")) {
+      // Nhập thành được thưởng rõ vì vừa an toàn Vua vừa nối Xe.
       score += TURTLE2_CASTLING_BONUS;
     }
 
     if (moveFlagIncludes(move, "e")) {
+      // Bắt tốt qua đường thường dễ bị bot bỏ qua nếu không có điểm riêng.
       score += TURTLE2_EN_PASSANT_BONUS;
     }
 
@@ -446,6 +475,7 @@
       });
       const saveBonus = saveBonusForPiece(threat.piece.type);
 
+      // Nếu Hậu/Xe đang treo, bot được thưởng khi tự chạy quân đó hoặc bắt quân đang đánh.
       if (movesThreatenedPiece) {
         score += saveBonus;
       }
@@ -493,6 +523,7 @@
       });
 
       if (movesThreatenedPiece) {
+        // Mã/Tượng bị đe dọa nhẹ thì chỉ thưởng nửa điểm; bị đe dọa thật thì thưởng đủ.
         score += isSeriousThreat(game, threat) ? TURTLE2_MINOR_PIECE_SAVE_BONUS : TURTLE2_MINOR_PIECE_SAVE_BONUS / 2;
       }
 
@@ -509,19 +540,23 @@
       const threatenedMinorPiecesAfter = findThreatenedPieces(game, botColor, ["b", "n"]);
       let afterScore = 0;
 
+      // Chiếu hết là điểm tuyệt đối, vượt qua mọi cân nhắc về treo quân.
       if (game.in_checkmate()) {
         return TURTLE2_CHECKMATE_SCORE;
       }
 
       if (botWasInCheck) {
+        // Nếu trước đó đang bị chiếu mà nước này hợp lệ, thưởng để bot ưu tiên thoát chiếu chắc chắn.
         afterScore += TURTLE2_ESCAPE_CHECK_BONUS;
       }
 
       if (game.in_check()) {
+        // Tạo chiếu có giá trị tempo, nhưng không quá cao để tránh chiếu vô nghĩa.
         afterScore += TURTLE2_CHECK_BONUS;
       }
 
       if (isSquareAttacked(game, move.to, opponentColor)) {
+        // Quân vừa đi tới ô bị đánh: phạt theo loại quân để tránh tự đặt quân vào bẫy.
         const movedPiecePenalty = blunderPenaltyForPiece(movingPiece.type);
         afterScore -= movedPiecePenalty || movingValue * 18;
       }
@@ -549,6 +584,7 @@
       hangingMajorPiecesBefore.forEach(function (threat) {
         const pieceStillThere = game.get(threat.square);
 
+        // Nếu sau nước đi quân từng treo không còn treo nữa, xem như đã giải quyết vấn đề.
         if (!pieceStillThere || pieceStillThere.color !== botColor || pieceStillThere.type !== threat.piece.type || !isPieceHanging(game, threat.square, botColor)) {
           afterScore += saveBonusForPiece(threat.piece.type);
         }
@@ -587,6 +623,7 @@
       });
 
       if (opponentKing) {
+        // Điểm nhỏ để khuyến khích quân tiến gần vùng Vua đối thủ, tạo áp lực nhẹ.
         afterScore += Math.max(0, 4 - Math.abs(coordsFromSquare(move.to).file - coordsFromSquare(opponentKing).file)) * 2;
       }
 
@@ -621,10 +658,12 @@
     }
 
     if (scoredMoves[0].score >= TURTLE2_CHECKMATE_SCORE) {
+      // Nếu có chiếu hết, chọn ngay, không random.
       return scoredMoves[0].move;
     }
 
     if (game.in_check()) {
+      // Khi đang bị chiếu, chọn nước điểm cao nhất để thoát nạn, không lấy pool ngẫu nhiên.
       return scoredMoves[0].move;
     }
 
@@ -644,10 +683,12 @@
     });
 
     if (urgentMajorPieces.length || freeMajorCapture) {
+      // Có Hậu/Xe nguy cấp hoặc quân lớn đối thủ treo thì chọn nước tốt nhất, tránh random phá chiến thuật.
       return scoredMoves[0].move;
     }
 
     if (urgentMinorPieces.length || seriousMinorThreats.length) {
+      // Mã/Tượng nguy cấp cũng khóa random, vì đây thường là bài học tránh mất quân.
       return scoredMoves[0].move;
     }
 
@@ -659,6 +700,8 @@
     const candidates = scoredMoves.slice(0, poolSize).filter(function (item) {
       return item.score >= bestScore - scoreWindow;
     });
+    // Khi không có tình huống bắt buộc, thêm nhiễu nhẹ để bot không luôn đi một nước giống nhau.
+    // Cửa sổ khai cuộc rộng hơn để tạo đa dạng, còn trung/cuối trận hẹp hơn để giữ chất lượng.
     const noisyCandidates = candidates.map(function (item) {
       return {
         move: item.move,
