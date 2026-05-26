@@ -2287,6 +2287,106 @@ Phase này chỉ thiết kế Online premove, chưa implement runtime, chưa s�
   - switch mode/reset interaction;
   - F5/reload.
 
+### ONLINE-PREMOVE-PSEUDOLEGAL-SETTING-FIX-1
+
+- Thêm setting `Premove` trong nhóm toolbar/settings, mặc định tắt và lưu bằng localStorage.
+- Setting này chỉ ảnh hưởng Online premove:
+  - tắt thì không queue premove;
+  - nếu đang có premove pending mà tắt setting thì clear ngay;
+  - Local 2 player, Bot và Replay vẫn không có premove.
+- Đổi bước đặt premove từ full legal validation sang pseudo-legal intent/shape validation:
+  - kiểm tra mode Online, đúng màu, chưa tới lượt, room đang chạy, chưa timeout/finished;
+  - kiểm tra target nằm trong bàn và hình dạng nước đi phù hợp với quân;
+  - không yêu cầu nước phải legal trên board hiện tại.
+- Pawn:
+  - cho đi thẳng 1 ô;
+  - cho đi thẳng 2 ô từ hàng xuất phát;
+  - cho ăn chéo 1 ô phía trước dù target hiện tại trống, có quân mình, hoặc có quân đối thủ;
+  - en passant không tự quyết định lúc đặt, chỉ validate khi execute.
+- Knight:
+  - cho shape chữ L, không quan tâm target hiện tại.
+- Bishop/Rook/Queen:
+  - cho đúng hướng chéo/ngang/dọc;
+  - không reject vì đường hiện tại đang bị chắn.
+- King:
+  - cho đi 1 ô quanh vua;
+  - không hỗ trợ castling premove trong phase này.
+- Promotion premove:
+  - tiếp tục mặc định queen như `ONLINE-PREMOVE-REAL-1`;
+  - không thêm picker promotion premove.
+- Execute vẫn giữ full legal validation bằng flow `makeMove(..., { skipPremove: true })` trên board mới:
+  - hợp lệ thì submit như move Online thường;
+  - bất hợp lệ thì clear;
+  - timeout vẫn ưu tiên trước premove;
+  - timer vẫn xử lý như nước thường.
+
+### ONLINE-ACTIVE-GAME-CONTROLS-GUARD-1
+
+- Guard nút `Bắt đầu / Áp dụng` và select `Chế độ` khi ván Online đang diễn ra.
+- Nếu handler bị gọi khi game Online active, không gọi `leaveRoom`, không reset board, không abandon room.
+- Hiển thị cảnh báo:
+  - VI: `Ván online đang diễn ra, hãy kết thúc ván trước.`
+  - EN: `An online game is in progress. Please finish it first.`
+- Chọn phương án disable control thay vì ẩn để tránh ảnh hưởng layout.
+- Không chặn các nút phòng cần thiết như `Thông tin bàn`, `Rời bàn`, `Chịu thua`, `Cầu hòa`.
+
+### ONLINE-ROOM-MEMBERSHIP-CONTROLS-GUARD-1
+
+- Mở rộng guard từ active game sang toàn bộ trạng thái đang ở trong Online room.
+- Khi `currentMode === "online"` và còn `roomCode` hiện tại, trừ trạng thái `left`/`abandoned`:
+  - disable select `Chế độ`;
+  - disable nút `Bắt đầu / Áp dụng`;
+  - guard handler để không tạo room mới, không gọi `leaveRoom`, không reset board.
+- Bao phủ:
+  - room waiting/chờ người chơi;
+  - room có hai người/ready;
+  - game started/running;
+  - game finished nhưng user chưa rời bàn.
+- Cảnh báo khi cố đổi mode:
+  - VI: `Bạn đang ở trong phòng online. Hãy rời bàn trước khi đổi chế độ.`
+  - EN: `You are in an online room. Leave the table before changing mode.`
+- Cảnh báo khi cố tạo/start flow mới:
+  - VI: `Bạn đang ở trong phòng online. Hãy rời bàn trước khi tạo bàn mới.`
+  - EN: `You are in an online room. Leave the table before creating a new one.`
+- Sau khi user bấm `Rời bàn` và room state được clear/current mode quay về local, controls enable lại theo logic cũ.
+- Không sửa SQL, Timer, Premove, Time Control proposal, hoặc các flow kết thúc ván.
+
+### ONLINE-PLAYER-BAR-MATERIAL-1
+
+- Phase này chỉ thêm material trực quan vào thanh player/clock Online.
+- Local/Bot vẫn giữ box `Chênh lệch quân` trong cột biên bản như hiện tại.
+- Material Online dùng cùng logic điểm hiện có:
+  - Pawn = 1.
+  - Knight/Bishop = 3.
+  - Rook = 5.
+  - Queen = 9.
+  - King không tính.
+- Nếu material cân bằng thì thanh player không hiện thêm thông tin để giữ sạch.
+- Nếu một bên hơn chất:
+  - bên hơn hiện `+<score>`;
+  - bên kém hiện `-<score>`;
+  - icon đi kèm dùng loại quân tương ứng với phần chênh lệch.
+- Icon trên thanh Online render bằng asset SVG iChess trong `assets/pieces/ichess`, không dùng Unicode glyph.
+- Material gắn theo màu quân `white`/`black`, không theo vị trí top/bottom, nên vẫn đúng khi flip board.
+- Không sửa Timer, Premove, proposal đổi thời gian, guard Online room, SQL, hoặc replay.
+
+### MATERIAL-PANEL-ASSETS-AND-ONLINE-QA-FINAL-LOCK-1
+
+- Box `Chênh lệch quân` ở cột biên bản vẫn giữ nguyên vị trí cho Local/Bot.
+- Phase này chỉ đổi phần hiển thị quân trong box từ glyph Unicode sang asset SVG iChess nhỏ.
+- Logic điểm, text `Trắng`/`Đen`/`Cân bằng`, dấu `+`/`-`, và vị trí box không đổi.
+- Asset dùng cùng helper `getIChessPieceAssetPath()` với đường dẫn `assets/pieces/ichess`.
+- Không chuyển Local/Bot sang material trên player bar.
+- Online player bar material giữ nguyên thiết kế phase trước.
+- QA final cần user kiểm tra lại:
+  - Online create/join/ready/start/F5/leave/guard.
+  - Timer preset/custom/timeout/rematch/F5.
+  - Proposal đổi thời gian accept/decline/expire.
+  - Premove setting, pseudo intent, execute, timeout ưu tiên.
+  - Online player bar material bằng asset.
+  - Local/Bot material panel bằng asset, không còn phụ thuộc font quân cờ.
+  - Mobile 390-430px và iPhone/Safari/Zalo WebView nếu có thiết bị thật.
+
 ## What Not To Touch In MVP
 
 - `chess.js`

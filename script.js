@@ -43,6 +43,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const flipButton = document.getElementById("flipButton");
   const soundButton = document.getElementById("soundButton");
   const legalMovesButton = document.getElementById("legalMovesButton");
+  const premoveButton = document.getElementById("premoveButton");
   const notationButton = document.getElementById("notationButton");
   const languageButton = document.getElementById("languageButton");
   const themeButton = document.getElementById("themeButton");
@@ -211,6 +212,7 @@ document.addEventListener("DOMContentLoaded", function () {
   let legalMovesEnabled = true;
   let turtle3LegalMovesEnabled = false;
   let soundEnabled = true;
+  let onlinePremoveEnabled = loadOnlinePremovePreference();
   let boardFlipped = false;
   let currentMode = "local";
   let playerColor = "w";
@@ -623,6 +625,10 @@ document.addEventListener("DOMContentLoaded", function () {
       onlineOwnTimeProposal: "Bạn đã đề xuất đổi thời gian thành {time}",
       onlineTimeProposalCountdown: "Còn {seconds} giây để phản hồi",
       onlineTimeChangeBlocked: "Không thể đổi thời gian khi ván đang diễn ra.",
+      onlineActiveGameGuard: "Ván online đang diễn ra, hãy kết thúc ván trước.",
+      onlineRoomModeGuard: "Bạn đang ở trong phòng online. Hãy rời bàn trước khi đổi chế độ.",
+      onlineRoomCreateGuard: "Bạn đang ở trong phòng online. Hãy rời bàn trước khi tạo bàn mới.",
+      onlineRoomControlsGuardTitle: "Rời bàn trước khi đổi chế độ",
       onlineTimeControlUpdated: "Đã đổi thời gian.",
       onlineTimeControlProposed: "Đã đề xuất đổi thời gian.",
       onlineTimeProposalDeclined: "Đã từ chối đổi thời gian.",
@@ -726,6 +732,8 @@ document.addEventListener("DOMContentLoaded", function () {
       notation: "Ký hiệu: {locale}",
       legalMovesOn: "Gợi ý nước: Bật",
       legalMovesOff: "Gợi ý nước: Tắt",
+      premoveOn: "Premove: Bật",
+      premoveOff: "Premove: Tắt",
       languageButton: "Ngôn ngữ: VI",
       invalidPremove: "Nước đi trước chưa hợp lệ",
       turtleKingLost: "Ôi mất Vua rồi :< Lần sau nhớ quan sát trước khi đi nha!",
@@ -816,6 +824,10 @@ document.addEventListener("DOMContentLoaded", function () {
       onlineOwnTimeProposal: "You proposed changing time to {time}",
       onlineTimeProposalCountdown: "{seconds} seconds left to respond",
       onlineTimeChangeBlocked: "Time control cannot be changed during the game.",
+      onlineActiveGameGuard: "An online game is in progress. Please finish it first.",
+      onlineRoomModeGuard: "You are in an online room. Leave the table before changing mode.",
+      onlineRoomCreateGuard: "You are in an online room. Leave the table before creating a new one.",
+      onlineRoomControlsGuardTitle: "Leave the table before changing mode",
       onlineTimeControlUpdated: "Time control updated.",
       onlineTimeControlProposed: "Time change proposed.",
       onlineTimeProposalDeclined: "Time change declined.",
@@ -919,6 +931,8 @@ document.addEventListener("DOMContentLoaded", function () {
       notation: "Notation: {locale}",
       legalMovesOn: "Hints: On",
       legalMovesOff: "Hints: Off",
+      premoveOn: "Premove: On",
+      premoveOff: "Premove: Off",
       languageButton: "Language: EN",
       invalidPremove: "Invalid premove",
       turtleKingLost: "Oh no, the King was captured :< Remember to observe before moving!",
@@ -1081,6 +1095,7 @@ document.addEventListener("DOMContentLoaded", function () {
     settingsButton: "C\u00e0i \u0111\u1eb7t",
     boardThemeShort: "B\u00e0n c\u1edd",
     legalMovesShort: "G\u1ee3i \u00fd",
+    premoveShort: "Premove",
     clearSavedShort: "X\u00f3a l\u01b0u"
   });
 
@@ -1088,6 +1103,7 @@ document.addEventListener("DOMContentLoaded", function () {
     settingsButton: "Settings",
     boardThemeShort: "Board",
     legalMovesShort: "Hints",
+    premoveShort: "Premove",
     clearSavedShort: "Clear save"
   });
 
@@ -1158,6 +1174,12 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     return themeConfig.assetBase + "/" + assetName;
+  }
+
+  function getIChessPieceAssetPath(color, pieceType) {
+    const pieceColor = color === "white" ? "w" : color === "black" ? "b" : color;
+    const assetName = ICHESS_PIECE_ASSETS[pieceColor + pieceType];
+    return assetName ? "assets/pieces/ichess/" + assetName : "";
   }
 
   function setPieceContent(container, piece) {
@@ -1410,6 +1432,7 @@ document.addEventListener("DOMContentLoaded", function () {
     setToolbarIconButton(soundButton, soundEnabled ? "\ud83d\udd0a" : "\ud83d\udd07", t("soundShort"), soundEnabled ? t("onShort") : t("offShort"), false, soundEnabled);
     setToolbarIconButton(languageButton, "", t("languageShort"), language === "vi" ? "VI" : "EN");
     setToolbarIconButton(themeButton, theme === "dark" ? "\u263e" : "\u2600", t("themeShort"), theme === "dark" ? t("darkShort") : t("lightShort"), false, theme === "dark");
+    setToolbarIconButton(premoveButton, "\u26a1", t("premoveShort"), onlinePremoveEnabled ? t("onShort") : t("offShort"), false, onlinePremoveEnabled);
     setToolbarIconButton(clearSavedMainGameButton, "\ud83d\uddd1", t("clearSavedShort"), "", true);
     if (settingsPopoverButton) {
       settingsPopoverButton.title = t("settingsButton");
@@ -1529,6 +1552,22 @@ document.addEventListener("DOMContentLoaded", function () {
       label: getOnlineTimeControlLabel(timeControl),
       initialTimeMs: timeControl.baseMinutes * 60 * 1000
     });
+  }
+
+  function loadOnlinePremovePreference() {
+    try {
+      return localStorage.getItem("ichessOnlinePremoveEnabled") === "true";
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function saveOnlinePremovePreference() {
+    try {
+      localStorage.setItem("ichessOnlinePremoveEnabled", onlinePremoveEnabled ? "true" : "false");
+    } catch (error) {
+      console.warn("Could not save premove preference:", error);
+    }
   }
 
   function getOnlineTimeControlPresetValue(control) {
@@ -2027,20 +2066,23 @@ document.addEventListener("DOMContentLoaded", function () {
     panel.classList.toggle("online-board-player--active", Boolean(room && room.clockRunningSide === colorKey && room.status === "active" && room.gameStarted));
     panel.classList.toggle("online-board-player--low-time", clockMs !== null && clockMs <= 30000 && room && room.clockRunningSide === colorKey);
 
-    if (clockMs === null) {
-      panel.textContent = label;
-      return;
-    }
-
     panel.innerHTML = "";
     const nameNode = document.createElement("span");
-    const clockNode = document.createElement("strong");
     nameNode.className = "online-board-player__name";
-    clockNode.className = "online-board-player__clock";
     nameNode.textContent = label;
-    clockNode.textContent = formatOnlineClockTime(clockMs);
     panel.appendChild(nameNode);
-    panel.appendChild(clockNode);
+
+    const materialNode = createOnlinePlayerMaterialNode(colorKey);
+    if (materialNode) {
+      panel.appendChild(materialNode);
+    }
+
+    if (clockMs !== null) {
+      const clockNode = document.createElement("strong");
+      clockNode.className = "online-board-player__clock";
+      clockNode.textContent = formatOnlineClockTime(clockMs);
+      panel.appendChild(clockNode);
+    }
   }
 
   function updateOnlineBoardPlayerLabels() {
@@ -3000,6 +3042,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const mode = modeSelect.value;
     const showBotDifficulty = mode === "bot";
     const showPlayerColor = mode !== "online";
+    const lockOnlineRoomControls = isInOnlineRoom();
 
     if (playerColorGroup) {
       playerColorGroup.style.display = showPlayerColor ? "" : "none";
@@ -3025,6 +3068,15 @@ document.addEventListener("DOMContentLoaded", function () {
       botDifficultySelect.disabled = true;
     } else {
       botDifficultySelect.disabled = false;
+    }
+
+    if (modeSelect) {
+      modeSelect.disabled = lockOnlineRoomControls;
+      modeSelect.title = lockOnlineRoomControls ? t("onlineRoomControlsGuardTitle") : "";
+    }
+    if (applySettingsButton) {
+      applySettingsButton.disabled = lockOnlineRoomControls;
+      applySettingsButton.title = lockOnlineRoomControls ? t("onlineRoomCreateGuard") : "";
     }
 
     updateLegalMovesButtonText(mode);
@@ -3162,7 +3214,7 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
-    [soundButton, languageButton, flipButton, themeButton, boardThemeAnchor, legalMovesButton, clearSavedMainGameButton].forEach(function (control) {
+    [soundButton, languageButton, flipButton, themeButton, boardThemeAnchor, legalMovesButton, premoveButton, clearSavedMainGameButton].forEach(function (control) {
       if (control && control.parentElement !== settingsPopoverPanel) {
         settingsPopoverPanel.appendChild(control);
       }
@@ -5653,6 +5705,28 @@ document.addEventListener("DOMContentLoaded", function () {
     return null;
   }
 
+  function isOnlineActiveGameInProgress() {
+    const room = getOnlineRoomSnapshot();
+
+    return Boolean(isOnlineMode() &&
+      room &&
+      room.backend === "supabase" &&
+      room.status === "active" &&
+      room.gameStarted &&
+      room.status !== "finished" &&
+      !getOnlineGameOverInfoFromRoom(room));
+  }
+
+  function isInOnlineRoom() {
+    const room = getOnlineRoomSnapshot();
+
+    return Boolean(isOnlineMode() &&
+      room &&
+      room.roomCode &&
+      room.status !== "left" &&
+      room.status !== "abandoned");
+  }
+
   function shouldBlockOnlineMoveUntilStarted() {
     const room = getOnlineRoomSnapshot();
     return isOnlineMode() && room && room.backend === "supabase" && !room.gameStarted;
@@ -5670,7 +5744,7 @@ document.addEventListener("DOMContentLoaded", function () {
       allowKingCapture: isTurtle1Mode(),
       showLegalMoves: !legalMovesLockedOff && showLegalMoves,
       useCheckRules: !isTurtle1Mode(),
-      premoveEnabled: isOnlineMode()
+      premoveEnabled: isOnlineMode() && onlinePremoveEnabled
     };
   }
 
@@ -7171,6 +7245,16 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function applyGameSettings() {
+    if (isInOnlineRoom()) {
+      if (modeSelect) {
+        modeSelect.value = "online";
+      }
+      showTemporaryStatus("onlineRoomCreateGuard", null, 1800);
+      setApplySettingsPending(false);
+      updateModeControls();
+      return;
+    }
+
     cancelPendingBee3Move();
     currentMode = normalizeSelectableMode(modeSelect.value);
     if (currentMode === "online") {
@@ -7325,6 +7409,7 @@ document.addEventListener("DOMContentLoaded", function () {
       snapshot.status === "active" &&
       snapshot.gameStarted &&
       snapshot.localSide &&
+      onlinePremoveEnabled &&
       !snapshot.flaggedSide &&
       !onlineMoveSubmitLocked &&
       !onlinePremoveSubmitting &&
@@ -7342,6 +7427,55 @@ document.addEventListener("DOMContentLoaded", function () {
     return Boolean(canQueueOnlinePremove(room) && piece && localColor && piece.color === localColor);
   }
 
+  function getSquareCoords(square) {
+    if (typeof square !== "string" || !/^[a-h][1-8]$/.test(square)) {
+      return null;
+    }
+    return {
+      file: square.charCodeAt(0) - 97,
+      rank: Number(square[1])
+    };
+  }
+
+  function isPremoveIntentShape(piece, from, to) {
+    const fromCoords = getSquareCoords(from);
+    const toCoords = getSquareCoords(to);
+
+    if (!piece || !fromCoords || !toCoords || from === to) {
+      return false;
+    }
+
+    const fileDelta = toCoords.file - fromCoords.file;
+    const rankDelta = toCoords.rank - fromCoords.rank;
+    const absFile = Math.abs(fileDelta);
+    const absRank = Math.abs(rankDelta);
+
+    if (piece.type === "p") {
+      const direction = piece.color === "w" ? 1 : -1;
+      const startRank = piece.color === "w" ? 2 : 7;
+      return fileDelta === 0 && rankDelta === direction ||
+        fileDelta === 0 && fromCoords.rank === startRank && rankDelta === direction * 2 ||
+        absFile === 1 && rankDelta === direction;
+    }
+    if (piece.type === "n") {
+      return absFile === 1 && absRank === 2 || absFile === 2 && absRank === 1;
+    }
+    if (piece.type === "b") {
+      return absFile === absRank;
+    }
+    if (piece.type === "r") {
+      return fileDelta === 0 || rankDelta === 0;
+    }
+    if (piece.type === "q") {
+      return fileDelta === 0 || rankDelta === 0 || absFile === absRank;
+    }
+    if (piece.type === "k") {
+      return absFile <= 1 && absRank <= 1;
+    }
+
+    return false;
+  }
+
   function setOnlinePremove(from, to) {
     const room = getOnlineRoomSnapshot();
     const piece = from ? game.get(from) : null;
@@ -7352,13 +7486,13 @@ document.addEventListener("DOMContentLoaded", function () {
       return false;
     }
 
-    const promotion = isPromotionMove(from, to) ? "q" : undefined;
-    if (!isLegalPremove(from, to, promotion)) {
+    if (!isPremoveIntentShape(piece, from, to)) {
       clearOnlinePremove();
       showTemporaryStatus("invalidPremove");
       return false;
     }
 
+    const promotion = isPromotionMove(from, to) ? "q" : undefined;
     onlinePremove = {
       from: from,
       to: to,
@@ -8775,14 +8909,18 @@ document.addEventListener("DOMContentLoaded", function () {
     return {
       diff: totals.w - totals.b,
       whiteDetail: details.whiteDetail,
-      blackDetail: details.blackDetail
+      blackDetail: details.blackDetail,
+      whiteAdvantagePieces: details.whiteAdvantagePieces,
+      blackAdvantagePieces: details.blackAdvantagePieces
     };
   }
 
   function buildMaterialDetails(counts) {
     const details = {
       whiteDetail: [],
-      blackDetail: []
+      blackDetail: [],
+      whiteAdvantagePieces: [],
+      blackAdvantagePieces: []
     };
 
     materialPieceOrder.forEach(function (pieceType) {
@@ -8792,19 +8930,83 @@ document.addEventListener("DOMContentLoaded", function () {
 
       if (netCount > 0) {
         for (let count = 0; count < netCount; count += 1) {
-          details.whiteDetail.push(materialSymbols.w[pieceType]);
+          details.whiteAdvantagePieces.push(pieceType);
         }
       } else if (netCount < 0) {
         for (let count = 0; count < Math.abs(netCount); count += 1) {
-          details.blackDetail.push(materialSymbols.b[pieceType]);
+          details.blackAdvantagePieces.push(pieceType);
         }
       }
     });
 
     return {
       whiteDetail: details.whiteDetail.join(""),
-      blackDetail: details.blackDetail.join("")
+      blackDetail: details.blackDetail.join(""),
+      whiteAdvantagePieces: details.whiteAdvantagePieces,
+      blackAdvantagePieces: details.blackAdvantagePieces
     };
+  }
+
+  function getOnlinePlayerMaterialData(colorKey) {
+    const material = calculateMaterialAdvantage();
+    const diff = material.diff;
+
+    if (!diff) {
+      return null;
+    }
+
+    const isWhite = colorKey === "white";
+    const sideDiff = isWhite ? diff : -diff;
+    const advantagePieces = diff > 0 ? material.whiteAdvantagePieces : material.blackAdvantagePieces;
+
+    if (!sideDiff) {
+      return null;
+    }
+
+    return {
+      scoreText: (sideDiff > 0 ? "+" : "-") + Math.abs(sideDiff),
+      pieceColor: colorKey,
+      pieceTypes: advantagePieces || []
+    };
+  }
+
+  function createOnlinePlayerMaterialNode(colorKey) {
+    const material = getOnlinePlayerMaterialData(colorKey);
+
+    if (!material) {
+      return null;
+    }
+
+    const wrapper = document.createElement("span");
+    const score = document.createElement("span");
+    const piecesNode = document.createElement("span");
+
+    wrapper.className = "online-player-material";
+    wrapper.classList.toggle("online-player-material--behind", material.scoreText.charAt(0) === "-");
+    score.className = "online-player-material-score";
+    piecesNode.className = "online-player-material-pieces";
+    score.textContent = material.scoreText;
+
+    material.pieceTypes.slice(0, 5).forEach(function (pieceType) {
+      const assetPath = getIChessPieceAssetPath(material.pieceColor, pieceType);
+      if (!assetPath) {
+        return;
+      }
+
+      const image = document.createElement("img");
+      image.className = "online-player-material-piece";
+      image.alt = "";
+      image.draggable = false;
+      image.src = assetPath;
+      piecesNode.appendChild(image);
+    });
+
+    wrapper.appendChild(score);
+    if (piecesNode.childNodes.length) {
+      wrapper.appendChild(piecesNode);
+    }
+
+    return wrapper;
   }
 
   function appendMaterialLine(text) {
@@ -8814,7 +9016,23 @@ document.addEventListener("DOMContentLoaded", function () {
     materialAdvantageValue.appendChild(line);
   }
 
-  function appendMaterialRow(sideLabel, scoreText, detailText) {
+  function appendMaterialPieceAssets(container, colorKey, pieceTypes) {
+    (pieceTypes || []).forEach(function (pieceType) {
+      const assetPath = getIChessPieceAssetPath(colorKey, pieceType);
+      if (!assetPath) {
+        return;
+      }
+
+      const image = document.createElement("img");
+      image.className = "material-detail-piece";
+      image.alt = "";
+      image.draggable = false;
+      image.src = assetPath;
+      container.appendChild(image);
+    });
+  }
+
+  function appendMaterialRow(sideLabel, scoreText, pieceTypes, colorKey) {
     const row = document.createElement("div");
     const side = document.createElement("span");
     const score = document.createElement("span");
@@ -8827,7 +9045,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     side.textContent = sideLabel;
     score.textContent = scoreText;
-    detail.textContent = detailText || "";
+    appendMaterialPieceAssets(detail, colorKey, pieceTypes);
 
     row.appendChild(side);
     row.appendChild(score);
@@ -8842,27 +9060,27 @@ document.addEventListener("DOMContentLoaded", function () {
 
     const material = calculateMaterialAdvantage();
     const diff = material.diff;
-    const whiteDetail = material.whiteDetail;
-    const blackDetail = material.blackDetail;
+    const whitePieces = material.whiteAdvantagePieces || [];
+    const blackPieces = material.blackAdvantagePieces || [];
     materialAdvantageValue.innerHTML = "";
 
     if (diff > 0) {
-      appendMaterialRow(t("white"), "+" + diff, whiteDetail);
-      if (blackDetail) {
-        appendMaterialRow(t("black"), "-" + diff, blackDetail);
+      appendMaterialRow(t("white"), "+" + diff, whitePieces, "white");
+      if (blackPieces.length) {
+        appendMaterialRow(t("black"), "-" + diff, blackPieces, "black");
       }
     } else if (diff < 0) {
-      appendMaterialRow(t("black"), "+" + Math.abs(diff), blackDetail);
-      if (whiteDetail) {
-        appendMaterialRow(t("white"), String(diff), whiteDetail);
+      appendMaterialRow(t("black"), "+" + Math.abs(diff), blackPieces, "black");
+      if (whitePieces.length) {
+        appendMaterialRow(t("white"), String(diff), whitePieces, "white");
       }
     } else {
-      if (whiteDetail || blackDetail) {
-        if (whiteDetail) {
-          appendMaterialRow(t("white"), "0", whiteDetail);
+      if (whitePieces.length || blackPieces.length) {
+        if (whitePieces.length) {
+          appendMaterialRow(t("white"), "0", whitePieces, "white");
         }
-        if (blackDetail) {
-          appendMaterialRow(t("black"), "0", blackDetail);
+        if (blackPieces.length) {
+          appendMaterialRow(t("black"), "0", blackPieces, "black");
         }
       } else {
         appendMaterialLine(t("materialEqual"));
@@ -9717,6 +9935,14 @@ document.addEventListener("DOMContentLoaded", function () {
   flipButton.addEventListener("click", flipBoard);
   applySettingsButton.addEventListener("click", applyGameSettings);
   modeSelect.addEventListener("change", function () {
+    if (isInOnlineRoom()) {
+      modeSelect.value = "online";
+      showTemporaryStatus("onlineRoomModeGuard", null, 1800);
+      setApplySettingsPending(false);
+      updateModeControls();
+      return;
+    }
+
     cancelPendingBee3Move();
     setApplySettingsPending(true);
     updateModeControls();
@@ -9763,6 +9989,18 @@ document.addEventListener("DOMContentLoaded", function () {
     renderBoard();
     scheduleSaveMainGameSession();
   });
+
+  if (premoveButton) {
+    premoveButton.addEventListener("click", function () {
+      onlinePremoveEnabled = !onlinePremoveEnabled;
+      if (!onlinePremoveEnabled) {
+        clearOnlinePremove();
+        renderBoard();
+      }
+      saveOnlinePremovePreference();
+      updateIconControls();
+    });
+  }
 
   if (copyHistoryButton) {
     copyHistoryButton.addEventListener("click", copyMoveHistoryToClipboard);

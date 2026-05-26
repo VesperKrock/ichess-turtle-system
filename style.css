@@ -1006,10 +1006,49 @@ body:not(.dark-theme) .file-coordinates {
 }
 
 .online-board-player__name {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.online-player-material {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: color-mix(in srgb, var(--text-color) 88%, transparent);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.online-player-material--behind {
+  color: color-mix(in srgb, var(--muted-text) 88%, transparent);
+}
+
+.online-player-material-score {
+  font-variant-numeric: tabular-nums;
+}
+
+.online-player-material-pieces {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  overflow: hidden;
+}
+
+.online-player-material-piece {
+  width: 16px;
+  height: 16px;
+  display: block;
+  object-fit: contain;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.2));
 }
 
 .online-board-player__clock {
@@ -1044,6 +1083,14 @@ body:not(.dark-theme) .file-coordinates {
 body.dark-theme .online-board-player {
   background: rgba(15, 23, 42, 0.72);
   border-color: rgba(148, 163, 184, 0.24);
+}
+
+body.dark-theme .online-player-material {
+  color: rgba(226, 232, 240, 0.9);
+}
+
+body.dark-theme .online-player-material--behind {
+  color: rgba(203, 213, 225, 0.72);
 }
 
 body.dark-theme .online-room-modal__card,
@@ -2297,9 +2344,20 @@ body.dark-theme .review-tool-link {
 }
 
 .material-detail-row__pieces {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
   overflow: hidden;
-  letter-spacing: 0.04em;
   text-overflow: ellipsis;
+}
+
+.material-detail-piece {
+  width: 16px;
+  height: 16px;
+  display: block;
+  flex: 0 0 auto;
+  object-fit: contain;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.18));
 }
 
 .move-history-scroll {
@@ -2455,6 +2513,93 @@ body.dark-theme button:disabled {
   color: #9ca3af;
   border-color: #333333;
   opacity: 1;
+}
+
+@media (min-width: 900px) {
+  main {
+    width: min(98vw, 1140px);
+  }
+
+  .game-layout {
+    grid-template-columns: minmax(210px, 260px) minmax(320px, 506px) 34px minmax(220px, 236px);
+    gap: 9px;
+  }
+
+  .side-panel {
+    gap: 10px;
+  }
+
+  .mode-panel {
+    gap: 7px;
+    padding: 10px;
+  }
+
+  .mode-panel label {
+    gap: 4px;
+    font-size: 13px;
+  }
+
+  .mode-panel select {
+    min-height: 36px;
+    padding: 7px 8px;
+    font-size: 13px;
+  }
+
+  .mode-panel button {
+    min-height: 38px;
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+
+  .controls {
+    gap: 7px;
+  }
+
+  .controls button,
+  .board-theme-anchor > button {
+    min-height: 38px;
+    padding: 8px 8px;
+    font-size: 13px;
+  }
+
+  .icon-control-button {
+    min-height: 42px;
+    padding: 6px 5px;
+  }
+
+  .toolbar-icon-button,
+  .board-theme-anchor > .toolbar-icon-button {
+    min-height: 38px;
+  }
+
+  .controls--online #undoButton,
+  .controls--online #onlineResignButton,
+  .controls--online #onlineDrawButton {
+    min-height: 38px;
+    padding: 7px 5px;
+  }
+
+  .controls--online #undoButton .icon-control-button__icon,
+  .controls--online #onlineResignButton::before,
+  .controls--online #onlineDrawButton::before {
+    font-size: 18px;
+  }
+}
+
+@media (min-width: 1120px) {
+  :root {
+    --board-size: 520px;
+    --square-size: calc(var(--board-size) / 8);
+  }
+
+  .game-layout {
+    grid-template-columns: minmax(210px, 252px) minmax(542px, 542px) 34px minmax(220px, 236px);
+  }
+
+  .square,
+  .piece-ghost {
+    font-size: calc(var(--square-size) * 0.72);
+  }
 }
 
 @media (max-width: 760px) {
