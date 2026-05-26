@@ -143,6 +143,11 @@ document.addEventListener("DOMContentLoaded", function () {
   let boardThemeLabel = null;
   let boardThemeSelect = null;
   let boardThemeAnchor = null;
+  let settingsPopoverAnchor = null;
+  let settingsPopoverButton = null;
+  let settingsPopoverPanel = null;
+  let appLogo = null;
+  let appTitleText = null;
 
   let selectedSquare = null;
   let legalMoves = [];
@@ -180,6 +185,7 @@ document.addEventListener("DOMContentLoaded", function () {
   let pendingBee3Fen = null;
   let pendingBee3BotColor = null;
   let language = loadLanguage();
+  notationLocale = language === "vi" ? "VI" : "EN";
   let theme = loadTheme();
   let boardTheme = "classic";
   let pieceTheme = "iChess";
@@ -471,7 +477,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   const translations = {
     vi: {
-      appTitle: "Cờ Vua",
+      appTitle: "Cờ Vua Truyền Cảm Hứng",
       loading: "Đang tải...",
       checkmate: "Chiếu bí",
       check: "Chiếu",
@@ -631,7 +637,7 @@ document.addEventListener("DOMContentLoaded", function () {
       chessLoadError: "Lỗi: không tải được chess.js"
     },
     en: {
-      appTitle: "Chess Game",
+      appTitle: "Inspirational Chess",
       loading: "Loading...",
       checkmate: "Checkmate",
       check: "Check",
@@ -887,6 +893,70 @@ document.addEventListener("DOMContentLoaded", function () {
     profileDeletedMovedGames: "Deleted profile and moved games to the default profile."
   });
 
+  Object.assign(extraTranslations.vi, {
+    applySettings: "Bắt đầu",
+    localMode: "2 người cùng máy",
+    onlineMode: "2 người chơi Online",
+    botMode: "Bot Bgười mới",
+    turtleNewbornMode: "Bot Người mới",
+    turtleStandardMode: "Bot Turtle 1",
+    turtle2Mode: "Bot Turtle 2",
+    turtle3Mode: "Bot Turtle 3",
+    bee1Mode: "Bot Bee 1",
+    bee2Mode: "Bot Bee 2",
+    randomPlayer: "Ngẫu nhiên",
+    undoShort: "Hoàn tác",
+    redoShort: "Làm lại",
+    flipBoardShort: "Góc nhìn",
+    soundShort: "Âm thanh",
+    languageShort: "Ngôn ngữ",
+    themeShort: "Giao diện",
+    onShort: "Bật",
+    offShort: "Tắt",
+    lightShort: "Sáng",
+    darkShort: "Tối"
+  });
+
+  Object.assign(extraTranslations.en, {
+    applySettings: "Start",
+    localMode: "Local 2 Players",
+    onlineMode: "Online Multiplayer",
+    botMode: "Bot Newbie",
+    turtleNewbornMode: "Bot Newbie",
+    turtleStandardMode: "Bot Turtle 1",
+    turtle2Mode: "Bot Turtle 2",
+    turtle3Mode: "Bot Turtle 3",
+    bee1Mode: "Bot Bee 1",
+    bee2Mode: "Bot Bee 2",
+    randomPlayer: "Random",
+    undoShort: "Undo",
+    redoShort: "Redo",
+    flipBoardShort: "View",
+    soundShort: "Sound",
+    languageShort: "Language",
+    themeShort: "Theme",
+    onShort: "On",
+    offShort: "Off",
+    lightShort: "Light",
+    darkShort: "Dark"
+  });
+
+  Object.assign(extraTranslations.vi, {
+    botMode: "Bot Ng\u01b0\u1eddi M\u1edbi",
+    turtleNewbornMode: "Bot Ng\u01b0\u1eddi M\u1edbi",
+    settingsButton: "C\u00e0i \u0111\u1eb7t",
+    boardThemeShort: "B\u00e0n c\u1edd",
+    legalMovesShort: "G\u1ee3i \u00fd",
+    clearSavedShort: "X\u00f3a l\u01b0u"
+  });
+
+  Object.assign(extraTranslations.en, {
+    settingsButton: "Settings",
+    boardThemeShort: "Board",
+    legalMovesShort: "Hints",
+    clearSavedShort: "Clear save"
+  });
+
   function loadLanguage() {
     try {
       return localStorage.getItem("chessLanguage") || "vi";
@@ -1006,8 +1076,173 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   }
 
+  function ensureOption(select, value) {
+    if (!select || Array.from(select.options).some(function (option) {
+      return option.value === value;
+    })) {
+      return;
+    }
+
+    const option = document.createElement("option");
+    option.value = value;
+    select.appendChild(option);
+  }
+
+  function configureMainModeOptions() {
+    if (!modeSelect) {
+      return;
+    }
+
+    ["bot", "bee-3"].forEach(function (modeValue) {
+      const option = modeSelect.querySelector('option[value="' + modeValue + '"]');
+      if (option) {
+        option.remove();
+      }
+    });
+  }
+
+  function configurePlayerColorOptions() {
+    ensureOption(playerColorSelect, "random");
+  }
+
+  function normalizeSelectableMode(mode) {
+    if (mode === "bot") {
+      return "turtle-newborn";
+    }
+    if (mode === "bee-3") {
+      return "bee-2";
+    }
+    return mode;
+  }
+
   function updateFlipButtonText() {
-    flipButton.textContent = boardFlipped ? t("flipBoardBlack") : t("flipBoardWhite");
+    setIconControlButton(flipButton, "⟳", t("flipBoardShort"), boardFlipped ? t("black") : t("white"));
+  }
+
+  function setIconControlButton(button, icon, label, stateText) {
+    if (!button) {
+      return;
+    }
+
+    const fullLabel = stateText ? label + ": " + stateText : label;
+    button.textContent = "";
+    button.classList.add("icon-control-button");
+    button.title = fullLabel;
+    button.setAttribute("aria-label", fullLabel);
+
+    const iconElement = document.createElement("span");
+    iconElement.className = "icon-control-button__icon";
+    iconElement.textContent = icon;
+
+    const labelElement = document.createElement("span");
+    labelElement.className = "icon-control-button__label";
+    labelElement.textContent = label;
+
+    if (stateText) {
+      const stateElement = document.createElement("span");
+      stateElement.className = "icon-control-button__state";
+      stateElement.textContent = stateText;
+      button.appendChild(iconElement);
+      button.appendChild(labelElement);
+      button.appendChild(stateElement);
+      return;
+    }
+
+    button.appendChild(iconElement);
+    button.appendChild(labelElement);
+  }
+
+  function updateIconControls() {
+    setIconControlButton(undoButton, "↶", t("undoShort"), undoDebtCount > 0 ? String(undoDebtCount) : "");
+    setIconControlButton(redoButton, "↷", t("redoShort"));
+    updateFlipButtonText();
+    setIconControlButton(soundButton, soundEnabled ? "🔊" : "🔇", t("soundShort"), soundEnabled ? t("onShort") : t("offShort"));
+    setIconControlButton(languageButton, "🌐", t("languageShort"), language === "vi" ? "VI" : "EN");
+    setIconControlButton(themeButton, theme === "dark" ? "☾" : "☀", t("themeShort"), theme === "dark" ? t("darkShort") : t("lightShort"));
+  }
+
+  function setToolbarIconButton(button, icon, label, stateText, isDanger, isActive) {
+    if (!button) {
+      return;
+    }
+
+    const fullLabel = stateText ? label + ": " + stateText : label;
+    button.textContent = "";
+    button.classList.add("toolbar-icon-button");
+    button.classList.toggle("toolbar-icon-button--danger", Boolean(isDanger));
+    button.classList.toggle("toolbar-icon-button--active", Boolean(isActive));
+    button.title = fullLabel;
+    button.setAttribute("aria-label", fullLabel);
+
+    const iconElement = document.createElement("span");
+    iconElement.className = "toolbar-icon-button__icon";
+    iconElement.textContent = icon;
+    button.appendChild(iconElement);
+
+    if (stateText) {
+      const stateElement = document.createElement("span");
+      stateElement.className = "toolbar-icon-button__state";
+      stateElement.textContent = stateText;
+      button.appendChild(stateElement);
+    }
+  }
+
+  function updateFlipButtonText() {
+    setIconControlButton(flipButton, "\u27f3", t("flipBoardShort"), boardFlipped ? t("black") : t("white"));
+  }
+
+  function updateBoardThemeUI() {
+    if (!boardThemeButton || !boardThemePanel || !boardThemeTitle || !boardThemeLabel || !boardThemeSelect) {
+      return;
+    }
+
+    const vi = language === "vi";
+    boardThemeTitle.textContent = vi ? "Giao di\u1ec7n b\u00e0n c\u1edd" : "Board Theme";
+    boardThemeLabel.textContent = vi ? "M\u00e0u b\u00e0n" : "Board colors";
+
+    updateSelectOptionText(boardThemeSelect, {
+      iChessRed: vi ? "R\u01b0\u1ee3u vang" : "Wine",
+      classic: vi ? "C\u1ed5 \u0111i\u1ec3n" : "Classic",
+      ocean: vi ? "\u0110\u1ea1i d\u01b0\u01a1ng" : "Ocean",
+      forest: vi ? "R\u1eebng" : "Forest",
+      rose: vi ? "Hoa h\u1ed3ng" : "Rose",
+      darkWood: vi ? "G\u1ed7 t\u1ed1i" : "Dark Wood"
+    });
+
+    boardThemeSelect.value = boardTheme;
+    setToolbarIconButton(boardThemeButton, "\u25a6", t("boardThemeShort"));
+  }
+
+  function updateBoardThemeUI() {
+    if (!boardThemeButton || !boardThemePanel || !boardThemeTitle || !boardThemeLabel || !boardThemeSelect) {
+      return;
+    }
+
+    const vi = language === "vi";
+    boardThemeTitle.textContent = vi ? "Giao di\u1ec7n b\u00e0n c\u1edd" : "Board Theme";
+    boardThemeLabel.textContent = vi ? "M\u00e0u b\u00e0n" : "Board colors";
+
+    updateSelectOptionText(boardThemeSelect, {
+      iChessRed: vi ? "R\u01b0\u1ee3u vang" : "Wine",
+      classic: vi ? "C\u1ed5 \u0111i\u1ec3n" : "Classic",
+      ocean: vi ? "\u0110\u1ea1i d\u01b0\u01a1ng" : "Ocean",
+      forest: vi ? "R\u1eebng" : "Forest",
+      rose: vi ? "Hoa h\u1ed3ng" : "Rose",
+      darkWood: vi ? "G\u1ed7 t\u1ed1i" : "Dark Wood"
+    });
+
+    boardThemeSelect.value = boardTheme;
+    setToolbarIconButton(boardThemeButton, "\u25a6", t("boardThemeShort"));
+  }
+
+  function updateIconControls() {
+    setIconControlButton(undoButton, "↶", t("undoShort"), undoDebtCount > 0 ? String(undoDebtCount) : "");
+    setIconControlButton(redoButton, "↷", t("redoShort"));
+    updateFlipButtonText();
+    setToolbarIconButton(soundButton, soundEnabled ? "🔊" : "🔇", t("soundShort"), soundEnabled ? t("onShort") : t("offShort"));
+    setToolbarIconButton(languageButton, "🌐", t("languageShort"), language === "vi" ? "VI" : "EN");
+    setToolbarIconButton(themeButton, theme === "dark" ? "☾" : "☀", t("themeShort"), theme === "dark" ? t("darkShort") : t("lightShort"));
+    setToolbarIconButton(clearSavedMainGameButton, "🗑", t("clearSavedShort"), "", true);
   }
 
   function updateBoardThemeUI() {
@@ -1031,6 +1266,21 @@ document.addEventListener("DOMContentLoaded", function () {
     });
 
     boardThemeSelect.value = boardTheme;
+    setToolbarIconButton(boardThemeButton, "▦", t("boardThemeShort"));
+  }
+
+  function updateIconControls() {
+    setIconControlButton(undoButton, "\u21b6", t("undoShort"), undoDebtCount > 0 ? String(undoDebtCount) : "");
+    setIconControlButton(redoButton, "\u21b7", t("redoShort"));
+    updateFlipButtonText();
+    setToolbarIconButton(soundButton, soundEnabled ? "\ud83d\udd0a" : "\ud83d\udd07", t("soundShort"), soundEnabled ? t("onShort") : t("offShort"), false, soundEnabled);
+    setToolbarIconButton(languageButton, "", t("languageShort"), language === "vi" ? "VI" : "EN");
+    setToolbarIconButton(themeButton, theme === "dark" ? "\u263e" : "\u2600", t("themeShort"), theme === "dark" ? t("darkShort") : t("lightShort"), false, theme === "dark");
+    setToolbarIconButton(clearSavedMainGameButton, "\ud83d\uddd1", t("clearSavedShort"), "", true);
+    if (settingsPopoverButton) {
+      settingsPopoverButton.title = t("settingsButton");
+      settingsPopoverButton.setAttribute("aria-label", t("settingsButton"));
+    }
   }
 
   function updateOnlineRoomModalText() {
@@ -1158,7 +1408,10 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     const showAlert = isOnlineMode() && onlineRoomInfoAttention;
-    onlineTableInfoButton.textContent = t(showAlert ? "onlineTableInfoAlert" : "onlineTableInfo");
+    const label = t(showAlert ? "onlineTableInfoAlert" : "onlineTableInfo");
+    onlineTableInfoButton.textContent = label;
+    onlineTableInfoButton.title = label;
+    onlineTableInfoButton.setAttribute("aria-label", label);
     onlineTableInfoButton.classList.toggle("online-table-info-alert", showAlert);
   }
 
@@ -1378,6 +1631,8 @@ document.addEventListener("DOMContentLoaded", function () {
     }
     if (onlineResignButton) {
       onlineResignButton.textContent = t("onlineResign");
+      onlineResignButton.title = t("onlineResign");
+      onlineResignButton.setAttribute("aria-label", t("onlineResign"));
     }
   }
 
@@ -1389,6 +1644,8 @@ document.addEventListener("DOMContentLoaded", function () {
     }
     if (onlineLeaveButton) {
       onlineLeaveButton.textContent = t("onlineLeave");
+      onlineLeaveButton.title = t("onlineLeave");
+      onlineLeaveButton.setAttribute("aria-label", t("onlineLeave"));
     }
     if (onlineModalLeaveButton) {
       onlineModalLeaveButton.textContent = t("onlineLeave");
@@ -1526,7 +1783,9 @@ document.addEventListener("DOMContentLoaded", function () {
   function updateControlLayout() {
     const isOnline = currentMode === "online";
     const onlineButtons = [onlineResignButton, onlineTableInfoButton, onlineDrawButton, onlineLeaveButton];
-    const localOnlyButtons = [redoButton, legalMovesButton, clearSavedMainGameButton, resetButton];
+    const localOnlyButtons = [redoButton, resetButton];
+
+    populateSettingsPopoverControls();
 
     if (controlsPanel) {
       controlsPanel.classList.toggle("controls--online", isOnline);
@@ -1604,12 +1863,47 @@ document.addEventListener("DOMContentLoaded", function () {
     const enabled = displayMode === "turtle-3" || displayMode === "bee-1" || displayMode === "bee-2" || displayMode === "bee-3" ? turtle3LegalMovesEnabled : legalMovesEnabled;
 
     legalMovesButton.disabled = lockedOff;
-    legalMovesButton.textContent = t(!lockedOff && enabled ? "legalMovesOn" : "legalMovesOff");
+    setToolbarIconButton(legalMovesButton, "◎", t("legalMovesShort"), !lockedOff && enabled ? t("onShort") : t("offShort"), false, !lockedOff && enabled);
+  }
+
+  function updateAppHeaderTitle() {
+    if (!appTitle) {
+      return;
+    }
+
+    if (!appLogo || !appTitleText) {
+      appTitle.textContent = "";
+      appTitle.classList.add("app-title");
+
+      appLogo = document.createElement("img");
+      appLogo.id = "appLogo";
+      appLogo.className = "app-logo";
+      appLogo.alt = "";
+      appLogo.setAttribute("aria-hidden", "true");
+
+      appTitleText = document.createElement("span");
+      appTitleText.id = "appTitleText";
+      appTitleText.className = "app-title__fallback";
+
+      appLogo.addEventListener("error", function () {
+        appLogo.classList.add("hidden");
+      });
+
+      appLogo.addEventListener("load", function () {
+        appLogo.classList.remove("hidden");
+      });
+
+      appTitle.appendChild(appLogo);
+      appTitle.appendChild(appTitleText);
+    }
+
+    appTitleText.textContent = t("appTitle");
+    appLogo.src = theme === "dark" ? "assets/branding/ichess-logo-white.png" : "assets/branding/ichess-logo-red.png";
   }
 
   function updateLanguageUI() {
     document.title = t("appTitle");
-    appTitle.textContent = t("appTitle");
+    updateAppHeaderTitle();
     modeLabel.textContent = t("mode");
     playerLabel.textContent = t("player");
     botLabel.textContent = t("bot");
@@ -1653,8 +1947,6 @@ document.addEventListener("DOMContentLoaded", function () {
     if (materialAdvantageLabel) {
       materialAdvantageLabel.textContent = t("materialTitle");
     }
-    undoButton.textContent = t("undo");
-    redoButton.textContent = t("redo");
     resetButton.textContent = t("reset");
     if (newGameOverlayButton) {
       newGameOverlayButton.textContent = t("newGame");
@@ -1666,27 +1958,32 @@ document.addEventListener("DOMContentLoaded", function () {
       returnToCurrentButton.textContent = t("backToCurrent");
     }
     renderApplySettingsButton();
-    soundButton.textContent = soundEnabled ? t("soundOn") : t("soundOff");
-    themeButton.textContent = theme === "dark" ? t("themeDark") : t("themeLight");
     if (clearSavedMainGameButton) {
       clearSavedMainGameButton.textContent = t("clearSavedMainGame");
     }
     if (onlineResignButton) {
       onlineResignButton.textContent = t("onlineResign");
+      onlineResignButton.title = t("onlineResign");
+      onlineResignButton.setAttribute("aria-label", t("onlineResign"));
     }
     if (onlineTableInfoButton) {
       updateOnlineTableInfoButtonIndicator();
     }
     if (onlineDrawButton) {
       onlineDrawButton.textContent = t("onlineDraw");
+      onlineDrawButton.title = t("onlineDraw");
+      onlineDrawButton.setAttribute("aria-label", t("onlineDraw"));
     }
     if (onlineLeaveButton) {
       onlineLeaveButton.textContent = t("onlineLeave");
+      onlineLeaveButton.title = t("onlineLeave");
+      onlineLeaveButton.setAttribute("aria-label", t("onlineLeave"));
     }
-    notationButton.textContent = t("notation", { locale: notationLocale });
+    if (notationButton) {
+      notationButton.classList.add("hidden");
+    }
     updateLegalMovesButtonText();
-    languageButton.textContent = t("languageButton");
-    updateFlipButtonText();
+    updateIconControls();
     updateBoardThemeUI();
     updateOnlineRoomModal();
     updateOnlineEntryPanel();
@@ -1700,12 +1997,18 @@ document.addEventListener("DOMContentLoaded", function () {
       "turtle-3": t("turtle3Mode"),
       "bee-1": t("bee1Mode"),
       "bee-2": language === "vi" ? "Bee 2 - Thi lên lớp" : "Bee 2 - Promotion Test",
-      "bee-3": t("bee3Mode"),
       online: t("onlineMode")
     });
+    if (modeSelect) {
+      const bee2Option = modeSelect.querySelector('option[value="bee-2"]');
+      if (bee2Option) {
+        bee2Option.textContent = t("bee2Mode");
+      }
+    }
     updateSelectOptionText(playerColorSelect, {
       w: t("white"),
-      b: t("black")
+      b: t("black"),
+      random: t("randomPlayer")
     });
     updateSelectOptionText(botDifficultySelect, {
       random: t("random"),
@@ -1772,6 +2075,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function setLanguage(lang) {
     language = lang;
+    notationLocale = language === "vi" ? "VI" : "EN";
 
     try {
       localStorage.setItem("chessLanguage", language);
@@ -1787,7 +2091,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function applyTheme() {
     document.body.classList.toggle("dark-theme", theme === "dark");
-    themeButton.textContent = theme === "dark" ? t("themeDark") : t("themeLight");
+    updateAppHeaderTitle();
+    updateIconControls();
   }
 
   function setTheme(nextTheme) {
@@ -1870,6 +2175,84 @@ document.addEventListener("DOMContentLoaded", function () {
     boardThemePanel.classList.toggle("hidden");
   }
 
+  function closeSettingsPopover() {
+    if (settingsPopoverPanel) {
+      settingsPopoverPanel.classList.add("hidden");
+    }
+    if (boardThemePanel) {
+      boardThemePanel.classList.add("hidden");
+    }
+    if (settingsPopoverButton) {
+      settingsPopoverButton.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  function toggleSettingsPopover() {
+    if (!settingsPopoverPanel || !settingsPopoverButton) {
+      return;
+    }
+
+    const willOpen = settingsPopoverPanel.classList.contains("hidden");
+    settingsPopoverPanel.classList.toggle("hidden", !willOpen);
+    settingsPopoverButton.setAttribute("aria-expanded", willOpen ? "true" : "false");
+  }
+
+  function populateSettingsPopoverControls() {
+    if (!settingsPopoverPanel) {
+      return;
+    }
+
+    [soundButton, languageButton, flipButton, themeButton, boardThemeAnchor, legalMovesButton, clearSavedMainGameButton].forEach(function (control) {
+      if (control && control.parentElement !== settingsPopoverPanel) {
+        settingsPopoverPanel.appendChild(control);
+      }
+    });
+  }
+
+  function createSettingsPopoverControls() {
+    const boardArea = document.querySelector(".board-area");
+    const gameLayout = document.querySelector(".game-layout");
+
+    if (!boardArea || !gameLayout || settingsPopoverAnchor) {
+      return;
+    }
+
+    settingsPopoverAnchor = document.createElement("div");
+    settingsPopoverAnchor.className = "settings-popover-anchor";
+
+    settingsPopoverButton = document.createElement("button");
+    settingsPopoverButton.id = "settingsPopoverButton";
+    settingsPopoverButton.type = "button";
+    settingsPopoverButton.className = "settings-popover-button";
+    settingsPopoverButton.textContent = "\u2699";
+    settingsPopoverButton.title = t("settingsButton");
+    settingsPopoverButton.setAttribute("aria-label", t("settingsButton"));
+    settingsPopoverButton.setAttribute("aria-expanded", "false");
+
+    settingsPopoverPanel = document.createElement("div");
+    settingsPopoverPanel.id = "settingsPopoverPanel";
+    settingsPopoverPanel.className = "settings-popover-panel hidden";
+
+    settingsPopoverAnchor.appendChild(settingsPopoverButton);
+    settingsPopoverAnchor.appendChild(settingsPopoverPanel);
+    gameLayout.insertBefore(settingsPopoverAnchor, boardArea.nextSibling);
+
+    settingsPopoverButton.addEventListener("click", function (event) {
+      event.stopPropagation();
+      toggleSettingsPopover();
+    });
+
+    document.addEventListener("pointerdown", function (event) {
+      if (!settingsPopoverPanel || settingsPopoverPanel.classList.contains("hidden")) {
+        return;
+      }
+
+      if (settingsPopoverAnchor && !settingsPopoverAnchor.contains(event.target)) {
+        closeSettingsPopover();
+      }
+    });
+  }
+
   function createBoardThemeControls() {
     if (!controlsPanel || !legalMovesButton) {
       return;
@@ -1911,7 +2294,11 @@ document.addEventListener("DOMContentLoaded", function () {
     boardThemePanel.appendChild(boardThemeField);
     boardThemeAnchor.appendChild(boardThemeButton);
     boardThemeAnchor.appendChild(boardThemePanel);
-    controlsPanel.insertBefore(boardThemeAnchor, legalMovesButton);
+    if (settingsPopoverPanel) {
+      settingsPopoverPanel.appendChild(boardThemeAnchor);
+    } else {
+      controlsPanel.insertBefore(boardThemeAnchor, legalMovesButton);
+    }
 
     boardThemeButton.addEventListener("click", toggleBoardThemePanel);
     boardThemeSelect.addEventListener("change", function () {
@@ -1930,6 +2317,7 @@ document.addEventListener("DOMContentLoaded", function () {
     });
 
     updateBoardThemeUI();
+    populateSettingsPopoverControls();
   }
 
   function cloneForMainGameStorage(value, fallback) {
@@ -1950,6 +2338,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     undoButton.classList.toggle("undo-used-warning", undoDebtCount > 0);
+    updateIconControls();
   }
 
   function markUndoDebtAdded() {
@@ -2168,11 +2557,11 @@ document.addEventListener("DOMContentLoaded", function () {
       resetInteractionState();
       clearLearningState();
 
-      currentMode = savedData.mode || "local";
+      currentMode = normalizeSelectableMode(savedData.mode || "local");
       playerColor = savedData.playerColor === "b" ? "b" : "w";
       botDifficulty = savedData.botDifficulty || "random";
       language = savedData.language === "en" ? "en" : "vi";
-      notationLocale = savedData.notationLocale === "VI" ? "VI" : "EN";
+      notationLocale = language === "vi" ? "VI" : "EN";
       theme = savedData.theme === "dark" ? "dark" : "light";
       boardTheme = BOARD_THEMES[savedData.boardTheme] ? savedData.boardTheme : "classic";
       pieceTheme = savedData.pieceTheme === "unicode" ? "iChess" :
@@ -3879,6 +4268,8 @@ document.addEventListener("DOMContentLoaded", function () {
       onlineLeaveConfirmPending = true;
       if (onlineLeaveButton) {
         onlineLeaveButton.textContent = t("onlineLeaveConfirm");
+        onlineLeaveButton.title = t("onlineLeaveConfirm");
+        onlineLeaveButton.setAttribute("aria-label", t("onlineLeaveConfirm"));
       }
       if (onlineModalLeaveButton) {
         onlineModalLeaveButton.textContent = t("onlineLeaveConfirm");
@@ -3946,6 +4337,8 @@ document.addEventListener("DOMContentLoaded", function () {
       onlineResignConfirmPending = true;
       if (onlineResignButton) {
         onlineResignButton.textContent = t("onlineResignConfirm");
+        onlineResignButton.title = t("onlineResignConfirm");
+        onlineResignButton.setAttribute("aria-label", t("onlineResignConfirm"));
       }
       showTemporaryStatus("onlineResignConfirmStatus", null, 2500);
       onlineResignConfirmTimer = setTimeout(function () {
@@ -5715,7 +6108,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function applyGameSettings() {
     cancelPendingBee3Move();
-    currentMode = modeSelect.value;
+    currentMode = normalizeSelectableMode(modeSelect.value);
     if (currentMode === "online") {
       getOnlineRoomAdapter().leaveRoom();
       resetOnlineGameStartedModalAutoClose();
@@ -5726,7 +6119,7 @@ document.addEventListener("DOMContentLoaded", function () {
       resetOnlineGameStartedModalAutoClose();
       closeOnlineRoomModal();
     }
-    playerColor = playerColorSelect.value;
+    playerColor = playerColorSelect.value === "random" ? (Math.random() < 0.5 ? "w" : "b") : playerColorSelect.value;
     botDifficulty = isTurtle1NewbornMode() ? "greedy" : isTurtle1StandardMode() || isTurtle2Mode() || isTurtle3Mode() || isBee1Mode() || isBee2Mode() || isBee3Mode() ? "turtle-standard" : botDifficultySelect.value;
     if (isTurtle3Mode() || isBee1Mode() || isBee2Mode() || isBee3Mode()) {
       turtle3LegalMovesEnabled = false;
@@ -8084,6 +8477,7 @@ document.addEventListener("DOMContentLoaded", function () {
   document.addEventListener("keydown", function (event) {
     if (event.key === "Escape") {
       closeGameHistoryModal();
+      closeSettingsPopover();
       hidePromotionPicker();
       clearPremove();
       clearSelection();
@@ -8134,7 +8528,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   soundButton.addEventListener("click", function () {
     soundEnabled = !soundEnabled;
-    soundButton.textContent = soundEnabled ? t("soundOn") : t("soundOff");
+    updateIconControls();
     scheduleSaveMainGameSession();
   });
 
@@ -8352,6 +8746,9 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   }
 
+  configureMainModeOptions();
+  configurePlayerColorOptions();
+  createSettingsPopoverControls();
   createBoardThemeControls();
   preloadGameSounds();
   applyTheme();
