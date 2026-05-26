@@ -114,6 +114,42 @@
               <button id="onlineCreateRoomButton" type="button">Tạo bàn</button>
               <button id="onlineShowJoinButton" type="button">Nhập mã</button>
             </div>
+            <div id="onlineTimeControlPanel" class="online-time-control-panel">
+              <label class="online-time-field" for="onlineTimePresetSelect">
+                <span id="onlineTimeControlTitle">Thời gian</span>
+                <select id="onlineTimePresetSelect">
+                  <option value="10+0">10+0</option>
+                  <option value="10+5">10+5</option>
+                  <option value="15+10" selected>15+10</option>
+                  <option value="30+0">30+0</option>
+                  <option value="30+20">30+20</option>
+                  <option value="move-60s">Mỗi nước 60s</option>
+                  <option value="custom">Tùy chỉnh</option>
+                </select>
+              </label>
+              <div id="onlineCustomTimePanel" class="online-custom-time-panel hidden">
+                <label class="online-time-field" for="onlineCustomTypeSelect">
+                  <span id="onlineCustomTypeLabel">Kiểu</span>
+                  <select id="onlineCustomTypeSelect">
+                    <option value="none">Không cộng</option>
+                    <option value="increment">Cộng giây</option>
+                    <option value="delay">Delay</option>
+                  </select>
+                </label>
+                <label class="online-time-slider" for="onlineMainTimeSlider">
+                  <span id="onlineMainTimeLabel">15 phút</span>
+                  <input id="onlineMainTimeSlider" type="range" min="10" max="180" step="1" value="15">
+                </label>
+                <label id="onlineBonusTimeField" class="online-time-slider hidden" for="onlineBonusTimeSlider">
+                  <span id="onlineBonusTimeLabel">+10 giây</span>
+                  <input id="onlineBonusTimeSlider" type="range" min="1" max="30" step="1" value="10">
+                </label>
+                <label id="onlineDelayTimeField" class="online-time-slider hidden" for="onlineDelayTimeSlider">
+                  <span id="onlineDelayTimeLabel">Delay 60 giây</span>
+                  <input id="onlineDelayTimeSlider" type="range" min="1" max="60" step="1" value="60">
+                </label>
+              </div>
+            </div>
             <div id="onlineEntryMessage" class="online-modal-status hidden" aria-live="polite"></div>
             <div id="onlineJoinPanel" class="online-join-panel hidden">
               <label class="online-join-field" for="onlineJoinCodeInput">
@@ -211,22 +247,36 @@
               <button id="onlineCopyCodeButton" class="online-room-code-copy" type="button" aria-label="Sao chép mã">📋</button>
             </div>
           </div>
-          <div class="online-room-info__row">
-            <span id="onlineWhiteLabel">Trắng:</span>
-            <strong id="onlineWhiteValue">Ẩn danh</strong>
+          <div class="online-room-main-info" aria-label="Thông tin bàn">
+            <div class="online-room-info__row">
+              <span id="onlineWhiteLabel">Trắng:</span>
+              <strong id="onlineWhiteValue">Ẩn danh</strong>
+            </div>
+            <button id="onlineSwitchSeatButton" type="button" class="online-room-seat-swap hidden" title="Đổi ghế" aria-label="Đổi ghế">⇅</button>
+            <div class="online-room-info__row">
+              <span id="onlineBlackLabel">Đen:</span>
+              <strong id="onlineBlackValue">Đang chờ...</strong>
+            </div>
+            <div class="online-room-info__row">
+              <span id="onlineTimeLabel">Thời gian:</span>
+              <span class="online-room-time-current">
+                <strong id="onlineTimeValue">Không giới hạn</strong>
+                <button id="onlineRoomTimeEditButton" type="button">Đổi</button>
+              </span>
+            </div>
+            <div class="online-room-info__row">
+              <span id="onlineStatusLabel">Trạng thái:</span>
+              <strong id="onlineStatusValue">Đang chờ người chơi vào bàn...</strong>
+            </div>
           </div>
-          <button id="onlineSwitchSeatButton" type="button" class="online-room-seat-swap hidden" title="Đổi ghế" aria-label="Đổi ghế">⇅</button>
-          <div class="online-room-info__row">
-            <span id="onlineBlackLabel">Đen:</span>
-            <strong id="onlineBlackValue">Đang chờ...</strong>
-          </div>
-          <div class="online-room-info__row">
-            <span id="onlineTimeLabel">Thời gian:</span>
-            <strong id="onlineTimeValue">Không giới hạn</strong>
-          </div>
-          <div class="online-room-info__row">
-            <span id="onlineStatusLabel">Trạng thái:</span>
-            <strong id="onlineStatusValue">Đang chờ người chơi vào bàn...</strong>
+          <div id="onlineTimeProposalPanel" class="online-time-proposal-panel hidden" aria-live="polite">
+            <strong id="onlineTimeProposalTitle">Đề xuất đổi thời gian</strong>
+            <span id="onlineTimeProposalText">Đối thủ muốn đổi thời gian thành ...</span>
+            <span id="onlineTimeProposalCountdown">Còn 15 giây để phản hồi</span>
+            <div id="onlineTimeProposalActions" class="online-time-proposal-actions">
+              <button id="onlineTimeProposalAcceptButton" type="button">Đồng ý</button>
+              <button id="onlineTimeProposalDeclineButton" type="button">Từ chối</button>
+            </div>
           </div>
         </div>
         <div class="online-room-modal__actions">
@@ -234,6 +284,56 @@
           <button id="onlineReadyButton" type="button" class="hidden">Sẵn sàng</button>
           <button id="onlineModalLeaveButton" type="button">Rời bàn</button>
           <button id="onlineRoomCloseButton" type="button">Đóng</button>
+        </div>
+      </div>
+    </div>
+    <div id="onlineTimeEditModal" class="online-time-edit-modal hidden" aria-live="polite">
+      <div class="online-time-edit-modal__card" role="dialog" aria-modal="true" aria-labelledby="onlineRoomTimeControlTitle">
+        <div class="online-time-edit-modal__header">
+          <h2 id="onlineRoomTimeControlTitle">Đổi thời gian</h2>
+          <button id="onlineTimeEditHeaderCloseButton" class="online-room-modal__x" type="button" aria-label="Đóng">×</button>
+        </div>
+        <p id="onlineTimeEditCurrentValue" class="online-time-edit-current">Thời gian hiện tại: Không giới hạn</p>
+        <div id="onlineRoomTimeControlPanel" class="online-room-time-control-panel hidden">
+          <label class="online-time-field" for="onlineRoomTimePresetSelect">
+            <select id="onlineRoomTimePresetSelect">
+              <option value="10+0">10+0</option>
+              <option value="10+5">10+5</option>
+              <option value="15+10">15+10</option>
+              <option value="30+0">30+0</option>
+              <option value="30+20">30+20</option>
+              <option value="move-60s">Mỗi nước 60s</option>
+              <option value="custom">Tùy chỉnh</option>
+            </select>
+          </label>
+          <p id="onlineRoomTimeControlNote" class="online-room-time-control-note"></p>
+        </div>
+        <div id="onlineRoomCustomTimePanel" class="online-room-custom-panel hidden">
+          <div id="onlineRoomCustomTimeTitle" class="online-room-custom-panel__title">Tùy chỉnh thời gian</div>
+          <label class="online-time-field" for="onlineRoomCustomTypeSelect">
+            <span id="onlineRoomCustomTypeLabel">Kiểu</span>
+            <select id="onlineRoomCustomTypeSelect">
+              <option value="none">Không cộng</option>
+              <option value="increment">Cộng giây</option>
+              <option value="delay">Delay</option>
+            </select>
+          </label>
+          <label class="online-time-slider" for="onlineRoomMainTimeSlider">
+            <span id="onlineRoomMainTimeLabel">15 phút</span>
+            <input id="onlineRoomMainTimeSlider" type="range" min="10" max="180" step="1" value="15">
+          </label>
+          <label id="onlineRoomBonusTimeField" class="online-time-slider hidden" for="onlineRoomBonusTimeSlider">
+            <span id="onlineRoomBonusTimeLabel">+10 giây</span>
+            <input id="onlineRoomBonusTimeSlider" type="range" min="1" max="30" step="1" value="10">
+          </label>
+          <label id="onlineRoomDelayTimeField" class="online-time-slider hidden" for="onlineRoomDelayTimeSlider">
+            <span id="onlineRoomDelayTimeLabel">Delay 60 giây</span>
+            <input id="onlineRoomDelayTimeSlider" type="range" min="1" max="60" step="1" value="60">
+          </label>
+        </div>
+        <div class="online-time-edit-modal__actions">
+          <button id="onlineRoomTimeCancelButton" type="button">Hủy</button>
+          <button id="onlineRoomTimeApplyButton" type="button" disabled>Xác nhận</button>
         </div>
       </div>
     </div>

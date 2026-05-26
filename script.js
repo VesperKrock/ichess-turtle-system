@@ -1,4 +1,4 @@
-console.log("script.js loaded");
+﻿console.log("script.js loaded");
 
 let preventAccidentalZoomInstalled = false;
 
@@ -60,6 +60,20 @@ document.addEventListener("DOMContentLoaded", function () {
   const onlineEntryTitle = document.getElementById("onlineEntryTitle");
   const onlineCreateRoomButton = document.getElementById("onlineCreateRoomButton");
   const onlineShowJoinButton = document.getElementById("onlineShowJoinButton");
+  const onlineTimeControlPanel = document.getElementById("onlineTimeControlPanel");
+  const onlineTimeControlTitle = document.getElementById("onlineTimeControlTitle");
+  const onlineTimePresetSelect = document.getElementById("onlineTimePresetSelect");
+  const onlineCustomTimePanel = document.getElementById("onlineCustomTimePanel");
+  const onlineCustomTypeLabel = document.getElementById("onlineCustomTypeLabel");
+  const onlineCustomTypeSelect = document.getElementById("onlineCustomTypeSelect");
+  const onlineMainTimeLabel = document.getElementById("onlineMainTimeLabel");
+  const onlineMainTimeSlider = document.getElementById("onlineMainTimeSlider");
+  const onlineBonusTimeField = document.getElementById("onlineBonusTimeField");
+  const onlineBonusTimeLabel = document.getElementById("onlineBonusTimeLabel");
+  const onlineBonusTimeSlider = document.getElementById("onlineBonusTimeSlider");
+  const onlineDelayTimeField = document.getElementById("onlineDelayTimeField");
+  const onlineDelayTimeLabel = document.getElementById("onlineDelayTimeLabel");
+  const onlineDelayTimeSlider = document.getElementById("onlineDelayTimeSlider");
   const onlineEntryMessage = document.getElementById("onlineEntryMessage");
   const onlineJoinPanel = document.getElementById("onlineJoinPanel");
   const onlineJoinCodeLabel = document.getElementById("onlineJoinCodeLabel");
@@ -118,6 +132,35 @@ document.addEventListener("DOMContentLoaded", function () {
   const onlineBlackValue = document.getElementById("onlineBlackValue");
   const onlineTimeLabel = document.getElementById("onlineTimeLabel");
   const onlineTimeValue = document.getElementById("onlineTimeValue");
+  const onlineTimeEditModal = document.getElementById("onlineTimeEditModal");
+  const onlineTimeEditHeaderCloseButton = document.getElementById("onlineTimeEditHeaderCloseButton");
+  const onlineTimeEditCurrentValue = document.getElementById("onlineTimeEditCurrentValue");
+  const onlineRoomTimeControlPanel = document.getElementById("onlineRoomTimeControlPanel");
+  const onlineRoomTimeControlTitle = document.getElementById("onlineRoomTimeControlTitle");
+  const onlineRoomTimeEditButton = document.getElementById("onlineRoomTimeEditButton");
+  const onlineRoomTimePresetSelect = document.getElementById("onlineRoomTimePresetSelect");
+  const onlineRoomCustomTimePanel = document.getElementById("onlineRoomCustomTimePanel");
+  const onlineRoomCustomTimeTitle = document.getElementById("onlineRoomCustomTimeTitle");
+  const onlineRoomCustomTypeLabel = document.getElementById("onlineRoomCustomTypeLabel");
+  const onlineRoomCustomTypeSelect = document.getElementById("onlineRoomCustomTypeSelect");
+  const onlineRoomMainTimeLabel = document.getElementById("onlineRoomMainTimeLabel");
+  const onlineRoomMainTimeSlider = document.getElementById("onlineRoomMainTimeSlider");
+  const onlineRoomBonusTimeField = document.getElementById("onlineRoomBonusTimeField");
+  const onlineRoomBonusTimeLabel = document.getElementById("onlineRoomBonusTimeLabel");
+  const onlineRoomBonusTimeSlider = document.getElementById("onlineRoomBonusTimeSlider");
+  const onlineRoomDelayTimeField = document.getElementById("onlineRoomDelayTimeField");
+  const onlineRoomDelayTimeLabel = document.getElementById("onlineRoomDelayTimeLabel");
+  const onlineRoomDelayTimeSlider = document.getElementById("onlineRoomDelayTimeSlider");
+  const onlineRoomTimeApplyButton = document.getElementById("onlineRoomTimeApplyButton");
+  const onlineRoomTimeCancelButton = document.getElementById("onlineRoomTimeCancelButton");
+  const onlineRoomTimeControlNote = document.getElementById("onlineRoomTimeControlNote");
+  const onlineTimeProposalPanel = document.getElementById("onlineTimeProposalPanel");
+  const onlineTimeProposalTitle = document.getElementById("onlineTimeProposalTitle");
+  const onlineTimeProposalText = document.getElementById("onlineTimeProposalText");
+  const onlineTimeProposalCountdown = document.getElementById("onlineTimeProposalCountdown");
+  const onlineTimeProposalActions = document.getElementById("onlineTimeProposalActions");
+  const onlineTimeProposalAcceptButton = document.getElementById("onlineTimeProposalAcceptButton");
+  const onlineTimeProposalDeclineButton = document.getElementById("onlineTimeProposalDeclineButton");
   const onlineStatusLabel = document.getElementById("onlineStatusLabel");
   const onlineStatusValue = document.getElementById("onlineStatusValue");
   const onlineBoardTopPlayer = document.getElementById("onlineBoardTopPlayer");
@@ -218,6 +261,21 @@ document.addEventListener("DOMContentLoaded", function () {
   let savedCurrentGameHistoryId = null;
   const ONLINE_RESTORE_ROOM_CODE_STORAGE_KEY = "ichessOnlineRoomCode";
   const ONLINE_MOCK_DEFAULT_TIME_LABEL = "Không giới hạn";
+  const ONLINE_DEFAULT_TIME_CONTROL = Object.freeze({
+    preset: "15+10",
+    type: "increment",
+    baseMinutes: 15,
+    incrementSeconds: 10,
+    delaySeconds: 0
+  });
+  const ONLINE_TIME_PRESETS = Object.freeze({
+    "10+0": { preset: "10+0", type: "increment", baseMinutes: 10, incrementSeconds: 0, delaySeconds: 0 },
+    "10+5": { preset: "10+5", type: "increment", baseMinutes: 10, incrementSeconds: 5, delaySeconds: 0 },
+    "15+10": ONLINE_DEFAULT_TIME_CONTROL,
+    "30+0": { preset: "30+0", type: "increment", baseMinutes: 30, incrementSeconds: 0, delaySeconds: 0 },
+    "30+20": { preset: "30+20", type: "increment", baseMinutes: 30, incrementSeconds: 20, delaySeconds: 0 },
+    "move-60s": { preset: "move-60s", type: "delay", baseMinutes: 0, incrementSeconds: 0, delaySeconds: 60 }
+  });
   const ONLINE_ROOM_STATUSES = Object.freeze({
     IDLE: "idle",
     WAITING: "waiting",
@@ -242,6 +300,18 @@ document.addEventListener("DOMContentLoaded", function () {
   let lastOnlineRoomInfoSignature = null;
   let lastOnlineRoomInfoSnapshot = null;
   let onlineJoinSubmitting = false;
+  let onlinePremove = null;
+  let onlinePremoveSource = null;
+  let onlinePremoveSubmitting = false;
+  let onlineLastCustomTimeType = "none";
+  let onlineRoomLastCustomTimeType = "none";
+  let onlineRoomTimeControlSyncedKey = null;
+  let onlineRoomTimeEditorOpen = false;
+  let onlineRoomTimeSubmitting = false;
+  let onlineTimeProposalTimer = null;
+  let onlineTimeProposalClearing = false;
+  let onlineClockRenderTimer = null;
+  let onlineTimeoutSubmitting = false;
   const MOVE_SOURCES = {
     LOCAL_HUMAN: "local-human",
     BOT: "bot",
@@ -528,6 +598,38 @@ document.addEventListener("DOMContentLoaded", function () {
       bee1Mode: "Bee 1 - Thi lên lớp",
       bee3Mode: "Bee 3 - Boss cuối",
       onlineMode: "Online",
+      onlineTimeControlTitle: "Thời gian",
+      onlineTimePresetPerMove60: "Mỗi nước 60s",
+      onlineTimePresetCustom: "Tùy chỉnh",
+      onlineCustomTimeTitle: "Tùy chỉnh thời gian",
+      onlineCustomType: "Kiểu",
+      onlineChangeShort: "Đổi",
+      onlineCancel: "Hủy",
+      onlineNoBonus: "Không cộng",
+      onlineBonus: "Cộng giây",
+      onlineDelay: "Delay",
+      onlineMinutesValue: "{value} phút",
+      onlineSecondsBonusValue: "+{value} giây",
+      onlineSecondsDelayValue: "Delay {value} giây",
+      onlineDelayWithBaseLabel: "{minutes} phút + delay {seconds}s",
+      onlineChangeTime: "Đổi thời gian",
+      onlineCurrentTime: "Thời gian hiện tại: {time}",
+      onlineConfirmTimeChange: "Xác nhận",
+      onlineTimeProposalTitle: "Đề xuất đổi thời gian",
+      onlineTimeProposalAccept: "Đồng ý",
+      onlineTimeProposalDecline: "Từ chối",
+      onlineTimeProposalExpired: "Hết hạn",
+      onlineOpponentTimeProposal: "Đối thủ muốn đổi thời gian thành {time}",
+      onlineOwnTimeProposal: "Bạn đã đề xuất đổi thời gian thành {time}",
+      onlineTimeProposalCountdown: "Còn {seconds} giây để phản hồi",
+      onlineTimeChangeBlocked: "Không thể đổi thời gian khi ván đang diễn ra.",
+      onlineTimeControlUpdated: "Đã đổi thời gian.",
+      onlineTimeControlProposed: "Đã đề xuất đổi thời gian.",
+      onlineTimeProposalDeclined: "Đã từ chối đổi thời gian.",
+      onlineTimeout: "Hết giờ",
+      onlineWonOnTime: "Thắng do đối thủ hết giờ",
+      onlineLostOnTime: "Thua do hết giờ",
+      timeout: "Hết giờ",
       onlineEntryTitle: "Chơi online",
       onlineCreateRoom: "Tạo bàn",
       onlineEnterCode: "Nhập mã",
@@ -578,6 +680,7 @@ document.addEventListener("DOMContentLoaded", function () {
       onlineWaitingOpponent: "Đang chờ đối thủ.",
       onlineYourTurn: "Tới lượt bạn.",
       onlineMovePending: "Đang gửi nước đi...",
+      onlinePremoveSet: "Đã đặt nước đi trước",
       onlineNotSeated: "Bạn chưa ngồi vào ghế trong bàn này.",
       onlineGameFinished: "Ván đã kết thúc.",
       onlineLeave: "Rời bàn",
@@ -688,6 +791,38 @@ document.addEventListener("DOMContentLoaded", function () {
       bee1Mode: "Bee 1 - Promotion Test",
       bee3Mode: "Bee 3 - Final Boss",
       onlineMode: "Online",
+      onlineTimeControlTitle: "Time",
+      onlineTimePresetPerMove60: "60s per move",
+      onlineTimePresetCustom: "Custom",
+      onlineCustomTimeTitle: "Custom time",
+      onlineCustomType: "Type",
+      onlineChangeShort: "Change",
+      onlineCancel: "Cancel",
+      onlineNoBonus: "No bonus",
+      onlineBonus: "Increment",
+      onlineDelay: "Delay",
+      onlineMinutesValue: "{value} min",
+      onlineSecondsBonusValue: "+{value} sec",
+      onlineSecondsDelayValue: "Delay {value} sec",
+      onlineDelayWithBaseLabel: "{minutes}m delay {seconds}s",
+      onlineChangeTime: "Change time",
+      onlineCurrentTime: "Current time: {time}",
+      onlineConfirmTimeChange: "Confirm",
+      onlineTimeProposalTitle: "Time change proposal",
+      onlineTimeProposalAccept: "Accept",
+      onlineTimeProposalDecline: "Decline",
+      onlineTimeProposalExpired: "Expired",
+      onlineOpponentTimeProposal: "Opponent wants to change time to {time}",
+      onlineOwnTimeProposal: "You proposed changing time to {time}",
+      onlineTimeProposalCountdown: "{seconds} seconds left to respond",
+      onlineTimeChangeBlocked: "Time control cannot be changed during the game.",
+      onlineTimeControlUpdated: "Time control updated.",
+      onlineTimeControlProposed: "Time change proposed.",
+      onlineTimeProposalDeclined: "Time change declined.",
+      onlineTimeout: "Timeout",
+      onlineWonOnTime: "Won on time",
+      onlineLostOnTime: "Lost on time",
+      timeout: "Timeout",
       onlineEntryTitle: "Play online",
       onlineCreateRoom: "Create table",
       onlineEnterCode: "Enter code",
@@ -738,6 +873,7 @@ document.addEventListener("DOMContentLoaded", function () {
       onlineWaitingOpponent: "Waiting for opponent.",
       onlineYourTurn: "Your turn.",
       onlineMovePending: "Sending move...",
+      onlinePremoveSet: "Premove set",
       onlineNotSeated: "You are not seated at this table.",
       onlineGameFinished: "Game finished.",
       onlineLeave: "Leave table",
@@ -1281,6 +1417,407 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   }
 
+  function clampNumber(value, min, max, fallback) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) {
+      return fallback;
+    }
+    return Math.min(max, Math.max(min, Math.round(number)));
+  }
+
+  function cloneOnlineTimeControl(control) {
+    return {
+      preset: control.preset || null,
+      type: control.type || "none",
+      baseMinutes: Number(control.baseMinutes) || 0,
+      incrementSeconds: Number(control.incrementSeconds) || 0,
+      delaySeconds: Number(control.delaySeconds) || 0
+    };
+  }
+
+  function normalizeOnlineTimeControl(input) {
+    const raw = input || ONLINE_DEFAULT_TIME_CONTROL;
+    const type = raw.type === "delay" ? "delay" : raw.type === "none" ? "none" : raw.type === "increment" ? "increment" : "none";
+    let baseMinutes = Number(raw.baseMinutes);
+    let incrementSeconds = Number(raw.incrementSeconds);
+    let delaySeconds = Number(raw.delaySeconds);
+
+    if (type === "delay") {
+      baseMinutes = clampNumber(baseMinutes, 0, 180, 0);
+      delaySeconds = clampNumber(delaySeconds, 1, 60, 60);
+      incrementSeconds = 0;
+    } else if (type === "increment") {
+      baseMinutes = clampNumber(baseMinutes, 10, 180, 15);
+      incrementSeconds = clampNumber(incrementSeconds, 0, 30, 0);
+      delaySeconds = 0;
+    } else {
+      baseMinutes = 0;
+      incrementSeconds = 0;
+      delaySeconds = 0;
+    }
+
+    return {
+      preset: raw.preset || null,
+      type: type,
+      baseMinutes: baseMinutes,
+      incrementSeconds: incrementSeconds,
+      delaySeconds: delaySeconds
+    };
+  }
+
+  function getOnlineTimeControlFromFields() {
+    const preset = onlineTimePresetSelect ? onlineTimePresetSelect.value : ONLINE_DEFAULT_TIME_CONTROL.preset;
+
+    if (preset !== "custom") {
+      return normalizeOnlineTimeControl(ONLINE_TIME_PRESETS[preset] || ONLINE_DEFAULT_TIME_CONTROL);
+    }
+
+    const customType = onlineCustomTypeSelect ? onlineCustomTypeSelect.value : "increment";
+    const baseMinutes = onlineMainTimeSlider ? onlineMainTimeSlider.value : 15;
+
+    if (customType === "delay") {
+      return normalizeOnlineTimeControl({
+        preset: "custom",
+        type: "delay",
+        baseMinutes: baseMinutes,
+        incrementSeconds: 0,
+        delaySeconds: onlineDelayTimeSlider ? onlineDelayTimeSlider.value : 60
+      });
+    }
+
+    if (customType === "increment") {
+      return normalizeOnlineTimeControl({
+        preset: "custom",
+        type: "increment",
+        baseMinutes: baseMinutes,
+        incrementSeconds: onlineBonusTimeSlider ? onlineBonusTimeSlider.value : 10,
+        delaySeconds: 0
+      });
+    }
+
+    return normalizeOnlineTimeControl({
+      preset: "custom",
+      type: "increment",
+      baseMinutes: baseMinutes,
+      incrementSeconds: 0,
+      delaySeconds: 0
+    });
+  }
+
+  function getOnlineTimeControlLabel(control) {
+    const normalized = normalizeOnlineTimeControl(control);
+
+    if (normalized.type === "none") {
+      return t("onlineUnlimited");
+    }
+    if (normalized.type === "delay") {
+      if (normalized.baseMinutes === 0 && normalized.delaySeconds === 60) {
+        return t("onlineTimePresetPerMove60");
+      }
+      return t("onlineDelayWithBaseLabel", {
+        minutes: normalized.baseMinutes,
+        seconds: normalized.delaySeconds
+      });
+    }
+
+    return normalized.baseMinutes + "+" + normalized.incrementSeconds;
+  }
+
+  function getOnlineTimeControlCreatePayload() {
+    const timeControl = getOnlineTimeControlFromFields();
+    return Object.assign(cloneOnlineTimeControl(timeControl), {
+      label: getOnlineTimeControlLabel(timeControl),
+      initialTimeMs: timeControl.baseMinutes * 60 * 1000
+    });
+  }
+
+  function getOnlineTimeControlPresetValue(control) {
+    const normalized = normalizeOnlineTimeControl(control);
+    const keys = Object.keys(ONLINE_TIME_PRESETS);
+    for (let index = 0; index < keys.length; index += 1) {
+      const preset = ONLINE_TIME_PRESETS[keys[index]];
+      if (preset.type === normalized.type &&
+          preset.baseMinutes === normalized.baseMinutes &&
+          preset.incrementSeconds === normalized.incrementSeconds &&
+          preset.delaySeconds === normalized.delaySeconds) {
+        return keys[index];
+      }
+    }
+    return "custom";
+  }
+
+  function syncOnlineRoomTimeFieldsFromRoom(room) {
+    if (!room || !onlineRoomTimePresetSelect) {
+      return;
+    }
+
+    const control = normalizeOnlineTimeControl(room.timeControl || {
+      type: room.timeControlType,
+      baseMinutes: room.baseMinutes,
+      incrementSeconds: room.incrementSeconds,
+      delaySeconds: room.delaySeconds
+    });
+    const presetValue = getOnlineTimeControlPresetValue(control);
+    onlineRoomTimePresetSelect.value = presetValue;
+    if (onlineRoomCustomTypeSelect) {
+      onlineRoomCustomTypeSelect.value = control.type === "delay" ? "delay" : control.incrementSeconds > 0 ? "increment" : "none";
+    }
+    if (onlineRoomMainTimeSlider) {
+      onlineRoomMainTimeSlider.value = String(control.type === "none" ? 15 : control.baseMinutes);
+    }
+    if (onlineRoomBonusTimeSlider) {
+      onlineRoomBonusTimeSlider.value = String(control.incrementSeconds || 10);
+    }
+    if (onlineRoomDelayTimeSlider) {
+      onlineRoomDelayTimeSlider.value = String(control.delaySeconds || 60);
+    }
+    onlineRoomLastCustomTimeType = onlineRoomCustomTypeSelect ? onlineRoomCustomTypeSelect.value : "none";
+  }
+
+  function getOnlineTimeControlFromRoomFields() {
+    const preset = onlineRoomTimePresetSelect ? onlineRoomTimePresetSelect.value : ONLINE_DEFAULT_TIME_CONTROL.preset;
+
+    if (preset !== "custom") {
+      return normalizeOnlineTimeControl(ONLINE_TIME_PRESETS[preset] || ONLINE_DEFAULT_TIME_CONTROL);
+    }
+
+    const customType = onlineRoomCustomTypeSelect ? onlineRoomCustomTypeSelect.value : "increment";
+    const baseMinutes = onlineRoomMainTimeSlider ? onlineRoomMainTimeSlider.value : 15;
+
+    if (customType === "delay") {
+      return normalizeOnlineTimeControl({
+        preset: "custom",
+        type: "delay",
+        baseMinutes: baseMinutes,
+        incrementSeconds: 0,
+        delaySeconds: onlineRoomDelayTimeSlider ? onlineRoomDelayTimeSlider.value : 60
+      });
+    }
+
+    if (customType === "increment") {
+      return normalizeOnlineTimeControl({
+        preset: "custom",
+        type: "increment",
+        baseMinutes: baseMinutes,
+        incrementSeconds: onlineRoomBonusTimeSlider ? onlineRoomBonusTimeSlider.value : 10,
+        delaySeconds: 0
+      });
+    }
+
+    return normalizeOnlineTimeControl({
+      preset: "custom",
+      type: "increment",
+      baseMinutes: baseMinutes,
+      incrementSeconds: 0,
+      delaySeconds: 0
+    });
+  }
+
+  function getOnlineTimeControlRoomPayload() {
+    const timeControl = getOnlineTimeControlFromRoomFields();
+    return Object.assign(cloneOnlineTimeControl(timeControl), {
+      label: getOnlineTimeControlLabel(timeControl),
+      initialTimeMs: timeControl.baseMinutes * 60 * 1000
+    });
+  }
+
+  function areOnlineTimeControlsSame(left, right) {
+    const a = normalizeOnlineTimeControl(left);
+    const b = normalizeOnlineTimeControl(right);
+    return a.type === b.type &&
+      a.baseMinutes === b.baseMinutes &&
+      a.incrementSeconds === b.incrementSeconds &&
+      a.delaySeconds === b.delaySeconds;
+  }
+
+  function getOnlineRoomTimeDisplay(room) {
+    if (!room) {
+      return t("onlineUnlimited");
+    }
+    if (room.timeControl && room.timeControl.type) {
+      return getOnlineTimeControlLabel(room.timeControl);
+    }
+    if (room.timeControlType) {
+      return getOnlineTimeControlLabel({
+        type: room.timeControlType,
+        baseMinutes: room.baseMinutes,
+        incrementSeconds: room.incrementSeconds,
+        delaySeconds: room.delaySeconds
+      });
+    }
+    return room.timeLabel || room.timeControlLabel || t("onlineUnlimited");
+  }
+
+  function isOnlineTimedRoom(room) {
+    return Boolean(room && room.backend === "supabase" &&
+      (room.timeControlType === "increment" || room.timeControlType === "delay"));
+  }
+
+  function getOnlineClockAnchorMs(room) {
+    const timestamp = room && (room.lastClockUpdateAt || room.clockStartedAt);
+    const parsed = timestamp ? Date.parse(timestamp) : NaN;
+    return Number.isFinite(parsed) ? parsed : Date.now();
+  }
+
+  function getOnlineSnapshotTimeMs(room, side) {
+    const value = side === "black" ? room && room.blackTimeMs : room && room.whiteTimeMs;
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.max(0, number) : 0;
+  }
+
+  function getOnlineClockDisplayMs(room, side, nowMs) {
+    if (!isOnlineTimedRoom(room)) {
+      return null;
+    }
+
+    const baseMs = getOnlineSnapshotTimeMs(room, side);
+    if (room.status !== "active" || !room.gameStarted || room.clockRunningSide !== side) {
+      return baseMs;
+    }
+
+    const elapsedMs = Math.max(0, (nowMs || Date.now()) - getOnlineClockAnchorMs(room));
+    if (room.timeControlType === "delay") {
+      if (baseMs <= 0) {
+        return Math.max(0, (Number(room.delaySeconds) || 0) * 1000 - elapsedMs);
+      }
+      const spentMs = Math.max(0, elapsedMs - (Number(room.delaySeconds) || 0) * 1000);
+      return Math.max(0, baseMs - spentMs);
+    }
+
+    return Math.max(0, baseMs - elapsedMs);
+  }
+
+  function formatOnlineClockTime(ms) {
+    const totalSeconds = Math.max(0, Math.ceil((Number(ms) || 0) / 1000));
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor(totalSeconds % 3600 / 60);
+    const seconds = totalSeconds % 60;
+    const two = function (value) {
+      return String(value).padStart(2, "0");
+    };
+
+    if (hours > 0) {
+      return hours + ":" + two(minutes) + ":" + two(seconds);
+    }
+    return two(minutes) + ":" + two(seconds);
+  }
+
+  function getOnlineClockTimeoutSide(room, nowMs) {
+    if (!isOnlineTimedRoom(room) || room.status !== "active" || !room.gameStarted || !room.clockRunningSide) {
+      return null;
+    }
+
+    if (room.timeControlType === "delay") {
+      const elapsedMs = Math.max(0, (nowMs || Date.now()) - getOnlineClockAnchorMs(room));
+      const delayMs = (Number(room.delaySeconds) || 0) * 1000;
+      const mainMs = getOnlineSnapshotTimeMs(room, room.clockRunningSide);
+      const spentMs = Math.max(0, elapsedMs - delayMs);
+      return mainMs <= 0 ? elapsedMs >= delayMs ? room.clockRunningSide : null : spentMs >= mainMs ? room.clockRunningSide : null;
+    }
+
+    return getOnlineClockDisplayMs(room, room.clockRunningSide, nowMs || Date.now()) <= 0 ? room.clockRunningSide : null;
+  }
+
+  function maybeSubmitOnlineTimeout() {
+    const room = getOnlineRoomSnapshot();
+    const flaggedSide = getOnlineClockTimeoutSide(room);
+
+    if (!flaggedSide || onlineTimeoutSubmitting) {
+      return;
+    }
+
+    const adapter = getOnlineRoomAdapter();
+    if (!adapter || typeof adapter.flagTimeout !== "function") {
+      return;
+    }
+
+    onlineTimeoutSubmitting = true;
+    Promise.resolve(adapter.flagTimeout(flaggedSide)).catch(function (error) {
+      console.warn("Online timeout update failed:", error);
+    }).finally(function () {
+      onlineTimeoutSubmitting = false;
+    });
+  }
+
+  function updateOnlineTimeControlOptions() {
+    const vi = language === "vi";
+
+    if (onlineTimeControlTitle) {
+      onlineTimeControlTitle.textContent = t("onlineTimeControlTitle");
+    }
+    if (onlineCustomTypeLabel) {
+      onlineCustomTypeLabel.textContent = t("onlineCustomType");
+    }
+    updateSelectOptionText(onlineTimePresetSelect, {
+      "10+0": "10+0",
+      "10+5": "10+5",
+      "15+10": "15+10",
+      "30+0": "30+0",
+      "30+20": "30+20",
+      "move-60s": t("onlineTimePresetPerMove60"),
+      custom: t("onlineTimePresetCustom")
+    });
+    updateSelectOptionText(onlineCustomTypeSelect, {
+      none: t("onlineNoBonus"),
+      increment: t("onlineBonus"),
+      delay: t("onlineDelay")
+    });
+    if (onlineTimeControlPanel) {
+      onlineTimeControlPanel.setAttribute("aria-label", vi ? "Thời gian" : "Time");
+    }
+  }
+
+  function updateOnlineTimeControlUI() {
+    const preset = onlineTimePresetSelect ? onlineTimePresetSelect.value : ONLINE_DEFAULT_TIME_CONTROL.preset;
+    const customType = onlineCustomTypeSelect ? onlineCustomTypeSelect.value : "none";
+    const isCustom = preset === "custom";
+    const isDelay = isCustom && customType === "delay";
+    const isBonus = isCustom && customType === "increment";
+
+    if (onlineCustomTimePanel) {
+      onlineCustomTimePanel.classList.toggle("hidden", !isCustom);
+    }
+    if (onlineMainTimeSlider) {
+      if (isCustom && customType !== onlineLastCustomTimeType) {
+        if (isDelay) {
+          onlineMainTimeSlider.value = "0";
+        } else if (Number(onlineMainTimeSlider.value) < 10) {
+          onlineMainTimeSlider.value = "15";
+        }
+      }
+      onlineMainTimeSlider.min = isDelay ? "0" : "10";
+      if (!isDelay && Number(onlineMainTimeSlider.value) < 10) {
+        onlineMainTimeSlider.value = "10";
+      }
+      if (isDelay && onlineMainTimeSlider.value === "") {
+        onlineMainTimeSlider.value = "0";
+      }
+    }
+    if (onlineBonusTimeField) {
+      onlineBonusTimeField.classList.toggle("hidden", !isBonus);
+    }
+    if (onlineDelayTimeField) {
+      onlineDelayTimeField.classList.toggle("hidden", !isDelay);
+    }
+
+    const baseMinutes = onlineMainTimeSlider ? clampNumber(onlineMainTimeSlider.value, isDelay ? 0 : 10, 180, isDelay ? 0 : 15) : 15;
+    const bonusSeconds = onlineBonusTimeSlider ? clampNumber(onlineBonusTimeSlider.value, 1, 30, 10) : 10;
+    const delaySeconds = onlineDelayTimeSlider ? clampNumber(onlineDelayTimeSlider.value, 1, 60, 60) : 60;
+
+    if (onlineMainTimeLabel) {
+      onlineMainTimeLabel.textContent = t("onlineMinutesValue", { value: baseMinutes });
+    }
+    if (onlineBonusTimeLabel) {
+      onlineBonusTimeLabel.textContent = t("onlineSecondsBonusValue", { value: bonusSeconds });
+    }
+    if (onlineDelayTimeLabel) {
+      onlineDelayTimeLabel.textContent = t("onlineSecondsDelayValue", { value: delaySeconds });
+    }
+    if (isCustom) {
+      onlineLastCustomTimeType = customType;
+    }
+  }
+
   function updateOnlineRoomModalText() {
     if (onlineRoomModalTitle) {
       onlineRoomModalTitle.textContent = t("onlineTableInfo");
@@ -1323,6 +1860,10 @@ document.addEventListener("DOMContentLoaded", function () {
       onlineRoomHeaderCloseButton.title = t("onlineRoomClose");
       onlineRoomHeaderCloseButton.setAttribute("aria-label", t("onlineRoomClose"));
     }
+    if (onlineTimeEditHeaderCloseButton) {
+      onlineTimeEditHeaderCloseButton.title = t("onlineRoomClose");
+      onlineTimeEditHeaderCloseButton.setAttribute("aria-label", t("onlineRoomClose"));
+    }
     if (onlineModalLeaveButton) {
       onlineModalLeaveButton.textContent = t("onlineLeave");
     }
@@ -1341,7 +1882,12 @@ document.addEventListener("DOMContentLoaded", function () {
       onlineBlackValue.textContent = room ? room.blackName + (room.blackReady ? " · " + t("onlineReadyDone") : "") : t("onlineWaitingSeat");
     }
     if (onlineTimeValue) {
-      onlineTimeValue.textContent = room ? room.timeLabel : t("onlineUnlimited");
+      onlineTimeValue.textContent = getOnlineRoomTimeDisplay(room);
+    }
+    if (onlineTimeEditCurrentValue) {
+      onlineTimeEditCurrentValue.textContent = t("onlineCurrentTime", {
+        time: getOnlineRoomTimeDisplay(room)
+      });
     }
     if (onlineStatusValue) {
       onlineStatusValue.textContent = room ? room.statusLabel : "";
@@ -1377,12 +1923,15 @@ document.addEventListener("DOMContentLoaded", function () {
   function updateOnlineRoomModal() {
     updateOnlineRoomModalText();
     updateOnlineRoomModalValues();
+    updateOnlineRoomTimeControlPanel();
+    ensureOnlineTimeProposalTimer();
     updateOnlineBoardPlayerLabels();
     updateOnlineDrawOfferPanel();
     updateOnlineRematchOfferPanel();
     handleOnlineDrawOfferStatusNotice();
     handleOnlineRematchOfferStatusNotice();
     handleOnlineGameStartedModalAutoClose();
+    ensureOnlineClockRenderTimer();
   }
 
   function getOnlineRoomInfoSignature(room) {
@@ -1396,7 +1945,12 @@ document.addEventListener("DOMContentLoaded", function () {
       room.whiteClientId || "",
       room.blackClientId || "",
       room.whiteName || "",
-      room.blackName || ""
+      room.blackName || "",
+      room.timeControlType || "",
+      room.baseMinutes || "",
+      room.incrementSeconds || "",
+      room.delaySeconds || "",
+      room.timeControlProposalExpiresAt || ""
     ].join("|");
   }
 
@@ -1466,6 +2020,29 @@ document.addEventListener("DOMContentLoaded", function () {
     return t(labelKey) + ": " + (name || t("onlineAnonymous"));
   }
 
+  function renderOnlineBoardPlayer(panel, colorKey, name, room, nowMs) {
+    const label = formatOnlineBoardPlayerLabel(colorKey, name);
+    const clockMs = getOnlineClockDisplayMs(room, colorKey, nowMs || Date.now());
+
+    panel.classList.toggle("online-board-player--active", Boolean(room && room.clockRunningSide === colorKey && room.status === "active" && room.gameStarted));
+    panel.classList.toggle("online-board-player--low-time", clockMs !== null && clockMs <= 30000 && room && room.clockRunningSide === colorKey);
+
+    if (clockMs === null) {
+      panel.textContent = label;
+      return;
+    }
+
+    panel.innerHTML = "";
+    const nameNode = document.createElement("span");
+    const clockNode = document.createElement("strong");
+    nameNode.className = "online-board-player__name";
+    clockNode.className = "online-board-player__clock";
+    nameNode.textContent = label;
+    clockNode.textContent = formatOnlineClockTime(clockMs);
+    panel.appendChild(nameNode);
+    panel.appendChild(clockNode);
+  }
+
   function updateOnlineBoardPlayerLabels() {
     if (!onlineBoardTopPlayer || !onlineBoardBottomPlayer) {
       return;
@@ -1480,6 +2057,8 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!shouldShow) {
       onlineBoardTopPlayer.textContent = "";
       onlineBoardBottomPlayer.textContent = "";
+      onlineBoardTopPlayer.classList.remove("online-board-player--active", "online-board-player--low-time");
+      onlineBoardBottomPlayer.classList.remove("online-board-player--active", "online-board-player--low-time");
       return;
     }
 
@@ -1488,8 +2067,10 @@ document.addEventListener("DOMContentLoaded", function () {
     const whiteName = room.whiteName || t("onlineAnonymous");
     const blackName = room.blackName || t("onlineAnonymous");
 
-    onlineBoardTopPlayer.textContent = formatOnlineBoardPlayerLabel(topColor, topColor === "white" ? whiteName : blackName);
-    onlineBoardBottomPlayer.textContent = formatOnlineBoardPlayerLabel(bottomColor, bottomColor === "white" ? whiteName : blackName);
+    const nowMs = Date.now();
+    renderOnlineBoardPlayer(onlineBoardTopPlayer, topColor, topColor === "white" ? whiteName : blackName, room, nowMs);
+    renderOnlineBoardPlayer(onlineBoardBottomPlayer, bottomColor, bottomColor === "white" ? whiteName : blackName, room, nowMs);
+    maybeSubmitOnlineTimeout();
   }
 
   function updateOnlineDrawOfferPanel() {
@@ -1616,6 +2197,8 @@ document.addEventListener("DOMContentLoaded", function () {
     onlineRoomInfoAttention = false;
     lastOnlineRoomInfoSignature = null;
     lastOnlineRoomInfoSnapshot = null;
+    onlineTimeoutSubmitting = false;
+    clearOnlinePremove();
     updateOnlineTableInfoButtonIndicator();
     resetOnlineLeaveConfirmation();
   }
@@ -1710,6 +2293,7 @@ document.addEventListener("DOMContentLoaded", function () {
     exitReplayMode(true);
     hideGameOverOverlay();
     resetInteractionState();
+    clearOnlinePremove();
     clearLearningState();
     onlineMoveSubmitLocked = false;
     lastOnlineGameStartedState = false;
@@ -1767,6 +2351,7 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
+    clearOnlinePremove();
     resetOnlineResignConfirmation();
     const overlayKey = [room.roomCode, room.result || "none", room.resultReason || "none"].join(":");
     if (onlineFinishedOverlayKey === overlayKey) {
@@ -1810,6 +2395,8 @@ document.addEventListener("DOMContentLoaded", function () {
     }
     if (!shouldShow) {
       hideOnlineJoinPanel();
+    } else if (onlineTimeControlPanel && (!onlineJoinPanel || onlineJoinPanel.classList.contains("hidden"))) {
+      onlineTimeControlPanel.classList.remove("hidden");
     }
     if (onlineEntryTitle) {
       onlineEntryTitle.textContent = t("onlineEntryTitle");
@@ -1829,6 +2416,8 @@ document.addEventListener("DOMContentLoaded", function () {
     if (onlineShowJoinButton) {
       onlineShowJoinButton.textContent = t("onlineEnterCode");
     }
+    updateOnlineTimeControlOptions();
+    updateOnlineTimeControlUI();
     if (onlineJoinCodeLabel) {
       onlineJoinCodeLabel.textContent = t("onlineJoinCode");
     }
@@ -1849,6 +2438,380 @@ document.addEventListener("DOMContentLoaded", function () {
     if (onlineClearCodeButton) {
       onlineClearCodeButton.textContent = t("onlineClearCode");
     }
+  }
+
+  function updateOnlineRoomTimeControlOptions() {
+    updateSelectOptionText(onlineRoomTimePresetSelect, {
+      "10+0": "10+0",
+      "10+5": "10+5",
+      "15+10": "15+10",
+      "30+0": "30+0",
+      "30+20": "30+20",
+      "move-60s": t("onlineTimePresetPerMove60"),
+      custom: t("onlineTimePresetCustom")
+    });
+    updateSelectOptionText(onlineRoomCustomTypeSelect, {
+      none: t("onlineNoBonus"),
+      increment: t("onlineBonus"),
+      delay: t("onlineDelay")
+    });
+    if (onlineRoomTimeControlTitle) {
+      onlineRoomTimeControlTitle.textContent = t("onlineChangeTime");
+    }
+    if (onlineRoomTimeEditButton) {
+      onlineRoomTimeEditButton.textContent = t("onlineChangeShort");
+      onlineRoomTimeEditButton.classList.toggle("online-room-time-edit--active", onlineRoomTimeEditorOpen);
+    }
+    if (onlineRoomCustomTimeTitle) {
+      onlineRoomCustomTimeTitle.textContent = t("onlineCustomTimeTitle");
+    }
+    if (onlineRoomCustomTypeLabel) {
+      onlineRoomCustomTypeLabel.textContent = t("onlineCustomType");
+    }
+    if (onlineRoomTimeApplyButton) {
+      onlineRoomTimeApplyButton.textContent = t("onlineConfirmTimeChange");
+    }
+    if (onlineRoomTimeCancelButton) {
+      onlineRoomTimeCancelButton.textContent = t("onlineCancel");
+    }
+  }
+
+  function updateOnlineRoomTimeControlUI() {
+    const preset = onlineRoomTimePresetSelect ? onlineRoomTimePresetSelect.value : ONLINE_DEFAULT_TIME_CONTROL.preset;
+    const customType = onlineRoomCustomTypeSelect ? onlineRoomCustomTypeSelect.value : "none";
+    const isCustom = preset === "custom";
+    const isDelay = isCustom && customType === "delay";
+    const isBonus = isCustom && customType === "increment";
+
+    if (onlineRoomCustomTimePanel) {
+      onlineRoomCustomTimePanel.classList.toggle("hidden", !onlineRoomTimeEditorOpen || !isCustom);
+    }
+    if (onlineRoomMainTimeSlider) {
+      if (isCustom && customType !== onlineRoomLastCustomTimeType) {
+        if (isDelay) {
+          onlineRoomMainTimeSlider.value = "0";
+        } else if (Number(onlineRoomMainTimeSlider.value) < 10) {
+          onlineRoomMainTimeSlider.value = "15";
+        }
+      }
+      onlineRoomMainTimeSlider.min = isDelay ? "0" : "10";
+      if (!isDelay && Number(onlineRoomMainTimeSlider.value) < 10) {
+        onlineRoomMainTimeSlider.value = "10";
+      }
+      if (isDelay && onlineRoomMainTimeSlider.value === "") {
+        onlineRoomMainTimeSlider.value = "0";
+      }
+    }
+    if (onlineRoomBonusTimeField) {
+      onlineRoomBonusTimeField.classList.toggle("hidden", !isBonus);
+    }
+    if (onlineRoomDelayTimeField) {
+      onlineRoomDelayTimeField.classList.toggle("hidden", !isDelay);
+    }
+
+    const baseMinutes = onlineRoomMainTimeSlider ? clampNumber(onlineRoomMainTimeSlider.value, isDelay ? 0 : 10, 180, isDelay ? 0 : 15) : 15;
+    const bonusSeconds = onlineRoomBonusTimeSlider ? clampNumber(onlineRoomBonusTimeSlider.value, 1, 30, 10) : 10;
+    const delaySeconds = onlineRoomDelayTimeSlider ? clampNumber(onlineRoomDelayTimeSlider.value, 1, 60, 60) : 60;
+
+    if (onlineRoomMainTimeLabel) {
+      onlineRoomMainTimeLabel.textContent = t("onlineMinutesValue", { value: baseMinutes });
+    }
+    if (onlineRoomBonusTimeLabel) {
+      onlineRoomBonusTimeLabel.textContent = t("onlineSecondsBonusValue", { value: bonusSeconds });
+    }
+    if (onlineRoomDelayTimeLabel) {
+      onlineRoomDelayTimeLabel.textContent = t("onlineSecondsDelayValue", { value: delaySeconds });
+    }
+    if (isCustom) {
+      onlineRoomLastCustomTimeType = customType;
+    }
+    updateOnlineRoomTimeControlSubmitState();
+  }
+
+  function handleOnlineRoomTimeControlDraftInput() {
+    updateOnlineRoomTimeControlUI();
+  }
+
+  function openOnlineRoomTimeEditor() {
+    const room = getOnlineRoomSnapshot();
+
+    if (!room) {
+      return;
+    }
+    if (!isOnlineRoomTimeChangeAllowed(room)) {
+      updateOnlineRoomModal();
+      showTemporaryStatus("onlineTimeChangeBlocked", null, 1600);
+      return;
+    }
+
+    syncOnlineRoomTimeFieldsFromRoom(room);
+    onlineRoomTimeControlSyncedKey = [room.roomCode, room.timeControlType, room.baseMinutes, room.incrementSeconds, room.delaySeconds].join("|");
+    onlineRoomTimeEditorOpen = true;
+    updateOnlineRoomModal();
+  }
+
+  function closeOnlineRoomTimeEditor() {
+    const room = getOnlineRoomSnapshot();
+
+    onlineRoomTimeEditorOpen = false;
+    if (room) {
+      syncOnlineRoomTimeFieldsFromRoom(room);
+    }
+    updateOnlineRoomModal();
+  }
+
+  function toggleOnlineRoomTimeEditor() {
+    if (onlineRoomTimeEditorOpen) {
+      closeOnlineRoomTimeEditor();
+    } else {
+      openOnlineRoomTimeEditor();
+    }
+  }
+
+  function isOnlineRoomTimeChangeAllowed(room) {
+    return Boolean(room && room.backend === "supabase" &&
+      (room.status === "waiting" || room.status === "active") &&
+      !room.gameStarted && !room.clockRunningSide && room.localSide);
+  }
+
+  function getOnlineCurrentTimeControlFromRoom(room) {
+    return normalizeOnlineTimeControl(room && (room.timeControl || {
+      type: room.timeControlType,
+      baseMinutes: room.baseMinutes,
+      incrementSeconds: room.incrementSeconds,
+      delaySeconds: room.delaySeconds
+    }));
+  }
+
+  function isOnlineTimeProposalActive(room) {
+    const proposal = getOnlineTimeProposal(room);
+    return Boolean(proposal && getOnlineTimeProposalSecondsLeft(proposal) > 0);
+  }
+
+  function getOnlineProposedTimeControlFromRoom(room) {
+    if (!isOnlineTimeProposalActive(room)) {
+      return null;
+    }
+
+    return normalizeOnlineTimeControl({
+      type: room.proposedTimeControlType,
+      baseMinutes: room.proposedBaseMinutes,
+      incrementSeconds: room.proposedIncrementSeconds,
+      delaySeconds: room.proposedDelaySeconds
+    });
+  }
+
+  function hasOnlineRoomTimeControlDraftChange(room) {
+    if (!room) {
+      return false;
+    }
+
+    const draft = getOnlineTimeControlFromRoomFields();
+    if (areOnlineTimeControlsSame(draft, getOnlineCurrentTimeControlFromRoom(room))) {
+      return false;
+    }
+
+    const proposed = getOnlineProposedTimeControlFromRoom(room);
+    if (proposed && areOnlineTimeControlsSame(draft, proposed)) {
+      return false;
+    }
+
+    return true;
+  }
+
+  function updateOnlineRoomTimeControlSubmitState() {
+    const room = getOnlineRoomSnapshot();
+    const canChange = isOnlineRoomTimeChangeAllowed(room);
+    const hasDraftChange = hasOnlineRoomTimeControlDraftChange(room);
+
+    if (onlineRoomTimeApplyButton) {
+      onlineRoomTimeApplyButton.disabled = !canChange || onlineRoomTimeSubmitting || !hasDraftChange;
+      onlineRoomTimeApplyButton.classList.toggle("online-room-time-apply--changed", Boolean(canChange && hasDraftChange && !onlineRoomTimeSubmitting));
+    }
+  }
+
+  function updateOnlineRoomTimeControlPanel() {
+    const room = getOnlineRoomSnapshot();
+    const canShow = Boolean(room && room.backend === "supabase" && room.localSide &&
+      (room.status === "waiting" || room.status === "active"));
+    const canChange = isOnlineRoomTimeChangeAllowed(room);
+
+    if (!canShow) {
+      onlineRoomTimeEditorOpen = false;
+    }
+    if (!canChange && onlineRoomTimeEditorOpen) {
+      onlineRoomTimeEditorOpen = false;
+    }
+    if (onlineTimeEditModal) {
+      onlineTimeEditModal.classList.toggle("hidden", !canShow || !onlineRoomTimeEditorOpen);
+    }
+    if (onlineRoomTimeControlPanel) {
+      onlineRoomTimeControlPanel.classList.toggle("hidden", !canShow || !onlineRoomTimeEditorOpen);
+    }
+    if (onlineRoomTimeEditButton) {
+      onlineRoomTimeEditButton.classList.toggle("hidden", !canShow);
+      onlineRoomTimeEditButton.disabled = onlineRoomTimeSubmitting || !canChange;
+    }
+    if (room) {
+      const timeKey = [room.roomCode, room.timeControlType, room.baseMinutes, room.incrementSeconds, room.delaySeconds].join("|");
+      if (timeKey !== onlineRoomTimeControlSyncedKey && !onlineRoomTimeSubmitting) {
+        if (onlineRoomTimeEditorOpen) {
+          onlineRoomTimeEditorOpen = false;
+        }
+        syncOnlineRoomTimeFieldsFromRoom(room);
+        onlineRoomTimeControlSyncedKey = timeKey;
+      }
+    } else {
+      onlineRoomTimeControlSyncedKey = null;
+    }
+    updateOnlineRoomTimeControlOptions();
+    updateOnlineRoomTimeControlUI();
+
+    [onlineRoomTimePresetSelect, onlineRoomCustomTypeSelect, onlineRoomMainTimeSlider, onlineRoomBonusTimeSlider, onlineRoomDelayTimeSlider].forEach(function (control) {
+      if (control) {
+        control.disabled = !canChange || onlineRoomTimeSubmitting;
+      }
+    });
+    updateOnlineRoomTimeControlSubmitState();
+    if (onlineRoomTimeControlNote) {
+      onlineRoomTimeControlNote.textContent = canShow && onlineRoomTimeEditorOpen && !canChange ? t("onlineTimeChangeBlocked") : "";
+      onlineRoomTimeControlNote.classList.toggle("hidden", !(canShow && onlineRoomTimeEditorOpen && !canChange));
+    }
+  }
+
+  function getOnlineTimeProposal(room) {
+    if (!room || !room.proposedTimeControlType || !room.timeControlProposalExpiresAt) {
+      return null;
+    }
+
+    const expiresMs = Date.parse(room.timeControlProposalExpiresAt);
+    if (!Number.isFinite(expiresMs)) {
+      return null;
+    }
+
+    const timeControl = normalizeOnlineTimeControl({
+      type: room.proposedTimeControlType,
+      baseMinutes: room.proposedBaseMinutes,
+      incrementSeconds: room.proposedIncrementSeconds,
+      delaySeconds: room.proposedDelaySeconds
+    });
+
+    return {
+      timeControl: timeControl,
+      label: getOnlineTimeControlLabel(timeControl),
+      expiresMs: expiresMs,
+      proposedBy: room.timeControlProposedBy || null,
+      isFromMe: Boolean(room.isTimeControlProposalFromMe),
+      isFromOpponent: Boolean(room.isTimeControlProposalFromOpponent)
+    };
+  }
+
+  function getOnlineTimeProposalSecondsLeft(proposal) {
+    return proposal ? Math.max(0, Math.ceil((proposal.expiresMs - Date.now()) / 1000)) : 0;
+  }
+
+  function renderOnlineTimeProposalPanel() {
+    const room = getOnlineRoomSnapshot();
+    const proposal = getOnlineTimeProposal(room);
+    const secondsLeft = getOnlineTimeProposalSecondsLeft(proposal);
+    const shouldShow = Boolean(proposal && secondsLeft > 0 && room && !room.gameStarted && room.status !== "finished");
+
+    if (onlineTimeProposalPanel) {
+      onlineTimeProposalPanel.classList.toggle("hidden", !shouldShow);
+    }
+    if (!shouldShow) {
+      return;
+    }
+
+    if (onlineTimeProposalTitle) {
+      onlineTimeProposalTitle.textContent = t("onlineTimeProposalTitle");
+    }
+    if (onlineTimeProposalText) {
+      onlineTimeProposalText.textContent = t(proposal.isFromMe ? "onlineOwnTimeProposal" : "onlineOpponentTimeProposal", {
+        time: proposal.label
+      });
+    }
+    if (onlineTimeProposalCountdown) {
+      onlineTimeProposalCountdown.textContent = t("onlineTimeProposalCountdown", {
+        seconds: secondsLeft
+      });
+    }
+    if (onlineTimeProposalActions) {
+      onlineTimeProposalActions.classList.toggle("hidden", !proposal.isFromOpponent);
+    }
+    if (onlineTimeProposalAcceptButton) {
+      onlineTimeProposalAcceptButton.textContent = t("onlineTimeProposalAccept");
+      onlineTimeProposalAcceptButton.disabled = !proposal.isFromOpponent || onlineRoomTimeSubmitting;
+    }
+    if (onlineTimeProposalDeclineButton) {
+      onlineTimeProposalDeclineButton.textContent = t("onlineTimeProposalDecline");
+      onlineTimeProposalDeclineButton.disabled = !proposal.isFromOpponent || onlineRoomTimeSubmitting;
+    }
+  }
+
+  function ensureOnlineTimeProposalTimer() {
+    const room = getOnlineRoomSnapshot();
+    const proposal = getOnlineTimeProposal(room);
+    const shouldRun = Boolean(proposal && getOnlineTimeProposalSecondsLeft(proposal) > 0 && room && !room.gameStarted);
+
+    if (!shouldRun) {
+      if (onlineTimeProposalTimer) {
+        clearInterval(onlineTimeProposalTimer);
+        onlineTimeProposalTimer = null;
+      }
+      renderOnlineTimeProposalPanel();
+      return;
+    }
+
+    if (!onlineTimeProposalTimer) {
+      onlineTimeProposalTimer = setInterval(function () {
+        renderOnlineTimeProposalPanel();
+        maybeClearExpiredOnlineTimeProposal();
+      }, 500);
+    }
+    renderOnlineTimeProposalPanel();
+  }
+
+  function maybeClearExpiredOnlineTimeProposal() {
+    const room = getOnlineRoomSnapshot();
+    const proposal = getOnlineTimeProposal(room);
+    if (!proposal || getOnlineTimeProposalSecondsLeft(proposal) > 0 || onlineTimeProposalClearing) {
+      return;
+    }
+
+    const adapter = getOnlineRoomAdapter();
+    if (!adapter || typeof adapter.clearExpiredTimeControlProposal !== "function") {
+      return;
+    }
+
+    onlineTimeProposalClearing = true;
+    Promise.resolve(adapter.clearExpiredTimeControlProposal()).catch(function (error) {
+      console.warn("Online time proposal clear failed:", error);
+    }).finally(function () {
+      onlineTimeProposalClearing = false;
+    });
+  }
+
+  function ensureOnlineClockRenderTimer() {
+    const room = getOnlineRoomSnapshot();
+    const shouldRun = isOnlineMode() && isOnlineTimedRoom(room) &&
+      room.status === "active" && room.gameStarted && Boolean(room.clockRunningSide);
+
+    if (!shouldRun) {
+      if (onlineClockRenderTimer) {
+        clearInterval(onlineClockRenderTimer);
+        onlineClockRenderTimer = null;
+      }
+      updateOnlineBoardPlayerLabels();
+      return;
+    }
+
+    if (!onlineClockRenderTimer) {
+      onlineClockRenderTimer = setInterval(function () {
+        updateOnlineBoardPlayerLabels();
+      }, 250);
+    }
+    updateOnlineBoardPlayerLabels();
   }
 
   function isLegalMovesLockedOffMode(mode) {
@@ -3621,6 +4584,10 @@ document.addEventListener("DOMContentLoaded", function () {
 
     function buildRoom(options) {
       const settings = options || {};
+      const timeControl = settings.timeControl ? normalizeOnlineTimeControl(settings.timeControl) : normalizeOnlineTimeControl({
+        type: "none"
+      });
+      const timeLabel = settings.timeControl && settings.timeControl.label ? settings.timeControl.label : getOnlineTimeControlLabel(timeControl);
 
       return {
         roomCode: settings.roomCode || generateOnlineMockRoomCode(),
@@ -3628,8 +4595,19 @@ document.addEventListener("DOMContentLoaded", function () {
         whiteName: settings.whiteName || t("onlineAnonymous"),
         blackName: settings.blackName || t("onlineWaitingSeat"),
         localSide: settings.localSide || "white",
-        timeControlLabel: settings.timeControlLabel || settings.timeLabel || getOnlineRoomTimeLabel(),
-        timeLabel: settings.timeControlLabel || settings.timeLabel || getOnlineRoomTimeLabel(),
+        timeControl: timeControl,
+        timeControlType: timeControl.type,
+        baseMinutes: timeControl.baseMinutes,
+        incrementSeconds: timeControl.incrementSeconds,
+        delaySeconds: timeControl.delaySeconds,
+        whiteTimeMs: timeControl.baseMinutes * 60 * 1000,
+        blackTimeMs: timeControl.baseMinutes * 60 * 1000,
+        clockRunningSide: null,
+        clockStartedAt: null,
+        lastClockUpdateAt: null,
+        flaggedSide: null,
+        timeControlLabel: settings.timeControlLabel || settings.timeLabel || timeLabel || getOnlineRoomTimeLabel(),
+        timeLabel: settings.timeControlLabel || settings.timeLabel || timeLabel || getOnlineRoomTimeLabel(),
         inviteLink: settings.inviteLink || null,
         lastMovePayload: null,
         lastMockAction: null
@@ -3743,8 +4721,10 @@ document.addEventListener("DOMContentLoaded", function () {
           updateModeControls();
           updateControlLayout();
           updateOnlineRoomModal();
+          ensureOnlineClockRenderTimer();
           handleOnlineRoomInfoAttention();
           handleOnlineFinishedSnapshot();
+          tryExecuteOnlinePremove();
           updateStatus();
         });
       }
@@ -3773,7 +4753,8 @@ document.addEventListener("DOMContentLoaded", function () {
   function createOnlineMockRoom() {
     resetOnlineGameStartedModalAutoClose();
     const room = getOnlineRoomAdapter().createRoom({
-      playerName: getOnlineLocalPlayerName()
+      playerName: getOnlineLocalPlayerName(),
+      timeControl: getOnlineTimeControlCreatePayload()
     });
     updateOnlineRoomModal();
     return room;
@@ -3822,6 +4803,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (onlineRoomModal) {
       onlineRoomModal.classList.add("hidden");
     }
+    closeOnlineRoomTimeEditor();
   }
 
   function getOnlineInviteLink() {
@@ -3959,6 +4941,7 @@ document.addEventListener("DOMContentLoaded", function () {
     redoStack = [];
     turtle2WarningRedoStack = [];
     onlineMoveSubmitLocked = false;
+    clearOnlinePremove();
   }
 
   function restoreOnlineBoardFromMoveRows(moveRows) {
@@ -4007,6 +4990,9 @@ document.addEventListener("DOMContentLoaded", function () {
     if (onlineJoinPanel) {
       onlineJoinPanel.classList.add("hidden");
     }
+    if (onlineTimeControlPanel && currentMode === "online" && !getOnlineRoomSnapshot()) {
+      onlineTimeControlPanel.classList.remove("hidden");
+    }
     if (!onlineJoinSubmitting) {
       setOnlineEntryMessage(null);
     }
@@ -4015,6 +5001,9 @@ document.addEventListener("DOMContentLoaded", function () {
   function showOnlineJoinPanel() {
     if (onlineJoinPanel) {
       onlineJoinPanel.classList.remove("hidden");
+    }
+    if (onlineTimeControlPanel) {
+      onlineTimeControlPanel.classList.add("hidden");
     }
     if (onlineJoinCodeInput) {
       onlineJoinCodeInput.focus();
@@ -4093,6 +5082,82 @@ document.addEventListener("DOMContentLoaded", function () {
     }).catch(function (error) {
       console.warn("Online room create failed:", error);
       showTemporaryStatus("onlineEntryStatus", null, 1600);
+    });
+  }
+
+  function handleOnlineRoomTimeControlApply() {
+    const room = getOnlineRoomSnapshot();
+    const adapter = getOnlineRoomAdapter();
+
+    if (!isOnlineRoomTimeChangeAllowed(room)) {
+      showTemporaryStatus("onlineTimeChangeBlocked", null, 1600);
+      return;
+    }
+    if (!adapter || typeof adapter.updateTimeControl !== "function") {
+      showTemporaryStatus("onlineTimeChangeBlocked", null, 1600);
+      return;
+    }
+
+    const nextTimeControl = getOnlineTimeControlRoomPayload();
+    if (!hasOnlineRoomTimeControlDraftChange(room)) {
+      return;
+    }
+
+    onlineRoomTimeSubmitting = true;
+    updateOnlineRoomTimeControlPanel();
+    Promise.resolve(adapter.updateTimeControl(nextTimeControl)).then(function (result) {
+      onlineRoomTimeSubmitting = false;
+      onlineRoomTimeControlSyncedKey = null;
+      onlineRoomTimeEditorOpen = false;
+      updateOnlineRoomModal();
+      showTemporaryStatus(result && result.mode === "proposal" ? "onlineTimeControlProposed" : "onlineTimeControlUpdated", null, 1400);
+    }).catch(function (error) {
+      console.warn("Online time control update failed:", error);
+      onlineRoomTimeSubmitting = false;
+      updateOnlineRoomModal();
+      showTemporaryStatus("onlineTimeChangeBlocked", null, 1600);
+    });
+  }
+
+  function handleOnlineTimeProposalAccept() {
+    const adapter = getOnlineRoomAdapter();
+    if (!adapter || typeof adapter.acceptTimeControlProposal !== "function") {
+      return;
+    }
+
+    onlineRoomTimeSubmitting = true;
+    updateOnlineRoomModal();
+    Promise.resolve(adapter.acceptTimeControlProposal()).then(function () {
+      onlineRoomTimeSubmitting = false;
+      onlineRoomTimeControlSyncedKey = null;
+      onlineRoomTimeEditorOpen = false;
+      updateOnlineRoomModal();
+      showTemporaryStatus("onlineTimeControlUpdated", null, 1400);
+    }).catch(function (error) {
+      console.warn("Online time proposal accept failed:", error);
+      onlineRoomTimeSubmitting = false;
+      updateOnlineRoomModal();
+      showTemporaryStatus("onlineTimeChangeBlocked", null, 1600);
+    });
+  }
+
+  function handleOnlineTimeProposalDecline() {
+    const adapter = getOnlineRoomAdapter();
+    if (!adapter || typeof adapter.declineTimeControlProposal !== "function") {
+      return;
+    }
+
+    onlineRoomTimeSubmitting = true;
+    updateOnlineRoomModal();
+    Promise.resolve(adapter.declineTimeControlProposal()).then(function () {
+      onlineRoomTimeSubmitting = false;
+      updateOnlineRoomModal();
+      showTemporaryStatus("onlineTimeProposalDeclined", null, 1400);
+    }).catch(function (error) {
+      console.warn("Online time proposal decline failed:", error);
+      onlineRoomTimeSubmitting = false;
+      updateOnlineRoomModal();
+      showTemporaryStatus("onlineTimeChangeBlocked", null, 1600);
     });
   }
 
@@ -4290,6 +5355,7 @@ document.addEventListener("DOMContentLoaded", function () {
       modeSelect.value = "local";
       updateOnlineBoardPlayerLabels();
       cancelPendingBee3Move();
+      clearOnlinePremove();
       updateModeControls();
       updateControlLayout();
       updateOnlineEntryPanel();
@@ -4604,7 +5670,7 @@ document.addEventListener("DOMContentLoaded", function () {
       allowKingCapture: isTurtle1Mode(),
       showLegalMoves: !legalMovesLockedOff && showLegalMoves,
       useCheckRules: !isTurtle1Mode(),
-      premoveEnabled: getCurrentMode() === "local"
+      premoveEnabled: isOnlineMode()
     };
   }
 
@@ -6080,6 +7146,7 @@ document.addEventListener("DOMContentLoaded", function () {
     clearSelection();
     clearAnnotations();
     clearPremove();
+    clearOnlinePremove();
     hidePromotionPicker();
     lastMove = null;
     redoStack = [];
@@ -6226,6 +7293,118 @@ document.addEventListener("DOMContentLoaded", function () {
   function clearPremove() {
     premove = null;
     premoveSource = null;
+  }
+
+  function onlineSideToPieceColor(side) {
+    return side === "white" ? "w" : side === "black" ? "b" : null;
+  }
+
+  function getOnlinePremoveRoomKey(room) {
+    if (!room || !room.roomCode) {
+      return null;
+    }
+    return [room.roomCode, room.gameNumber || 1].join(":");
+  }
+
+  function clearOnlinePremove() {
+    onlinePremove = null;
+    onlinePremoveSource = null;
+    onlinePremoveSubmitting = false;
+  }
+
+  function isOnlinePremoveSquare(square) {
+    return Boolean(onlinePremove && (square === onlinePremove.from || square === onlinePremove.to));
+  }
+
+  function canQueueOnlinePremove(room) {
+    const snapshot = room || getOnlineRoomSnapshot();
+
+    return Boolean(isOnlineMode() &&
+      snapshot &&
+      snapshot.backend === "supabase" &&
+      snapshot.status === "active" &&
+      snapshot.gameStarted &&
+      snapshot.localSide &&
+      !snapshot.flaggedSide &&
+      !onlineMoveSubmitLocked &&
+      !onlinePremoveSubmitting &&
+      !pendingPromotion &&
+      snapshot.sideToMove &&
+      snapshot.sideToMove !== snapshot.localSide &&
+      !getGameOverInfo(game).isGameOver);
+  }
+
+  function canQueueOnlinePremoveFrom(square) {
+    const room = getOnlineRoomSnapshot();
+    const piece = square ? game.get(square) : null;
+    const localColor = onlineSideToPieceColor(room && room.localSide);
+
+    return Boolean(canQueueOnlinePremove(room) && piece && localColor && piece.color === localColor);
+  }
+
+  function setOnlinePremove(from, to) {
+    const room = getOnlineRoomSnapshot();
+    const piece = from ? game.get(from) : null;
+    const localColor = onlineSideToPieceColor(room && room.localSide);
+
+    if (!canQueueOnlinePremove(room) || !from || !to || from === to || !piece || piece.color !== localColor) {
+      clearOnlinePremove();
+      return false;
+    }
+
+    const promotion = isPromotionMove(from, to) ? "q" : undefined;
+    if (!isLegalPremove(from, to, promotion)) {
+      clearOnlinePremove();
+      showTemporaryStatus("invalidPremove");
+      return false;
+    }
+
+    onlinePremove = {
+      from: from,
+      to: to,
+      color: piece.color,
+      promotion: promotion,
+      roomKey: getOnlinePremoveRoomKey(room)
+    };
+    onlinePremoveSource = null;
+    clearTemporaryStatus();
+    showTemporaryStatus("onlinePremoveSet", null, 700);
+    return true;
+  }
+
+  function tryExecuteOnlinePremove() {
+    const room = getOnlineRoomSnapshot();
+    const localColor = onlineSideToPieceColor(room && room.localSide);
+    const storedPremove = onlinePremove;
+
+    if (!storedPremove || onlinePremoveSubmitting || onlineMoveSubmitLocked) {
+      return false;
+    }
+    if (getOnlineClockTimeoutSide(room)) {
+      clearOnlinePremove();
+      maybeSubmitOnlineTimeout();
+      return false;
+    }
+    if (!room || room.backend !== "supabase" || room.status !== "active" || !room.gameStarted ||
+        room.flaggedSide || getOnlinePremoveRoomKey(room) !== storedPremove.roomKey ||
+        !localColor || game.turn() !== localColor || storedPremove.color !== localColor ||
+        room.sideToMove !== room.localSide || getGameOverInfo(game).isGameOver) {
+      if (room && (room.status === "finished" || room.flaggedSide || getOnlinePremoveRoomKey(room) !== storedPremove.roomKey)) {
+        clearOnlinePremove();
+      }
+      return false;
+    }
+
+    onlinePremoveSubmitting = true;
+    clearOnlinePremove();
+    if (!makeMove(storedPremove, { skipPremove: true })) {
+      clearOnlinePremove();
+      renderBoard();
+      return false;
+    }
+
+    renderBoard();
+    return true;
   }
 
   function isPromotionMove(from, to) {
@@ -7193,8 +8372,10 @@ document.addEventListener("DOMContentLoaded", function () {
     if (applied) {
       renderBoard();
       updateStatus();
+      tryExecuteOnlinePremove();
     } else {
       console.warn("Could not apply remote online move.", moveRow);
+      clearOnlinePremove();
     }
   }
 
@@ -7291,6 +8472,9 @@ document.addEventListener("DOMContentLoaded", function () {
     };
 
     clearSelection();
+    if (moveSource === MOVE_SOURCES.LOCAL_HUMAN) {
+      clearOnlinePremove();
+    }
     if (!settings.suppressSound) {
       playMoveSound(game.in_check() ? "check" : move.captured ? "capture" : "move");
     }
@@ -7924,7 +9108,7 @@ document.addEventListener("DOMContentLoaded", function () {
           square.classList.add(piece.color === "w" ? "white-piece" : "black-piece");
         }
 
-        if (name === selectedSquare || name === premoveSource) {
+        if (name === selectedSquare || name === premoveSource || name === onlinePremoveSource) {
           square.classList.add("selected");
         }
 
@@ -7936,7 +9120,7 @@ document.addEventListener("DOMContentLoaded", function () {
           square.classList.add("last-move");
         }
 
-        if (!isReplayMode && isPremoveSquare(name)) {
+        if (!isReplayMode && (isPremoveSquare(name) || isOnlinePremoveSquare(name))) {
           square.classList.add("premove");
         }
 
@@ -8000,8 +9184,39 @@ document.addEventListener("DOMContentLoaded", function () {
 
     const onlineMoveBlockReason = getOnlineLocalMoveBlockReason();
     if (onlineMoveBlockReason) {
+      if (onlineMoveBlockReason === "onlineNotYourTurn") {
+        if (onlinePremoveSource) {
+          if (square === onlinePremoveSource || isOnlinePremoveSquare(square)) {
+            clearOnlinePremove();
+          } else if (canQueueOnlinePremoveFrom(square)) {
+            onlinePremoveSource = square;
+          } else {
+            setOnlinePremove(onlinePremoveSource, square);
+          }
+          clearSelection();
+          renderBoard();
+          return;
+        }
+
+        if (isOnlinePremoveSquare(square)) {
+          clearOnlinePremove();
+          clearSelection();
+          renderBoard();
+          return;
+        }
+
+        if (canQueueOnlinePremoveFrom(square)) {
+          onlinePremoveSource = square;
+          selectedSquare = null;
+          legalMoves = [];
+          renderBoard();
+          return;
+        }
+      }
+
       clearSelection();
       clearPremove();
+      clearOnlinePremove();
       showTemporaryStatus(onlineMoveBlockReason, null, 1200);
       renderBoard();
       return;
@@ -8034,7 +9249,7 @@ document.addEventListener("DOMContentLoaded", function () {
       if (piece && piece.color !== game.turn()) {
         selectPremoveSource(square);
       } else {
-        setPremove(premoveSource, square);
+        clearPremove();
       }
 
       renderBoard();
@@ -8050,8 +9265,6 @@ document.addEventListener("DOMContentLoaded", function () {
 
       if (piece.color === game.turn() || turtle1HumanKingCaptureTurn && piece.color === turtle1KingCaptureInfo.attackerColor) {
         selectSquare(square);
-      } else if (getCurrentMode() === "local") {
-        selectPremoveSource(square);
       }
 
       renderBoard();
@@ -8105,6 +9318,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
       clearSelection();
       clearPremove();
+      clearOnlinePremove();
       renderBoard();
       return;
     }
@@ -8203,6 +9417,7 @@ document.addEventListener("DOMContentLoaded", function () {
   function handleRightClickAnnotation(event) {
     event.preventDefault();
     clearPremove();
+    clearOnlinePremove();
 
     const endSquare = squareFromEvent(event);
 
@@ -8264,8 +9479,8 @@ document.addEventListener("DOMContentLoaded", function () {
           from: dragFromSquare,
           to: targetSquare
         });
-      } else if (getCurrentMode() === "local") {
-        setPremove(dragFromSquare, targetSquare);
+      } else if (isOnlineMode() && canQueueOnlinePremoveFrom(dragFromSquare)) {
+        setOnlinePremove(dragFromSquare, targetSquare);
       }
     }
 
@@ -8474,10 +9689,15 @@ document.addEventListener("DOMContentLoaded", function () {
 
   document.addEventListener("keydown", function (event) {
     if (event.key === "Escape") {
+      if (onlineTimeEditModal && !onlineTimeEditModal.classList.contains("hidden")) {
+        closeOnlineRoomTimeEditor();
+        return;
+      }
       closeGameHistoryModal();
       closeSettingsPopover();
       hidePromotionPicker();
       clearPremove();
+      clearOnlinePremove();
       clearSelection();
       renderBoard();
     }
@@ -8596,6 +9816,36 @@ document.addEventListener("DOMContentLoaded", function () {
 
   if (onlineCreateRoomButton) {
     onlineCreateRoomButton.addEventListener("click", createOnlineRoomFromEntry);
+  }
+  [onlineTimePresetSelect, onlineCustomTypeSelect, onlineMainTimeSlider, onlineBonusTimeSlider, onlineDelayTimeSlider].forEach(function (control) {
+    if (control) {
+      control.addEventListener("input", updateOnlineTimeControlUI);
+      control.addEventListener("change", updateOnlineTimeControlUI);
+    }
+  });
+  [onlineRoomTimePresetSelect, onlineRoomCustomTypeSelect, onlineRoomMainTimeSlider, onlineRoomBonusTimeSlider, onlineRoomDelayTimeSlider].forEach(function (control) {
+    if (control) {
+      control.addEventListener("input", handleOnlineRoomTimeControlDraftInput);
+      control.addEventListener("change", handleOnlineRoomTimeControlDraftInput);
+    }
+  });
+  if (onlineRoomTimeEditButton) {
+    onlineRoomTimeEditButton.addEventListener("click", toggleOnlineRoomTimeEditor);
+  }
+  if (onlineRoomTimeApplyButton) {
+    onlineRoomTimeApplyButton.addEventListener("click", handleOnlineRoomTimeControlApply);
+  }
+  if (onlineRoomTimeCancelButton) {
+    onlineRoomTimeCancelButton.addEventListener("click", closeOnlineRoomTimeEditor);
+  }
+  if (onlineTimeEditHeaderCloseButton) {
+    onlineTimeEditHeaderCloseButton.addEventListener("click", closeOnlineRoomTimeEditor);
+  }
+  if (onlineTimeProposalAcceptButton) {
+    onlineTimeProposalAcceptButton.addEventListener("click", handleOnlineTimeProposalAccept);
+  }
+  if (onlineTimeProposalDeclineButton) {
+    onlineTimeProposalDeclineButton.addEventListener("click", handleOnlineTimeProposalDecline);
   }
 
   if (onlineShowJoinButton) {

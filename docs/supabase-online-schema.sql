@@ -1,6 +1,6 @@
 -- IChess online multiplayer Supabase schema.
 -- Public beta baseline. Review and tighten RLS/Auth/RPC before production use.
--- Phase: ONLINE-SUPABASE-SCHEMA-1
+-- Phase: ONLINE-TIME-CONTROL-SCHEMA-1
 
 create extension if not exists pgcrypto;
 
@@ -73,6 +73,37 @@ alter table online_rooms
   add column if not exists rematch_offer_status text not null default 'none',
   add column if not exists game_number integer not null default 1;
 
+-- Cot timer Online. Phase nay chi chuan bi schema, chua chay dong ho that.
+-- none: khong dung clock.
+-- increment: UI/runtime bat buoc base_minutes >= 10, increment_seconds 1-30, delay_seconds nen la 0.
+-- delay: UI/runtime cho phep base_minutes = 0, delay_seconds 1-60, increment_seconds nen la 0.
+-- Phase dau khong bat increment va delay cung luc; rule phuc tap se do UI/runtime enforce.
+alter table online_rooms
+  add column if not exists time_control_type text not null default 'none',
+  add column if not exists base_minutes integer not null default 0,
+  add column if not exists increment_seconds integer not null default 0,
+  add column if not exists delay_seconds integer not null default 0,
+  add column if not exists white_time_ms bigint,
+  add column if not exists black_time_ms bigint,
+  add column if not exists clock_running_side text,
+  add column if not exists clock_started_at timestamptz,
+  add column if not exists last_clock_update_at timestamptz,
+  add column if not exists flagged_side text;
+
+-- Cột đề xuất đổi time control. Phase này chỉ chuẩn bị schema, chưa có UI/runtime proposal.
+-- UI/runtime phase sau sẽ enforce rule phức tạp:
+-- - Không cộng/Cộng giây có base_minutes tối thiểu 10.
+-- - Chỉ Delay được phép base_minutes = 0.
+-- - Không bật increment và delay cùng lúc.
+alter table online_rooms
+  add column if not exists proposed_time_control_type text,
+  add column if not exists proposed_base_minutes integer,
+  add column if not exists proposed_increment_seconds integer,
+  add column if not exists proposed_delay_seconds integer,
+  add column if not exists time_control_proposed_by text,
+  add column if not exists time_control_proposed_at timestamptz,
+  add column if not exists time_control_proposal_expires_at timestamptz;
+
 alter table online_moves
   add column if not exists game_number integer not null default 1;
 
@@ -127,6 +158,123 @@ begin
       add constraint online_moves_game_number_check
       check (game_number >= 1) not valid;
   end if;
+
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'online_rooms_time_control_type_check'
+  ) then
+    alter table online_rooms
+      add constraint online_rooms_time_control_type_check
+      check (time_control_type in ('none', 'increment', 'delay')) not valid;
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'online_rooms_base_minutes_check'
+  ) then
+    alter table online_rooms
+      add constraint online_rooms_base_minutes_check
+      check (base_minutes >= 0 and base_minutes <= 180) not valid;
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'online_rooms_increment_seconds_check'
+  ) then
+    alter table online_rooms
+      add constraint online_rooms_increment_seconds_check
+      check (increment_seconds >= 0 and increment_seconds <= 30) not valid;
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'online_rooms_delay_seconds_check'
+  ) then
+    alter table online_rooms
+      add constraint online_rooms_delay_seconds_check
+      check (delay_seconds >= 0 and delay_seconds <= 60) not valid;
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'online_rooms_white_time_ms_check'
+  ) then
+    alter table online_rooms
+      add constraint online_rooms_white_time_ms_check
+      check (white_time_ms is null or white_time_ms >= 0) not valid;
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'online_rooms_black_time_ms_check'
+  ) then
+    alter table online_rooms
+      add constraint online_rooms_black_time_ms_check
+      check (black_time_ms is null or black_time_ms >= 0) not valid;
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'online_rooms_clock_running_side_check'
+  ) then
+    alter table online_rooms
+      add constraint online_rooms_clock_running_side_check
+      check (clock_running_side is null or clock_running_side in ('white', 'black')) not valid;
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'online_rooms_flagged_side_check'
+  ) then
+    alter table online_rooms
+      add constraint online_rooms_flagged_side_check
+      check (flagged_side is null or flagged_side in ('white', 'black')) not valid;
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'online_rooms_proposed_time_control_type_check'
+  ) then
+    alter table online_rooms
+      add constraint online_rooms_proposed_time_control_type_check
+      check (proposed_time_control_type is null or proposed_time_control_type in ('none', 'increment', 'delay')) not valid;
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'online_rooms_proposed_base_minutes_check'
+  ) then
+    alter table online_rooms
+      add constraint online_rooms_proposed_base_minutes_check
+      check (proposed_base_minutes is null or (proposed_base_minutes >= 0 and proposed_base_minutes <= 180)) not valid;
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'online_rooms_proposed_increment_seconds_check'
+  ) then
+    alter table online_rooms
+      add constraint online_rooms_proposed_increment_seconds_check
+      check (proposed_increment_seconds is null or (proposed_increment_seconds >= 0 and proposed_increment_seconds <= 30)) not valid;
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'online_rooms_proposed_delay_seconds_check'
+  ) then
+    alter table online_rooms
+      add constraint online_rooms_proposed_delay_seconds_check
+      check (proposed_delay_seconds is null or (proposed_delay_seconds >= 0 and proposed_delay_seconds <= 60)) not valid;
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'online_rooms_time_control_proposal_expires_at_check'
+  ) then
+    alter table online_rooms
+      add constraint online_rooms_time_control_proposal_expires_at_check
+      check (time_control_proposal_expires_at is null or time_control_proposed_at is not null) not valid;
+  end if;
 end $$;
 
 -- Manual cleanup helper for public beta test data.
@@ -162,7 +310,18 @@ begin
       ready_deadline_at = null,
       start_countdown_at = null,
       game_started = false,
-      game_started_at = null
+      game_started_at = null,
+      clock_running_side = null,
+      clock_started_at = null,
+      last_clock_update_at = null,
+      flagged_side = null,
+      proposed_time_control_type = null,
+      proposed_base_minutes = null,
+      proposed_increment_seconds = null,
+      proposed_delay_seconds = null,
+      time_control_proposed_by = null,
+      time_control_proposed_at = null,
+      time_control_proposal_expires_at = null
     where status = 'waiting'
       and updated_at < now() - waiting_stale
     returning 1
@@ -178,7 +337,18 @@ begin
       ready_deadline_at = null,
       start_countdown_at = null,
       game_started = false,
-      game_started_at = null
+      game_started_at = null,
+      clock_running_side = null,
+      clock_started_at = null,
+      last_clock_update_at = null,
+      flagged_side = null,
+      proposed_time_control_type = null,
+      proposed_base_minutes = null,
+      proposed_increment_seconds = null,
+      proposed_delay_seconds = null,
+      time_control_proposed_by = null,
+      time_control_proposed_at = null,
+      time_control_proposal_expires_at = null
     where status = 'active'
       and updated_at < now() - active_stale
     returning 1

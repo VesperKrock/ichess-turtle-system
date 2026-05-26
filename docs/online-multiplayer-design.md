@@ -451,7 +451,14 @@ Do not put Supabase calls directly inside board click handlers, modal handlers, 
 - `ONLINE-TURN-LOCK-1`: enforce client-side turn lock and add backend transaction/RPC/version checks.
 - `ONLINE-RECONNECT-RESTORE-1`: reconnect by `clientId`, reload move list, rebuild board, keep local autosave separate.
 - `ONLINE-ENDGAME-SYNC-1`: sync checkmate/draw/resign result fields.
-- `ONLINE-TIME-CONTROL-REAL-1`: add real online clocks after move sync and reconnect are stable.
+- `ONLINE-TIME-CONTROL-DESIGN-1`: design Online time controls, presets, room-state sync, reconnect, and UI before implementation.
+- `ONLINE-TIME-CONTROL-SCHEMA-1`: thêm các cột Supabase cần cho đồng hồ Online.
+- `ONLINE-TIME-CONTROL-UI-1`: thêm chọn thời gian khi tạo phòng và hiển thị chỉ đọc trong phòng.
+- `ONLINE-TIME-CONTROL-RUNTIME-1`: thêm đồng hồ Online thật sau khi schema và UI ổn định.
+- `ONLINE-TIME-CONTROL-QA-FIX-1`: sửa các lỗi timer qua reconnect, rematch, mobile và timeout.
+- `ONLINE-TIME-CONTROL-CHANGE-PROPOSAL-DESIGN-1`: thiết kế cơ chế đổi thời gian trong phòng Online.
+- `ONLINE-TIME-CONTROL-CHANGE-PROPOSAL-SCHEMA-1`: thêm schema proposal đổi thời gian.
+- `ONLINE-TIME-CONTROL-CHANGE-PROPOSAL-REAL-1`: implement đổi trực tiếp khi một người và proposal 15 giây khi đủ hai người.
 
 ### Supabase Setup Notes
 
@@ -1095,6 +1102,468 @@ Manual QA:
 9. Reopen the table-info modal with the Table Info button; it should stay open.
 10. Test move sync only after `game_started = true`.
 
+### Online Time Control Design Notes
+
+`ONLINE-TIME-CONTROL-DESIGN-1` is a design/docs-only phase. It does not change runtime code, Supabase logic, UI files, or SQL. The goal is to define Online time controls before implementation.
+
+Design intent:
+
+- Timer is for training-oriented Online games.
+- The main preset list should avoid very fast blitz presets such as `3+2`, `5+0`, and `5+3`.
+- Phase one should support Online first. Local and Bot modes can remain unlimited and may reuse the system later.
+- Keep `none`/unlimited for compatibility with existing rooms and fallback behavior.
+- When creating a new Online room, the default should be `15+10` or `10+5`, not unlimited. This needs user review before implementation.
+
+Supported time-control states:
+
+- `none`: no clock limit. Kept for compatibility and fallback.
+- `increment`: base time plus increment after each legal move.
+- `delay`: delay window before main time is consumed.
+
+Do not enable increment and delay at the same time in the first implementation phase.
+
+Preset list:
+
+| Internal value | VI label | EN label | Type | Base | Increment | Delay |
+| --- | --- | --- | --- | --- | --- | --- |
+| `10+0` | `10+0` - Cờ nhanh | `10+0` - Rapid | `increment` | 10 minutes | 0 seconds | none |
+| `10+5` | `10+5` - Cờ nhanh | `10+5` - Rapid | `increment` | 10 minutes | 5 seconds | none |
+| `15+10` | `15+10` - Cờ nhanh | `15+10` - Rapid | `increment` | 15 minutes | 10 seconds | none |
+| `30+0` | `30+0` - Cờ chậm | `30+0` - Classical | `increment` | 30 minutes | 0 seconds | none |
+| `30+20` | `30+20` - Cờ chậm | `30+20` - Classical | `increment` | 30 minutes | 20 seconds | none |
+| `move-60s` | `Mỗi nước 60s` | `60s per move` | `delay` | 0 minutes | none | 60 seconds |
+| `custom` | `Tùy chỉnh` | `Custom` | user-selected | user-selected | user-selected | user-selected |
+
+The `10+0` and `30+0` presets can still use the `increment` state with `increment_seconds = 0`, or a future implementation may normalize them to `no bonus` in UI while storing them as no-increment clocks. The important rule is that they do not use delay.
+
+Custom mode has three variants:
+
+1. `Không cộng` / `No bonus`
+   - Main time min: 10 minutes.
+   - Main time max: 180 minutes.
+   - Main time step: 1 minute.
+   - Main time default: 15 minutes.
+   - No increment.
+   - No delay.
+   - Examples: `10+0`, `30+0`.
+
+2. `Cộng giây` / `Increment`
+   - Main time min: 10 minutes.
+   - Main time max: 180 minutes.
+   - Main time step: 1 minute.
+   - Main time default: 15 minutes.
+   - Increment min: 1 second.
+   - Increment max: 30 seconds.
+   - Increment step: 1 second.
+   - Increment default: 10 seconds.
+   - No delay.
+   - Examples: `15+10`, `30+20`.
+
+3. `Delay`
+   - Main time min: 0 minutes.
+   - Main time max: 180 minutes.
+   - Main time step: 1 minute.
+   - Main time default needs user review: either 0 minutes for pure per-move training, or 10 minutes for a more familiar clock.
+   - Delay min: 1 second.
+   - Delay max: 60 seconds.
+   - Delay step: 1 second.
+   - Delay default: 60 seconds.
+   - No increment.
+   - Allows the special case `0 minutes + Delay 60s`.
+   - Meaning: each turn has up to 60 seconds of protected thinking time. If the player moves during the delay window, main time is not reduced. If the delay expires, main time starts counting down. If main time is 0 and the delay expires before a move, that side loses on time.
+
+Validation rules:
+
+- Custom `Không cộng` and `Cộng giây` must not allow main time below 10 minutes.
+- Only Custom `Delay` may allow main time = 0.
+- Increment and delay are mutually exclusive in the first implementation.
+- Increment should be 1-30 seconds for Custom `Cộng giây`.
+- Delay should be 1-60 seconds for Custom `Delay`.
+
+When the timer applies:
+
+- The clock starts only after both players are ready and the game starts.
+- The clock does not run while the room is `waiting`.
+- Time control cannot be changed once the game has started.
+- After `finished`, rematch, or new game, players may choose again only if the room returns to `waiting`.
+
+Who chooses:
+
+- The room creator/owner chooses the time control.
+- A joining player can view the selected time control but should not edit it.
+- If the implementation does not yet have a clear room owner, the implementation phase must define one. Temporary fallback: allow the current White player/room creator to choose before start.
+
+Online sync principles:
+
+- Time control must be stored in room state and included in the room snapshot.
+- Do not use localStorage as the source of truth for an active room clock.
+- localStorage may only remember the local user's preference for the next room they create.
+- Both clients render from the same room snapshot.
+
+Reconnect and reload:
+
+- Reload/F5 must restore the same time control and active timer state.
+- During an active game, remaining time must be derived from room state plus server timestamp fields, not only from an old client interval.
+- Reconnect must not duplicate increment or delay effects.
+- Client intervals should only render countdown. Room state is the source of truth.
+
+Move sync for `increment`:
+
+1. A legal move is accepted and written.
+2. Stop the clock for the side that just moved.
+3. Subtract the elapsed thinking time from that side.
+4. Add increment to that side.
+5. Start the opponent clock.
+
+Move sync for `delay`:
+
+1. When a side gets the turn, start that side's delay window.
+2. If the side moves before delay expires, do not subtract main time.
+3. If delay expires, begin subtracting main time.
+4. If main time is 0 and delay expires before a move, that side loses on time.
+5. For `0 minutes + Delay 60s`, delay expiry alone is a timeout.
+
+Timeout result:
+
+- First implementation: timeout means the flagged side loses.
+- Limitation: do not try to handle insufficient mating material precisely in the first timer phase.
+- Room result should be able to record `result_reason = 'timeout'`.
+
+Supabase room fields used by the schema phase:
+
+```text
+time_control_type: none | increment | delay
+base_minutes
+increment_seconds
+delay_seconds
+white_time_ms
+black_time_ms
+clock_running_side
+clock_started_at
+last_clock_update_at
+flagged_side
+result_reason
+```
+
+`ONLINE-TIME-CONTROL-SCHEMA-1` thêm các cột này vào `docs/supabase-online-schema.sql` với default và constraint an toàn cho dữ liệu cũ.
+
+### Online Time Control Schema Notes
+
+`ONLINE-TIME-CONTROL-SCHEMA-1` chuẩn bị Supabase cho đồng hồ Online. Phase này chỉ sửa SQL/docs, chưa implement UI timer, countdown render, clock runtime, move-clock logic, hoặc gameplay.
+
+`docs/supabase-online-schema.sql` thêm các cột `online_rooms` sau bằng `add column if not exists` để database hiện có có thể nâng cấp an toàn:
+
+- `time_control_type text not null default 'none'`
+- `base_minutes integer not null default 0`
+- `increment_seconds integer not null default 0`
+- `delay_seconds integer not null default 0`
+- `white_time_ms bigint`
+- `black_time_ms bigint`
+- `clock_running_side text`
+- `clock_started_at timestamptz`
+- `last_clock_update_at timestamptz`
+- `flagged_side text`
+
+Backward compatibility:
+
+- Room cũ mặc định có `time_control_type = 'none'`, `base_minutes = 0`, `increment_seconds = 0`, và `delay_seconds = 0`.
+- `white_time_ms`, `black_time_ms`, `clock_running_side`, `clock_started_at`, `last_clock_update_at`, và `flagged_side` có thể null cho tới khi đồng hồ thật bắt đầu.
+- Flow create/join/move/rematch/restore cũ vẫn nên chạy bình thường vì các cột mới có default an toàn hoặc cho phép null.
+
+Schema constraints:
+
+- `time_control_type` phải là `none`, `increment`, hoặc `delay`.
+- `base_minutes` phải nằm trong 0-180.
+- `increment_seconds` phải nằm trong 0-30.
+- `delay_seconds` phải nằm trong 0-60.
+- `white_time_ms` và `black_time_ms` phải null hoặc không âm.
+- `clock_running_side` phải null, `white`, hoặc `black`.
+- `flagged_side` phải null, `white`, hoặc `black`.
+- Các constraint này dùng `not valid` khi phù hợp để giảm rủi ro nâng cấp dữ liệu cũ.
+
+Rule để UI/runtime enforce:
+
+- Với `none`, không chạy clock.
+- Với `increment`, UI/runtime phải yêu cầu `base_minutes >= 10`, `increment_seconds` từ 1-30, và `delay_seconds = 0`.
+- Với `delay`, UI/runtime có thể cho `base_minutes = 0`, phải yêu cầu `delay_seconds` từ 1-60, và nên giữ `increment_seconds = 0`.
+- Phase timer đầu không bật increment và delay cùng lúc.
+- SQL không enforce toàn bộ cross-field rule trong phase này để tránh tạo rủi ro không cần thiết cho dữ liệu beta hiện có và thứ tự migration sau này.
+
+RLS/policy notes:
+
+- Phase này không đổi RLS policies.
+- Public-beta room insert/update policies hiện có vẫn giữ nguyên.
+- Các cột timer mới vẫn nằm dưới table-level RLS và column constraints, nhưng anon update policy hiện tại chưa production-hard. Future RPC/Auth hardening cần validate ai được start clock, update clock, và flag một bên.
+- Không thêm `service_role` key hoặc secret.
+
+Cleanup/rematch notes:
+
+- Manual cleanup helper reset `clock_running_side`, `clock_started_at`, `last_clock_update_at`, và `flagged_side` khi room `waiting` hoặc `active` quá cũ chuyển thành `abandoned`.
+- Rematch hoặc ván mới cần reset `flagged_side = null`, `clock_running_side = null`, `clock_started_at = null`, và `last_clock_update_at = null` trước countdown kế tiếp.
+- Rematch hoặc ván mới cần khởi tạo `white_time_ms` và `black_time_ms` từ time control đã chọn cho ván mới.
+- Nếu người chơi chọn time control khác sau khi room quay về `waiting`, timer fields phải được tính lại từ lựa chọn mới.
+
+SQL/manual notes:
+
+- Phase này cần chạy SQL trong Supabase sau khi user review.
+- Copy/run `docs/supabase-online-schema.sql` trong Supabase SQL Editor.
+- Kỳ vọng SQL Editor trả về `Success. No rows returned`.
+- Manual smoke sau khi chạy SQL:
+  - tạo room Online vẫn được;
+  - join vẫn được;
+  - ready/start vẫn được;
+  - nước đi hợp lệ vẫn sync;
+  - rematch/leave không lỗi;
+  - chưa thấy timer UI là đúng scope.
+
+UI design:
+
+- Add a compact `Thời gian` area in the create-room modal or Online panel.
+- Use preset cards or a select with: `10+0`, `10+5`, `15+10`, `30+0`, `30+20`, `Mỗi nước 60s`, `Tùy chỉnh`.
+- When `Tùy chỉnh` is selected, show:
+  - type: `Không cộng` / `Cộng giây` / `Delay`;
+  - main time slider;
+  - bonus slider only for `Cộng giây`;
+  - delay slider only for `Delay`.
+- Sliders must be easy to drag on mobile.
+- Slider steps: 1 minute for main time, 1 second for increment/delay.
+
+Display labels:
+
+- Room info examples:
+  - `Thời gian: 15+10`
+  - `Thời gian: Mỗi nước 60s`
+  - `Thời gian: Không giới hạn`
+- Game clocks should sit near the board:
+  - Black clock above the board.
+  - White clock below the board.
+- Mobile layout must not overflow or cover board controls.
+
+Manual review needed before implementation:
+
+- Confirm `Mỗi nước 60s` matches the intended training use.
+- Confirm main time = 0 is allowed only for `Delay`.
+- Confirm increment and delay should not be active together in the first implementation.
+- Choose default room preset: `15+10` or `10+5`.
+- Choose public label for delay-only preset: `Mỗi nước 60s` or `Delay 60s`.
+
+### Online Time Control Change Proposal Design Notes
+
+`ONLINE-TIME-CONTROL-CHANGE-PROPOSAL-DESIGN-1` designs changing Online time control after a room exists. This phase is design/docs only: no runtime proposal code, no SQL change, no UI implementation, no countdown/timeout changes.
+
+Goals:
+
+- Let the only seated player change time control freely before the game starts.
+- Require agreement when both players are seated and the game has not started.
+- Never allow changing time control while the game is started or the clock is running.
+- Keep old room behavior backward-compatible.
+- Keep room state as the source of truth. localStorage may remember preferences later, but must not decide the current room time control.
+
+Vietnamese labels for time-control type:
+
+- `Không cộng`
+- `Cộng giây`
+- `Delay`
+
+English labels for time-control type:
+
+- `No bonus`
+- `Increment`
+- `Delay`
+
+Additional UI labels:
+
+| Meaning | VI | EN |
+| --- | --- | --- |
+| Change command | `Đổi thời gian` | `Change time` |
+| Proposal title | `Đề xuất đổi thời gian` | `Time change proposal` |
+| Accept | `Đồng ý` | `Accept` |
+| Decline | `Từ chối` | `Decline` |
+| Expired | `Hết hạn` | `Expired` |
+| Opponent proposal | `Đối thủ muốn đổi thời gian thành ...` | `Opponent wants to change time to ...` |
+| Own proposal | `Bạn đã đề xuất đổi thời gian thành ...` | `You proposed changing time to ...` |
+| Countdown | `Còn 15 giây để phản hồi` | `15 seconds left to respond` |
+| Started-game block | `Không thể đổi thời gian khi ván đang diễn ra.` | `Time control cannot be changed during the game.` |
+
+Room state rules:
+
+1. Room has one seated player
+   - The seated player may change time control directly.
+   - The change applies immediately to room state.
+   - Reset clock fields from the new time control:
+     - `white_time_ms`
+     - `black_time_ms`
+     - `clock_running_side = null`
+     - `clock_started_at = null`
+     - `last_clock_update_at = null`
+     - `flagged_side = null`
+   - Only allow this while the room is not started and not finished.
+   - If the room is `waiting` and one seat is empty, this is the normal direct-edit path.
+
+2. Room has two seated players, game not started
+   - A player selecting a new time control does not apply it immediately.
+   - The app creates a time-change proposal in room state.
+   - The opponent sees: `Đối thủ muốn đổi thời gian thành ...` / `Opponent wants to change time to ...`.
+   - The opponent has 15 seconds to `Đồng ý` / `Accept` or `Từ chối` / `Decline`.
+   - If accepted:
+     - apply proposed time control to the main room fields;
+     - reset `white_time_ms` and `black_time_ms` from `base_minutes`;
+     - reset `clock_running_side`, `clock_started_at`, `last_clock_update_at`, and `flagged_side` to null;
+     - clear proposal fields.
+   - If declined:
+     - keep the old time control;
+     - clear proposal fields.
+   - If the 15-second window expires:
+     - keep the old time control;
+     - hide/clear the proposal in UI;
+     - implementation may either clear proposal fields with a client update or treat expired proposal fields as inactive until the next update clears them.
+
+3. Room has started / clock is running
+   - Do not allow time-control changes.
+   - UI should disable the selector or show `Không thể đổi thời gian khi ván đang diễn ra.` / `Time control cannot be changed during the game.`
+   - The adapter must reject update/proposal attempts if `game_started = true`, `status = 'finished'`, or `clock_running_side` is not null.
+
+4. Finished/rematch/new game
+   - If the rematch flow returns to waiting/not-started setup, the same one-player/two-player rules may apply again.
+   - Phase-one implementation may keep the old time control for rematch and defer choosing again after rematch if the state transitions are too risky.
+   - If changing after a finished room becomes waiting is supported, reset timer fields exactly like the direct-edit path.
+
+Proposal expiration:
+
+- Proposal duration: 15 seconds.
+- Use room timestamp field `time_control_proposal_expires_at`.
+- Client may render a local countdown from `time_control_proposal_expires_at`.
+- Room state is still canonical. If a client reloads, it must read the active proposal from room state and compute remaining seconds from the timestamp.
+- If expired, the proposal should not be accepted even if a stale button remains visible.
+
+Suggested schema for a later phase:
+
+Preferred option: separate nullable columns on `online_rooms`.
+
+```sql
+alter table public.online_rooms
+  add column if not exists proposed_time_control_type text,
+  add column if not exists proposed_base_minutes integer,
+  add column if not exists proposed_increment_seconds integer,
+  add column if not exists proposed_delay_seconds integer,
+  add column if not exists time_control_proposed_by text,
+  add column if not exists time_control_proposed_at timestamptz,
+  add column if not exists time_control_proposal_expires_at timestamptz;
+```
+
+Optional additional fields if UI needs richer status:
+
+```sql
+alter table public.online_rooms
+  add column if not exists time_control_proposal_status text;
+```
+
+Recommended default: no `time_control_proposal_status` in the first schema pass. Null proposal fields mean no active proposal; an expired proposal is inactive when `time_control_proposal_expires_at <= now()`.
+
+Separate-column benefits:
+
+- Easier to read in existing adapter snapshot mapping.
+- Easier to validate with check constraints.
+- Easier to inspect in Supabase table editor during QA.
+- Easier to add RLS checks later.
+- Avoids JSON shape drift across clients.
+- Realtime payloads remain simple primitive fields.
+
+Separate-column drawbacks:
+
+- Adds more columns.
+- Future proposal metadata needs another migration.
+
+Alternative: one `time_control_proposal jsonb` column.
+
+JSONB benefits:
+
+- One column and flexible shape.
+- Easy to store a full proposal object.
+
+JSONB drawbacks:
+
+- Harder to validate with simple SQL constraints.
+- Harder to query/debug in Supabase UI.
+- RLS/check rules are more complex.
+- More room for old clients/new clients to disagree about JSON shape.
+
+Recommendation:
+
+- Use separate nullable columns in `ONLINE-TIME-CONTROL-CHANGE-PROPOSAL-SCHEMA-1`.
+- Add them with `add column if not exists`.
+- Add `not valid` constraints where safe:
+  - `proposed_time_control_type in ('none', 'increment', 'delay')` or null.
+  - `proposed_base_minutes between 0 and 180` or null.
+  - `proposed_increment_seconds between 0 and 30` or null.
+  - `proposed_delay_seconds between 0 and 60` or null.
+  - `time_control_proposal_expires_at` must be null unless `time_control_proposed_at` is present.
+- Keep complex cross-field rules in UI/runtime for the first implementation:
+  - `Không cộng` / `No bonus`: store as `increment` with `proposed_increment_seconds = 0`.
+  - `Cộng giây` / `Increment`: `proposed_base_minutes >= 10`, `proposed_increment_seconds = 1..30`, `proposed_delay_seconds = 0`.
+  - `Delay`: `proposed_base_minutes = 0..180`, `proposed_increment_seconds = 0`, `proposed_delay_seconds = 1..60`.
+  - Do not enable increment and delay together.
+
+`ONLINE-TIME-CONTROL-CHANGE-PROPOSAL-SCHEMA-1`:
+
+- Adds the proposal columns to `online_rooms`:
+  - `proposed_time_control_type`
+  - `proposed_base_minutes`
+  - `proposed_increment_seconds`
+  - `proposed_delay_seconds`
+  - `time_control_proposed_by`
+  - `time_control_proposed_at`
+  - `time_control_proposal_expires_at`
+- Uses separate nullable columns, not `jsonb`.
+- Keeps all proposal fields nullable so old rooms remain valid.
+- Adds safe `not valid` constraints for enum/range/timestamp consistency.
+- Does not enforce complex proposal rules in SQL. The next runtime phase must enforce min 10 minutes for `Không cộng`/`Cộng giây`, allow main time 0 only for `Delay`, and prevent increment plus delay at the same time.
+- Updates the manual cleanup helper so abandoned stale rooms clear proposal fields.
+- Requires running `docs/supabase-online-schema.sql` again in Supabase SQL Editor after review. Expected result: `Success. No rows returned`.
+- Does not implement proposal UI/runtime, direct apply, accept, decline, or expiry behavior.
+
+RLS/policy notes:
+
+- No RLS change is required for this design phase.
+- No RLS change is required for `ONLINE-TIME-CONTROL-CHANGE-PROPOSAL-SCHEMA-1` because the current public-beta update policy is broad enough for these room-field updates. It is still not production-hard.
+- If later RLS hardening restricts columns, allow seated players to create/accept/decline proposal only before `game_started = false`.
+- Future RPC/Auth hardening should validate:
+  - proposer is seated;
+  - accepter is the other seated player;
+  - proposal is not expired;
+  - room is not started/finished;
+  - proposed values are valid.
+
+Implementation roadmap:
+
+1. `ONLINE-TIME-CONTROL-CHANGE-PROPOSAL-SCHEMA-1`
+   - Add proposal columns.
+   - Add safe constraints.
+   - Document SQL manual run.
+2. `ONLINE-TIME-CONTROL-CHANGE-PROPOSAL-REAL-1`
+   - Add UI action and proposal panel.
+   - Direct-apply when one player is seated.
+   - Proposal/accept/decline/expire when two players are seated.
+   - Reset timer fields on accepted/direct changes.
+   - Block changes during started games.
+
+`ONLINE-TIME-CONTROL-CHANGE-PROPOSAL-REAL-1`:
+
+- Adds a compact change-time area in the Online room info modal.
+- Uses the same preset/custom validation as room creation:
+  - `Không cộng` / `No bonus`: 10-180 minutes, no increment, no delay.
+  - `Cộng giây` / `Increment`: 10-180 minutes, increment 1-30 seconds, no delay.
+  - `Delay`: 0-180 minutes, delay 1-60 seconds, no increment.
+- If only one seat is occupied and the room is not started, the selected time control is applied directly to room state.
+- If both seats are occupied and the room is not started, selecting a new time control creates a 15-second proposal in room state.
+- The proposer sees their pending proposal and countdown. The opponent sees accept/decline actions and countdown.
+- Accepting applies the proposed time control, resets clock fields, and clears proposal fields.
+- Declining or expiration keeps the old time control and clears/hides proposal fields.
+- Starting a game clears any stale proposal.
+- Changing time control is blocked when `game_started = true`, the room is finished, or `clock_running_side` is not null.
+- Room state remains the source of truth; proposal state is not stored in localStorage.
+- Limitation: proposal accept/decline uses ordinary guarded room updates, not a dedicated RPC/transaction yet. Race protection checks the proposer, expiry timestamp, `game_started = false`, and `clock_running_side is null`, but future hardening should move this to RPC/Auth.
+
 ## Firebase Backend Archive
 
 This archived section documents the Firebase path explored before the Supabase pivot. It is no longer the main roadmap because Firestore setup was blocked by billing requirements in the current user flow. Do not add Firebase SDK, config, rules, or network calls for the Supabase pivot phase.
@@ -1523,6 +1992,300 @@ Commit checklist before backend QA:
 - Subscribe to remote moves.
 - Apply remote moves with `MOVE_SOURCES.remote-opponent`.
 - Avoid double-apply and bot scheduling.
+
+### ONLINE-TIME-CONTROL-DESIGN-1
+
+- Document Online timer presets, Custom rules, room-state sync, reconnect behavior, move-clock semantics, timeout handling, and UI placement.
+- No runtime, SQL, Supabase adapter, or UI implementation changes.
+
+### ONLINE-TIME-CONTROL-SCHEMA-1
+
+- Thêm cột Supabase room cho time-control type, base/increment/delay, thời gian còn lại, bên đang chạy clock, timestamp anchor, flagged side và timeout result reason.
+- Ghi rõ constraints/defaults/RLS expectations trước khi implement đồng hồ thật.
+- Cần chạy `docs/supabase-online-schema.sql` trong Supabase sau khi review.
+
+### ONLINE-TIME-CONTROL-UI-1
+
+- Thêm chọn time control cho Online room bằng preset và Custom đã chốt.
+- Hiển thị time control dạng chỉ đọc cho người join và trong room info.
+- Chưa chạy clock thật cho tới runtime phase.
+- Default tạo room là `15+10`, lưu `time_control_type = 'increment'`, `base_minutes = 15`, `increment_seconds = 10`, `delay_seconds = 0`.
+- Khi tạo room Supabase, client ghi `time_control_type`, `base_minutes`, `increment_seconds`, `delay_seconds`, `white_time_ms`, `black_time_ms`, và reset `clock_running_side`, `clock_started_at`, `last_clock_update_at`, `flagged_side` về null.
+- Người join/reload/F5 đọc label từ room snapshot, không dùng localStorage làm source of truth cho room hiện tại.
+- Room cũ hoặc timer fields null fallback về `Không giới hạn`.
+- Rematch giữ time control hiện tại và reset các field clock; chưa có chọn lại time control sau khi room đã tạo trong phase này.
+- Limitation đúng scope: chưa có countdown thật, chưa trừ giờ theo nước đi, chưa timeout.
+
+### ONLINE-TIME-CONTROL-RUNTIME-1
+
+- Bắt đầu clock sau ready/start.
+- Lưu timer state nguồn sự thật trong room snapshot.
+- Áp dụng increment/delay khi move được accept và restore countdown đúng sau reconnect/F5.
+- UI render clock Trắng/Đen gần bàn cờ từ `white_time_ms`, `black_time_ms`, `clock_running_side`, `last_clock_update_at`, và `clock_started_at`.
+- Supabase adapter cập nhật clock khi start, khi submit move thành công, khi resign/draw/leave/rematch reset, và khi timeout.
+- Timeout phase đầu set `flagged_side`, `status = 'finished'`, `result_reason = 'timeout'`, dừng `clock_running_side`, và dùng luật đơn giản: hết giờ là thua, chưa xét thiếu quân chiếu hết.
+- Limitation: timestamp dùng `Date.now()`/client timestamp trong phase đầu, chưa có RPC/server transaction chuyên biệt cho clock. Update timeout có điều kiện để giảm race giữa hai client.
+
+### ONLINE-TIME-CONTROL-QA-FIX-1
+
+- Sửa các vấn đề reconnect, timeout, rematch reset, mobile layout, và race condition phát hiện sau runtime QA.
+
+### ONLINE-TIME-CONTROL-CHANGE-PROPOSAL-DESIGN-1
+
+- Thiết kế UX đổi time control trong phòng Online.
+- Một người trong phòng được đổi trực tiếp trước khi start.
+- Hai người trong phòng cần proposal 15 giây và người còn lại đồng ý.
+- Cấm đổi khi ván đang chạy.
+- Chốt label VI/EN: `Không cộng` / `Cộng giây` / `Delay` và `No bonus` / `Increment` / `Delay`.
+- Đề xuất schema phase sau dùng các cột riêng thay vì `jsonb`.
+- Không implement runtime proposal và không sửa SQL trong phase này.
+
+### ONLINE-TIME-CONTROL-CHANGE-PROPOSAL-SCHEMA-1
+
+- Thêm các cột proposal đổi thời gian vào `online_rooms` bằng `add column if not exists`: `proposed_time_control_type`, `proposed_base_minutes`, `proposed_increment_seconds`, `proposed_delay_seconds`, `time_control_proposed_by`, `time_control_proposed_at`, `time_control_proposal_expires_at`.
+- Dùng cột riêng nullable, không dùng `jsonb`, để giữ tương thích với room cũ.
+- Thêm constraints an toàn dạng `not valid` cho enum/range/timestamp.
+- Cleanup helper clear proposal fields khi room cũ bị chuyển `abandoned`.
+- Phase này cần chạy lại `docs/supabase-online-schema.sql` trong Supabase SQL Editor.
+- Chưa có UI/runtime proposal; phase sau mới xử lý đổi trực tiếp, đồng ý, từ chối và hết hạn 15 giây.
+
+### ONLINE-TIME-CONTROL-CHANGE-PROPOSAL-REAL-1
+
+- Implement đổi trực tiếp khi phòng chỉ có một người.
+- Implement proposal/accept/decline/expire 15 giây khi phòng đủ hai người trước start.
+- Reset clock fields khi áp dụng time control mới.
+- Block thay đổi khi game đã started hoặc clock đang chạy.
+- UI dùng label `Không cộng` / `Cộng giây` / `Delay` và `No bonus` / `Increment` / `Delay`.
+- Proposal render từ room snapshot, không dùng localStorage làm source of truth.
+- Limitation phase đầu: chưa có RPC/transaction chuyên biệt cho proposal; update có guard theo proposer, expiry timestamp, trạng thái chưa started, và clock chưa chạy.
+
+### ONLINE-PREMOVE-DESIGN-1
+
+Phase này chỉ thiết kế Online premove, chưa implement runtime, chưa sửa SQL, chưa đổi flow move hiện có.
+
+#### Kết quả rà soát premove hiện có
+
+- `script.js` hiện vẫn có premove local thật, không chỉ là dấu vết cũ.
+- State chính:
+  - `premove`
+  - `premoveSource`
+- Các function liên quan:
+  - `selectPremoveSource(square)`: chọn quân dự định đi trước.
+  - `clearPremove()`: xóa premove hiện tại.
+  - `isPremoveSquare(square)`: dùng cho render highlight.
+  - `isLegalPremove(from, to, promotion)`: tạo FEN tạm với lượt của quân premove để validate bằng `Chess`.
+  - `setPremove(from, to)`: đặt premove, thay premove cũ, promotion premove hiện mặc định queen.
+  - `tryExecutePremove()`: sau một move, nếu premove tới lượt thì clear trước rồi gọi `makeMove(storedPremove, { skipPremove: true })`.
+  - `handleSquareClick(square)` và `handleDragAndDrop(event)`: chỉ cho đặt premove khi `getCurrentMode() === "local"`.
+  - `renderBoard()`: thêm class `.premove` cho source/target.
+- `style.css` hiện có class `.premove` và rule `.selected.premove`.
+- Bot/Turtle/Bee gọi `makeMove(..., { skipPremove: true })` để không kích hoạt premove sau nước bot.
+- Kết luận tái dùng:
+  - Có thể tham khảo và tái dùng ý tưởng validate bằng FEN tạm trong `isLegalPremove`.
+  - Có thể tái dùng visual class `.premove` hoặc tách thành `.premove-source` / `.premove-target`.
+  - Không nên dùng trực tiếp state global `premove` hiện tại cho Online nếu chưa tách mode, vì nó đang phục vụ local cùng máy và có logic đặc thù `getCurrentMode() === "local"`.
+
+#### Định nghĩa Online premove
+
+- Premove là nước dự định của người chơi, chỉ được đặt khi chưa tới lượt mình.
+- Khi tới lượt, client tự kiểm tra lại trên board mới:
+  - hợp lệ thì submit như một nước Online bình thường;
+  - không hợp lệ thì tự hủy.
+- Phase đầu mỗi bên chỉ có tối đa 1 premove.
+- Đặt premove mới thay premove cũ của cùng bên.
+- Premove là ý định riêng của người chơi, đối thủ không nên nhìn thấy trước.
+
+#### Điều kiện đặt premove
+
+- Chỉ áp dụng Online room đang started/running.
+- Game chưa `finished`, chưa có `flagged_side`, chưa timeout.
+- Không phải lượt của mình.
+- Người chơi phải đang ngồi đúng màu:
+  - Trắng chỉ đặt premove quân Trắng khi đang tới lượt Đen.
+  - Đen chỉ đặt premove quân Đen khi đang tới lượt Trắng.
+- Spectator hoặc client không thuộc bên đó không được đặt premove.
+- Không đặt premove khi đang có promotion picker bắt buộc.
+- Piece được chọn phải là quân của mình.
+
+#### Execute premove
+
+- Chỉ thử execute sau khi đối thủ đi nước hợp lệ và room snapshot/move mới đã được áp dụng vào board local.
+- Điều kiện trước khi execute:
+  - room hiện tại vẫn là room chứa premove;
+  - room chưa finished;
+  - không có `flagged_side`;
+  - `side_to_move`/`game.turn()` đã là màu của mình;
+  - premove chưa từng được submit;
+  - không đang có online move submit pending.
+- Nếu hợp lệ:
+  - clear premove local trước khi submit để tránh duplicate từ Realtime/polling/F5 event lặp;
+  - gọi lại cùng flow submit move online hiện tại, không viết đường submit riêng;
+  - Timer runtime xử lý như move thường.
+- Nếu submit fail:
+  - phase đầu clear premove để tránh loop submit;
+  - có thể hiển thị status nhẹ, ví dụ `Nước đi trước chưa hợp lệ`.
+
+#### Timer và timeout
+
+- Premove khi execute là một move thật.
+- Không bypass clock:
+  - bên vừa đi trước đó vẫn bị trừ giờ/cộng increment/delay theo flow hiện tại;
+  - premove submit cũng chạy qua cùng clock move integration.
+- Nếu người chơi đã timeout/flag trước khi premove execute, không execute premove.
+- Nếu snapshot sau nước đối thủ vừa khiến tới lượt mình nhưng timeout cũng đã được xác định, timeout ưu tiên trước premove.
+
+#### Promotion
+
+- Local premove hiện mặc định promotion là queen trong `setPremove`.
+- Online phase đầu nên chọn phương án an toàn:
+  - không mở promotion popover khi đặt premove;
+  - nếu premove là promotion, mặc định queen giống local hiện tại, hoặc chặn promotion premove trong `ONLINE-PREMOVE-REAL-1` nếu QA thấy dễ gây hiểu nhầm.
+- Đề xuất cho phase đầu: hỗ trợ promotion premove mặc định queen chỉ khi dùng lại được validation rõ ràng; không làm UI chọn quân phong cấp trước.
+- Limitation cần ghi trong UI/QA: chưa có picker chọn promotion cho premove.
+
+#### Capture, check và legality
+
+- Premove capture được phép nếu legal tại thời điểm execute.
+- Nếu quân/ô đích thay đổi khiến move không còn legal, clear premove.
+- Nếu move để vua bị chiếu hoặc vi phạm luật, clear premove.
+- Không tự suy luận bằng tọa độ; phải validate bằng legal move function/`Chess.move` trên board mới.
+
+#### Visual
+
+- Khi đặt premove:
+  - highlight source/target bằng màu premove riêng.
+  - Có thể dùng class hiện có `.premove`, hoặc tách rõ `.premove-source` và `.premove-target` nếu cần style tinh hơn.
+- Highlight không được lẫn với:
+  - selected square;
+  - legal move;
+  - last move;
+  - checked king.
+- Khi premove clear hoặc execute, bỏ highlight ngay.
+- Mobile/touch dùng cùng click/tap path với board.
+
+#### Hủy premove
+
+- Phase đầu đề xuất UX đơn giản:
+  - đặt premove mới thay premove cũ;
+  - click/tap vào premove source/target để clear;
+  - click/tap ô trống không bắt đầu premove cũng clear;
+  - `Escape` gọi `clearPremove` như hiện tại có thể tiếp tục clear selection/premove.
+- Không thêm nút UI riêng trong phase đầu trừ khi QA thấy cần.
+
+#### Nơi lưu state
+
+Đánh giá hai hướng:
+
+- Local-only:
+  - Ưu điểm: không cần SQL, không lộ ý định cho đối thủ, đơn giản, ít race hơn.
+  - Nhược điểm: F5/reload mất premove.
+- Supabase-backed:
+  - Ưu điểm: F5/reconnect giữ premove.
+  - Nhược điểm: room state public beta hiện đọc được, đối thủ có thể thấy premove; cần schema/RLS/RPC phức tạp hơn.
+
+Đề xuất phase đầu: local-only premove.
+
+- Không thêm cột Supabase trong `ONLINE-PREMOVE-REAL-1`.
+- Chấp nhận F5 mất premove.
+- Nếu user muốn reconnect giữ premove, làm phase schema riêng sau với thiết kế private/player-scoped state, không lưu thẳng ý định vào room public.
+
+#### Race và Realtime duplicate
+
+- Realtime snapshot/polling có thể đến nhiều lần.
+- Cần guard execute:
+  - lưu `onlinePremoveRoomCode`;
+  - lưu `onlinePremoveGameNumber` hoặc snapshot move count khi đặt;
+  - lưu cờ `onlinePremoveSubmitting`;
+  - clear local premove trước khi gọi submit;
+  - không submit nếu adapter đang bận hoặc không phải lượt mình.
+- Nếu board nhận cùng snapshot hai lần, premove đã clear nên không submit lần hai.
+- Nếu submit trả về lỗi, không restore premove trong phase đầu.
+
+#### Tích hợp với move submit
+
+- Không viết đường submit move riêng cho premove.
+- Nên thêm helper ở `script.js` phase runtime:
+  - `queueOnlinePremove(from, to)`
+  - `clearOnlinePremove()`
+  - `isOnlinePremoveSquare(square)`
+  - `tryExecuteOnlinePremove(reason)`
+  - `canQueueOnlinePremoveFrom(square)`
+- `tryExecuteOnlinePremove` nên gọi cùng helper đang được dùng khi người chơi đi online thật, để tái dùng:
+  - validation;
+  - Supabase update;
+  - timer update;
+  - notation/history;
+  - status/result.
+- Nếu flow hiện chỉ có `makeMove` rồi adapter submit, cần đặt hook sau khi remote move đã apply và trước khi render ổn định.
+
+#### Không ảnh hưởng local/bot/replay
+
+- Không xóa premove local hiện có.
+- Không đổi `getCurrentMode() === "local"` behavior trong phase design.
+- Online premove nên dùng state riêng hoặc mode guard rõ ràng để không làm hỏng:
+  - local 2 player premove;
+  - bot/Turtle/Bee;
+  - replay;
+  - promotion popover hiện có.
+
+#### Roadmap đề xuất
+
+- Nếu chốt local-only: đi tiếp `ONLINE-PREMOVE-REAL-1`.
+- Nếu chốt cần giữ premove sau F5/reconnect: tạo `ONLINE-PREMOVE-SCHEMA-1` trước, nhưng cần giải quyết vấn đề đối thủ đọc được premove.
+
+### ONLINE-PREMOVE-REAL-1
+
+- Implement Online premove bằng state local-only trên client:
+  - `onlinePremove`
+  - `onlinePremoveSource`
+  - `onlinePremoveSubmitting`
+- Không lưu premove vào Supabase, không thêm SQL/schema, không để đối thủ đọc được ý định premove.
+- Local 2 player không còn đặt premove nữa:
+  - nhánh click local premove cũ trong `handleSquareClick` bị vô hiệu hóa;
+  - nhánh drag/drop local premove cũ bị vô hiệu hóa;
+  - local vẫn đi nước bình thường theo lượt.
+- Online premove chỉ đặt được khi:
+  - mode Online;
+  - room Supabase đang `active`;
+  - game đã started;
+  - chưa finished, chưa `flaggedSide`;
+  - client đang ngồi đúng màu;
+  - chưa tới lượt mình;
+  - quân được chọn là quân của mình;
+  - không có promotion picker đang mở;
+  - không có move submit pending.
+- Click/tap flow:
+  - click quân của mình khi chưa tới lượt để chọn premove source;
+  - click ô đích để đặt premove;
+  - đặt premove mới thay premove cũ;
+  - click lại source/target hoặc click không hợp lệ sẽ clear premove.
+- Drag/drop Online:
+  - kéo quân của mình khi chưa tới lượt sẽ thử đặt premove;
+  - không submit move thật khi chưa tới lượt.
+- Execute:
+  - thử execute sau khi remote move được apply hoặc khi snapshot mới xác nhận đã tới lượt mình;
+  - validate lại trên board hiện tại;
+  - clear premove trước khi submit để tránh duplicate từ Realtime/polling;
+  - submit bằng flow `makeMove(..., { skipPremove: true })` hiện có để timer/move sync/history/status xử lý như nước thường;
+  - nếu submit/legality fail thì clear premove để tránh loop.
+- Timer/timeout:
+  - premove không bypass timer;
+  - nếu timeout được detect trước execute thì timeout ưu tiên, premove bị clear.
+- Promotion premove:
+  - phase này dùng mặc định queen giống local premove cũ;
+  - chưa có picker chọn quân phong cấp cho premove.
+- Visual:
+  - tái dùng class `.premove` hiện có cho source/target;
+  - highlight chỉ local client thấy vì state không sync.
+- Clear premove khi:
+  - execute thành công;
+  - illegal khi tới lượt;
+  - user clear/replace;
+  - room finished/timeout;
+  - leave room;
+  - rematch/new game;
+  - switch mode/reset interaction;
+  - F5/reload.
 
 ## What Not To Touch In MVP
 

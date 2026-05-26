@@ -163,6 +163,263 @@
     return String(roomCode || "").replace(/\D/g, "").slice(0, 6).padStart(6, "0");
   }
 
+  function clampNumber(value, min, max, fallback) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) {
+      return fallback;
+    }
+    return Math.min(max, Math.max(min, Math.round(number)));
+  }
+
+  function normalizeTimeControl(input) {
+    const raw = input || {};
+    const type = raw.type === "delay" ? "delay" : raw.type === "increment" ? "increment" : "none";
+    let baseMinutes = Number(raw.baseMinutes);
+    let incrementSeconds = Number(raw.incrementSeconds);
+    let delaySeconds = Number(raw.delaySeconds);
+
+    if (type === "delay") {
+      baseMinutes = clampNumber(baseMinutes, 0, 180, 0);
+      incrementSeconds = 0;
+      delaySeconds = clampNumber(delaySeconds, 1, 60, 60);
+    } else if (type === "increment") {
+      baseMinutes = clampNumber(baseMinutes, 10, 180, 15);
+      incrementSeconds = clampNumber(incrementSeconds, 0, 30, 0);
+      delaySeconds = 0;
+    } else {
+      baseMinutes = 0;
+      incrementSeconds = 0;
+      delaySeconds = 0;
+    }
+
+    return {
+      type: type,
+      baseMinutes: baseMinutes,
+      incrementSeconds: incrementSeconds,
+      delaySeconds: delaySeconds,
+      label: raw.label || null,
+      initialTimeMs: baseMinutes * 60 * 1000
+    };
+  }
+
+  function getTimeControlLabel(control) {
+    const normalized = normalizeTimeControl(control);
+
+    if (normalized.type === "none") {
+      return DEFAULT_TIME_CONTROL_LABEL;
+    }
+    if (normalized.type === "delay") {
+      if (normalized.baseMinutes === 0 && normalized.delaySeconds === 60) {
+        return "Mỗi nước 60s";
+      }
+      return normalized.baseMinutes + " phút + delay " + normalized.delaySeconds + "s";
+    }
+    return normalized.baseMinutes + "+" + normalized.incrementSeconds;
+  }
+
+  function getTimeControlFromRow(row) {
+    if (!row || !row.time_control_type) {
+      return {
+        type: "none",
+        baseMinutes: 0,
+        incrementSeconds: 0,
+        delaySeconds: 0
+      };
+    }
+
+    return normalizeTimeControl({
+      type: row.time_control_type,
+      baseMinutes: row.base_minutes,
+      incrementSeconds: row.increment_seconds,
+      delaySeconds: row.delay_seconds,
+      label: row.time_control_label || null
+    });
+  }
+
+  function buildClockResetFields(timeControl) {
+    const normalized = normalizeTimeControl(timeControl);
+    const initialTimeMs = normalized.baseMinutes * 60 * 1000;
+
+    return {
+      white_time_ms: initialTimeMs,
+      black_time_ms: initialTimeMs,
+      clock_running_side: null,
+      clock_started_at: null,
+      last_clock_update_at: null,
+      flagged_side: null
+    };
+  }
+
+  function buildProposalClearFields() {
+    return {
+      proposed_time_control_type: null,
+      proposed_base_minutes: null,
+      proposed_increment_seconds: null,
+      proposed_delay_seconds: null,
+      time_control_proposed_by: null,
+      time_control_proposed_at: null,
+      time_control_proposal_expires_at: null
+    };
+  }
+
+  function buildTimeControlApplyFields(timeControl) {
+    const normalized = normalizeTimeControl(timeControl);
+    return Object.assign({
+      time_control_label: normalized.label || getTimeControlLabel(normalized),
+      time_control_type: normalized.type,
+      base_minutes: normalized.baseMinutes,
+      increment_seconds: normalized.incrementSeconds,
+      delay_seconds: normalized.delaySeconds
+    }, buildClockResetFields(normalized), buildProposalClearFields());
+  }
+
+  function isRoomBeforeStart(snapshot) {
+    return Boolean(snapshot &&
+      (snapshot.status === ROOM_STATUSES.WAITING || snapshot.status === ROOM_STATUSES.ACTIVE) &&
+      !snapshot.gameStarted &&
+      !snapshot.clockRunningSide &&
+      snapshot.localSide);
+  }
+
+  function hasBothSeats(snapshot) {
+    return Boolean(snapshot && snapshot.whiteClientId && snapshot.blackClientId);
+  }
+
+  function isTimedControl(timeControl) {
+    return timeControl && (timeControl.type === "increment" || timeControl.type === "delay");
+  }
+
+  function getClockAnchorMs(snapshot) {
+    const timestamp = snapshot && (snapshot.lastClockUpdateAt || snapshot.clockStartedAt);
+    const parsed = timestamp ? Date.parse(timestamp) : NaN;
+    return Number.isFinite(parsed) ? parsed : Date.now();
+  }
+
+  function getClockElapsedMs(snapshot, nowMs) {
+    return Math.max(0, nowMs - getClockAnchorMs(snapshot));
+  }
+
+  function getSnapshotTimeMs(snapshot, side) {
+    const value = side === "black" ? snapshot && snapshot.blackTimeMs : snapshot && snapshot.whiteTimeMs;
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.max(0, number) : 0;
+  }
+
+  function getDisplayTimeMs(snapshot, side, nowMs) {
+    if (!snapshot || snapshot.status !== ROOM_STATUSES.ACTIVE || !snapshot.gameStarted ||
+        snapshot.clockRunningSide !== side || !isTimedControl(snapshot.timeControl)) {
+      return getSnapshotTimeMs(snapshot, side);
+    }
+
+    const elapsedMs = getClockElapsedMs(snapshot, nowMs || Date.now());
+    if (snapshot.timeControl.type === "delay") {
+      if (getSnapshotTimeMs(snapshot, side) <= 0) {
+        return Math.max(0, snapshot.timeControl.delaySeconds * 1000 - elapsedMs);
+      }
+      const spentMs = Math.max(0, elapsedMs - snapshot.timeControl.delaySeconds * 1000);
+      return Math.max(0, getSnapshotTimeMs(snapshot, side) - spentMs);
+    }
+
+    return Math.max(0, getSnapshotTimeMs(snapshot, side) - elapsedMs);
+  }
+
+  function getPersistedClockTimeMs(snapshot, side, nowMs) {
+    if (!snapshot || snapshot.status !== ROOM_STATUSES.ACTIVE || !snapshot.gameStarted ||
+        snapshot.clockRunningSide !== side || !isTimedControl(snapshot.timeControl)) {
+      return getSnapshotTimeMs(snapshot, side);
+    }
+
+    const elapsedMs = getClockElapsedMs(snapshot, nowMs || Date.now());
+    if (snapshot.timeControl.type === "delay") {
+      const spentMs = Math.max(0, elapsedMs - snapshot.timeControl.delaySeconds * 1000);
+      return Math.max(0, getSnapshotTimeMs(snapshot, side) - spentMs);
+    }
+
+    return Math.max(0, getSnapshotTimeMs(snapshot, side) - elapsedMs);
+  }
+
+  function buildRunningClockFields(snapshot, runningSide, nowIso) {
+    if (!snapshot || !isTimedControl(snapshot.timeControl)) {
+      return {
+        clock_running_side: null,
+        clock_started_at: null,
+        last_clock_update_at: null,
+        flagged_side: null
+      };
+    }
+
+    const baseMs = snapshot.timeControl.baseMinutes * 60 * 1000;
+    return {
+      white_time_ms: Number.isFinite(Number(snapshot.whiteTimeMs)) ? Math.max(0, Number(snapshot.whiteTimeMs)) : baseMs,
+      black_time_ms: Number.isFinite(Number(snapshot.blackTimeMs)) ? Math.max(0, Number(snapshot.blackTimeMs)) : baseMs,
+      clock_running_side: runningSide || snapshot.sideToMove || "white",
+      clock_started_at: nowIso,
+      last_clock_update_at: nowIso,
+      flagged_side: null
+    };
+  }
+
+  function buildMoveClockFields(snapshot, movedSide, nextSide, nowIso) {
+    if (!snapshot || !isTimedControl(snapshot.timeControl)) {
+      return {
+        clock_running_side: null,
+        clock_started_at: null,
+        last_clock_update_at: null
+      };
+    }
+
+    const nowMs = Date.parse(nowIso);
+    const elapsedMs = getClockElapsedMs(snapshot, nowMs);
+    let whiteTime = getSnapshotTimeMs(snapshot, "white");
+    let blackTime = getSnapshotTimeMs(snapshot, "black");
+    let movedTime = movedSide === "black" ? blackTime : whiteTime;
+    let timedOut = false;
+
+    if (snapshot.timeControl.type === "delay") {
+      const delayMs = snapshot.timeControl.delaySeconds * 1000;
+      const spentMs = Math.max(0, elapsedMs - delayMs);
+      movedTime = Math.max(0, movedTime - spentMs);
+      timedOut = getSnapshotTimeMs(snapshot, movedSide) <= 0 ? elapsedMs >= delayMs : spentMs >= getSnapshotTimeMs(snapshot, movedSide);
+    } else {
+      movedTime = Math.max(0, movedTime - elapsedMs);
+      timedOut = movedTime <= 0;
+    }
+
+    if (movedSide === "black") {
+      blackTime = movedTime;
+    } else {
+      whiteTime = movedTime;
+    }
+    const updates = {
+      white_time_ms: whiteTime,
+      black_time_ms: blackTime,
+      clock_started_at: nowIso,
+      last_clock_update_at: nowIso
+    };
+
+    if (timedOut) {
+      updates.clock_running_side = null;
+      updates.flagged_side = movedSide;
+      updates.status = ROOM_STATUSES.FINISHED;
+      updates.result = movedSide === "white" ? "black-win" : "white-win";
+      updates.result_reason = "timeout";
+      return updates;
+    }
+
+    if (snapshot.timeControl.type === "increment") {
+      const bonusMs = snapshot.timeControl.incrementSeconds * 1000;
+      if (movedSide === "black") {
+        updates.black_time_ms = blackTime + bonusMs;
+      } else {
+        updates.white_time_ms = whiteTime + bonusMs;
+      }
+    }
+
+    updates.clock_running_side = nextSide;
+    updates.flagged_side = null;
+    return updates;
+  }
+
   function getStatusLabel(row) {
     const status = row && row.status;
     const now = Date.now();
@@ -205,12 +462,17 @@
     const blackName = row.black_client_id ? row.black_name || ANONYMOUS_NAME : WAITING_SEAT_NAME;
     const localSide = row.white_client_id === clientId ? "white" : row.black_client_id === clientId ? "black" : null;
     const sideToMove = row.side_to_move || "white";
+    const timeControl = getTimeControlFromRow(row);
+    const timeControlLabel = timeControl.label || row.time_control_label || getTimeControlLabel(timeControl);
     const isDrawOfferFromOpponent = Boolean(row.draw_offer_status === "pending" &&
       (row.draw_offer_by_client_id && row.draw_offer_by_client_id !== clientId ||
         localSide && row.draw_offer_by_color && row.draw_offer_by_color !== localSide));
     const isRematchOfferFromOpponent = Boolean(row.rematch_offer_status === "pending" &&
       (row.rematch_offer_by_client_id && row.rematch_offer_by_client_id !== clientId ||
         localSide && row.rematch_offer_by_color && row.rematch_offer_by_color !== localSide));
+    const hasTimeControlProposal = Boolean(row.proposed_time_control_type && row.time_control_proposal_expires_at);
+    const isTimeControlProposalFromMe = Boolean(hasTimeControlProposal && row.time_control_proposed_by === clientId);
+    const isTimeControlProposalFromOpponent = Boolean(hasTimeControlProposal && row.time_control_proposed_by && row.time_control_proposed_by !== clientId);
 
     return {
       roomCode: row.room_code || "",
@@ -229,8 +491,29 @@
       startCountdownAt: row.start_countdown_at || null,
       gameStartedAt: row.game_started_at || null,
       gameStarted: Boolean(row.game_started),
-      timeControlLabel: row.time_control_label || DEFAULT_TIME_CONTROL_LABEL,
-      timeLabel: row.time_control_label || DEFAULT_TIME_CONTROL_LABEL,
+      timeControl: timeControl,
+      timeControlType: timeControl.type,
+      baseMinutes: timeControl.baseMinutes,
+      incrementSeconds: timeControl.incrementSeconds,
+      delaySeconds: timeControl.delaySeconds,
+      whiteTimeMs: typeof row.white_time_ms === "number" ? row.white_time_ms : row.white_time_ms == null ? null : Number(row.white_time_ms),
+      blackTimeMs: typeof row.black_time_ms === "number" ? row.black_time_ms : row.black_time_ms == null ? null : Number(row.black_time_ms),
+      clockRunningSide: row.clock_running_side || null,
+      clockStartedAt: row.clock_started_at || null,
+      lastClockUpdateAt: row.last_clock_update_at || null,
+      flaggedSide: row.flagged_side || null,
+      timeControlLabel: timeControlLabel,
+      timeLabel: timeControlLabel,
+      proposedTimeControlType: row.proposed_time_control_type || null,
+      proposedBaseMinutes: row.proposed_base_minutes == null ? null : Number(row.proposed_base_minutes),
+      proposedIncrementSeconds: row.proposed_increment_seconds == null ? null : Number(row.proposed_increment_seconds),
+      proposedDelaySeconds: row.proposed_delay_seconds == null ? null : Number(row.proposed_delay_seconds),
+      timeControlProposedBy: row.time_control_proposed_by || null,
+      timeControlProposedAt: row.time_control_proposed_at || null,
+      timeControlProposalExpiresAt: row.time_control_proposal_expires_at || null,
+      hasTimeControlProposal: hasTimeControlProposal,
+      isTimeControlProposalFromMe: isTimeControlProposalFromMe,
+      isTimeControlProposalFromOpponent: isTimeControlProposalFromOpponent,
       inviteLink: null,
       sideToMove: sideToMove,
       moveCount: typeof row.move_count === "number" ? row.move_count : 0,
@@ -658,6 +941,8 @@
 
     async function createRoom(options) {
       const whiteName = getPlayerName(options);
+      const timeControl = normalizeTimeControl(options && options.timeControl);
+      const timeControlLabel = timeControl.label || getTimeControlLabel(timeControl);
       let roomCode = "";
       let existingRoom = null;
 
@@ -690,7 +975,24 @@
         last_move_id: null,
         result: "none",
         result_reason: null,
-        time_control_label: DEFAULT_TIME_CONTROL_LABEL,
+        time_control_label: timeControlLabel,
+        time_control_type: timeControl.type,
+        base_minutes: timeControl.baseMinutes,
+        increment_seconds: timeControl.incrementSeconds,
+        delay_seconds: timeControl.delaySeconds,
+        white_time_ms: timeControl.initialTimeMs,
+        black_time_ms: timeControl.initialTimeMs,
+        clock_running_side: null,
+        clock_started_at: null,
+        last_clock_update_at: null,
+        flagged_side: null,
+        proposed_time_control_type: null,
+        proposed_base_minutes: null,
+        proposed_increment_seconds: null,
+        proposed_delay_seconds: null,
+        time_control_proposed_by: null,
+        time_control_proposed_at: null,
+        time_control_proposal_expires_at: null,
         white_ready: false,
         black_ready: false,
         ready_deadline_at: null,
@@ -1015,12 +1317,13 @@
         return snapshot ? Object.assign({}, snapshot) : null;
       }
 
+      const nowIso = new Date().toISOString();
       const response = await client
         .from("online_rooms")
-        .update({
+        .update(Object.assign({
           game_started: true,
-          game_started_at: new Date().toISOString()
-        })
+          game_started_at: nowIso
+        }, buildRunningClockFields(snapshot, snapshot.sideToMove || "white", nowIso), buildProposalClearFields()))
         .eq("room_code", currentRoomCode)
         .eq("game_started", false)
         .select("*")
@@ -1070,6 +1373,13 @@
         rematch_offer_at: null,
         rematch_offer_status: "none"
       };
+      Object.assign(updates, buildProposalClearFields());
+      Object.assign(updates, buildClockResetFields(latestSnapshot.timeControl || {
+        type: latestSnapshot.timeControlType,
+        baseMinutes: latestSnapshot.baseMinutes,
+        incrementSeconds: latestSnapshot.incrementSeconds,
+        delaySeconds: latestSnapshot.delaySeconds
+      }));
 
       if (leavingWhite) {
         updates.white_client_id = null;
@@ -1170,18 +1480,25 @@
 
       pendingGameFinish = true;
       try {
+        const nowIso = new Date().toISOString();
+        const nowMs = Date.parse(nowIso);
         const response = await client
           .from("online_rooms")
-          .update({
+          .update(Object.assign({
             status: ROOM_STATUSES.FINISHED,
             result: resultPayload.result || "draw",
             result_reason: resultPayload.resultReason || null,
+            white_time_ms: getPersistedClockTimeMs(currentRoomSnapshot, "white", nowMs),
+            black_time_ms: getPersistedClockTimeMs(currentRoomSnapshot, "black", nowMs),
+            clock_running_side: null,
+            clock_started_at: null,
+            last_clock_update_at: nowIso,
             draw_offer_status: resultPayload.drawOfferStatus || currentRoomSnapshot.drawOfferStatus || "none",
             rematch_offer_by_client_id: null,
             rematch_offer_by_color: null,
             rematch_offer_at: null,
             rematch_offer_status: "none"
-          })
+          }, buildProposalClearFields()))
           .eq("room_code", currentRoomCode)
           .neq("status", ROOM_STATUSES.FINISHED)
           .select("*")
@@ -1203,6 +1520,55 @@
       } finally {
         pendingGameFinish = false;
       }
+    }
+
+    async function flagTimeout(flaggedSide) {
+      const side = flaggedSide === "black" ? "black" : flaggedSide === "white" ? "white" : null;
+      if (!side || !currentRoomCode || !currentRoomSnapshot || currentRoomSnapshot.status === ROOM_STATUSES.FINISHED) {
+        return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
+      }
+
+      const nowIso = new Date().toISOString();
+      const nowMs = Date.parse(nowIso);
+      const updateFields = Object.assign({
+        status: ROOM_STATUSES.FINISHED,
+        result: side === "white" ? "black-win" : "white-win",
+        result_reason: "timeout",
+        flagged_side: side,
+        clock_running_side: null,
+        clock_started_at: null,
+        last_clock_update_at: nowIso,
+        white_time_ms: getPersistedClockTimeMs(currentRoomSnapshot, "white", nowMs),
+        black_time_ms: getPersistedClockTimeMs(currentRoomSnapshot, "black", nowMs),
+        rematch_offer_by_client_id: null,
+        rematch_offer_by_color: null,
+        rematch_offer_at: null,
+        rematch_offer_status: "none"
+      }, buildProposalClearFields());
+
+      const response = await client
+        .from("online_rooms")
+        .update(updateFields)
+        .eq("room_code", currentRoomCode)
+        .eq("status", ROOM_STATUSES.ACTIVE)
+        .eq("game_started", true)
+        .is("flagged_side", null)
+        .select("*")
+        .maybeSingle();
+
+      if (response.error) {
+        console.warn("Supabase timeout update failed:", response.error);
+        return { ok: false, backend: BACKEND_PROVIDER, error: response.error };
+      }
+      if (response.data) {
+        setCurrentRoomFromRow(response.data);
+        return { ok: true, backend: BACKEND_PROVIDER };
+      }
+
+      refreshCurrentRoomSnapshot().catch(function (error) {
+        console.warn("Supabase room snapshot refresh failed:", error);
+      });
+      return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
     }
 
     async function offerRematch() {
@@ -1255,9 +1621,15 @@
       }
 
       const nextGameNumber = (Number(currentRoomSnapshot.gameNumber) || 1) + 1;
+      const rematchClockFields = buildClockResetFields(currentRoomSnapshot.timeControl || {
+        type: currentRoomSnapshot.timeControlType,
+        baseMinutes: currentRoomSnapshot.baseMinutes,
+        incrementSeconds: currentRoomSnapshot.incrementSeconds,
+        delaySeconds: currentRoomSnapshot.delaySeconds
+      });
       const response = await client
         .from("online_rooms")
-        .update({
+        .update(Object.assign({
           status: ROOM_STATUSES.ACTIVE,
           white_client_id: currentRoomSnapshot.blackClientId,
           black_client_id: currentRoomSnapshot.whiteClientId,
@@ -1283,7 +1655,7 @@
           rematch_offer_at: null,
           rematch_offer_status: "none",
           game_number: nextGameNumber
-        })
+        }, rematchClockFields, buildProposalClearFields()))
         .eq("room_code", currentRoomCode)
         .eq("status", ROOM_STATUSES.FINISHED)
         .eq("rematch_offer_status", "pending")
@@ -1327,6 +1699,167 @@
         setCurrentRoomFromRow(response.data);
       }
 
+      return { ok: true, backend: BACKEND_PROVIDER };
+    }
+
+    async function updateTimeControl(timeControl) {
+      if (!currentRoomCode || !currentRoomSnapshot || !isRoomBeforeStart(currentRoomSnapshot)) {
+        return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "not-changeable" };
+      }
+
+      const normalized = normalizeTimeControl(timeControl);
+      const label = timeControl && timeControl.label ? timeControl.label : getTimeControlLabel(normalized);
+      normalized.label = label;
+
+      if (!hasBothSeats(currentRoomSnapshot)) {
+        const response = await client
+          .from("online_rooms")
+          .update(buildTimeControlApplyFields(normalized))
+          .eq("room_code", currentRoomCode)
+          .in("status", [ROOM_STATUSES.WAITING, ROOM_STATUSES.ACTIVE])
+          .eq("game_started", false)
+          .is("clock_running_side", null)
+          .select("*")
+          .maybeSingle();
+
+        if (response.error) {
+          throw response.error;
+        }
+        if (response.data) {
+          setCurrentRoomFromRow(response.data);
+          return { ok: true, backend: BACKEND_PROVIDER, mode: "direct" };
+        }
+        refreshCurrentRoomSnapshot().catch(function (error) {
+          console.warn("Supabase room snapshot refresh failed:", error);
+        });
+        return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "race" };
+      }
+
+      const nowMs = Date.now();
+      const response = await client
+        .from("online_rooms")
+        .update({
+          proposed_time_control_type: normalized.type,
+          proposed_base_minutes: normalized.baseMinutes,
+          proposed_increment_seconds: normalized.incrementSeconds,
+          proposed_delay_seconds: normalized.delaySeconds,
+          time_control_proposed_by: clientId,
+          time_control_proposed_at: new Date(nowMs).toISOString(),
+          time_control_proposal_expires_at: new Date(nowMs + 15000).toISOString()
+        })
+        .eq("room_code", currentRoomCode)
+        .in("status", [ROOM_STATUSES.WAITING, ROOM_STATUSES.ACTIVE])
+        .eq("game_started", false)
+        .is("clock_running_side", null)
+        .select("*")
+        .maybeSingle();
+
+      if (response.error) {
+        throw response.error;
+      }
+      if (response.data) {
+        setCurrentRoomFromRow(response.data);
+        return { ok: true, backend: BACKEND_PROVIDER, mode: "proposal" };
+      }
+      refreshCurrentRoomSnapshot().catch(function (error) {
+        console.warn("Supabase room snapshot refresh failed:", error);
+      });
+      return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "race" };
+    }
+
+    async function acceptTimeControlProposal() {
+      if (!currentRoomCode || !currentRoomSnapshot || !isRoomBeforeStart(currentRoomSnapshot) ||
+          !currentRoomSnapshot.isTimeControlProposalFromOpponent) {
+        return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
+      }
+
+      const expiresMs = Date.parse(currentRoomSnapshot.timeControlProposalExpiresAt || "");
+      if (!Number.isFinite(expiresMs) || expiresMs <= Date.now()) {
+        return clearExpiredTimeControlProposal();
+      }
+
+      const proposed = normalizeTimeControl({
+        type: currentRoomSnapshot.proposedTimeControlType,
+        baseMinutes: currentRoomSnapshot.proposedBaseMinutes,
+        incrementSeconds: currentRoomSnapshot.proposedIncrementSeconds,
+        delaySeconds: currentRoomSnapshot.proposedDelaySeconds
+      });
+      const response = await client
+        .from("online_rooms")
+        .update(buildTimeControlApplyFields(proposed))
+        .eq("room_code", currentRoomCode)
+        .in("status", [ROOM_STATUSES.WAITING, ROOM_STATUSES.ACTIVE])
+        .eq("game_started", false)
+        .is("clock_running_side", null)
+        .eq("time_control_proposed_by", currentRoomSnapshot.timeControlProposedBy)
+        .eq("time_control_proposal_expires_at", currentRoomSnapshot.timeControlProposalExpiresAt)
+        .select("*")
+        .maybeSingle();
+
+      if (response.error) {
+        throw response.error;
+      }
+      if (response.data) {
+        setCurrentRoomFromRow(response.data);
+        return { ok: true, backend: BACKEND_PROVIDER };
+      }
+      refreshCurrentRoomSnapshot().catch(function (error) {
+        console.warn("Supabase room snapshot refresh failed:", error);
+      });
+      return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "race" };
+    }
+
+    async function declineTimeControlProposal() {
+      if (!currentRoomCode || !currentRoomSnapshot || !currentRoomSnapshot.isTimeControlProposalFromOpponent) {
+        return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
+      }
+
+      const response = await client
+        .from("online_rooms")
+        .update(buildProposalClearFields())
+        .eq("room_code", currentRoomCode)
+        .in("status", [ROOM_STATUSES.WAITING, ROOM_STATUSES.ACTIVE])
+        .eq("game_started", false)
+        .eq("time_control_proposed_by", currentRoomSnapshot.timeControlProposedBy)
+        .eq("time_control_proposal_expires_at", currentRoomSnapshot.timeControlProposalExpiresAt)
+        .select("*")
+        .maybeSingle();
+
+      if (response.error) {
+        throw response.error;
+      }
+      if (response.data) {
+        setCurrentRoomFromRow(response.data);
+      }
+      return { ok: true, backend: BACKEND_PROVIDER };
+    }
+
+    async function clearExpiredTimeControlProposal() {
+      if (!currentRoomCode || !currentRoomSnapshot || !currentRoomSnapshot.hasTimeControlProposal) {
+        return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
+      }
+
+      const expiresMs = Date.parse(currentRoomSnapshot.timeControlProposalExpiresAt || "");
+      if (Number.isFinite(expiresMs) && expiresMs > Date.now()) {
+        return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "not-expired" };
+      }
+
+      const response = await client
+        .from("online_rooms")
+        .update(buildProposalClearFields())
+        .eq("room_code", currentRoomCode)
+        .in("status", [ROOM_STATUSES.WAITING, ROOM_STATUSES.ACTIVE])
+        .eq("game_started", false)
+        .eq("time_control_proposal_expires_at", currentRoomSnapshot.timeControlProposalExpiresAt)
+        .select("*")
+        .maybeSingle();
+
+      if (response.error) {
+        throw response.error;
+      }
+      if (response.data) {
+        setCurrentRoomFromRow(response.data);
+      }
       return { ok: true, backend: BACKEND_PROVIDER };
     }
 
@@ -1443,17 +1976,19 @@
           lastSeenMovePly = Math.max(lastSeenMovePly, ply);
 
           const nextSide = moveColor === "black" ? "white" : "black";
+          const moveClockFields = buildMoveClockFields(currentRoomSnapshot, moveColor, nextSide, new Date().toISOString());
           const updateResponse = await client
             .from("online_rooms")
-            .update({
+            .update(Object.assign({
               move_count: ply,
               side_to_move: nextSide,
               last_move_id: insertedMove.id || null
-            })
+            }, moveClockFields))
             .eq("room_code", currentRoomCode)
             .eq("game_number", currentRoomSnapshot.gameNumber || 1)
             .eq("move_count", currentRoomSnapshot.moveCount)
             .eq("side_to_move", currentRoomSnapshot.localSide)
+            .eq("status", ROOM_STATUSES.ACTIVE)
             .select("*")
             .maybeSingle();
 
@@ -1478,6 +2013,9 @@
         }
       },
       finishGame: finishGame,
+      flagTimeout: function (flaggedSide) {
+        return flagTimeout(flaggedSide);
+      },
       requestUndo: function () {
         return { ok: true, backend: BACKEND_PROVIDER, skipped: true };
       },
@@ -1544,6 +2082,18 @@
       },
       declineRematch: function () {
         return declineRematch();
+      },
+      updateTimeControl: function (timeControl) {
+        return updateTimeControl(timeControl);
+      },
+      acceptTimeControlProposal: function () {
+        return acceptTimeControlProposal();
+      },
+      declineTimeControlProposal: function () {
+        return declineTimeControlProposal();
+      },
+      clearExpiredTimeControlProposal: function () {
+        return clearExpiredTimeControlProposal();
       },
       declineDrawOffer: async function () {
         if (!currentRoomCode || !currentRoomSnapshot || !currentRoomSnapshot.isDrawOfferFromOpponent) {
