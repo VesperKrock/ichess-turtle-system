@@ -146,8 +146,6 @@ document.addEventListener("DOMContentLoaded", function () {
   let settingsPopoverAnchor = null;
   let settingsPopoverButton = null;
   let settingsPopoverPanel = null;
-  let appLogo = null;
-  let appTitleText = null;
 
   let selectedSquare = null;
   let legalMoves = [];
@@ -1870,35 +1868,34 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!appTitle) {
       return;
     }
+    appTitle.classList.add("app-title");
+    appTitle.textContent = t("appTitle");
+    fitAppTitleToOneLine();
+  }
 
-    if (!appLogo || !appTitleText) {
-      appTitle.textContent = "";
-      appTitle.classList.add("app-title");
-
-      appLogo = document.createElement("img");
-      appLogo.id = "appLogo";
-      appLogo.className = "app-logo";
-      appLogo.alt = "";
-      appLogo.setAttribute("aria-hidden", "true");
-
-      appTitleText = document.createElement("span");
-      appTitleText.id = "appTitleText";
-      appTitleText.className = "app-title__fallback";
-
-      appLogo.addEventListener("error", function () {
-        appLogo.classList.add("hidden");
-      });
-
-      appLogo.addEventListener("load", function () {
-        appLogo.classList.remove("hidden");
-      });
-
-      appTitle.appendChild(appLogo);
-      appTitle.appendChild(appTitleText);
+  function fitAppTitleToOneLine() {
+    if (!appTitle || typeof window === "undefined") {
+      return;
     }
 
-    appTitleText.textContent = t("appTitle");
-    appLogo.src = theme === "dark" ? "assets/branding/ichess-logo-white.png" : "assets/branding/ichess-logo-red.png";
+    appTitle.classList.add("app-title");
+    appTitle.style.fontSize = "";
+
+    const parent = appTitle.parentElement || document.documentElement;
+    const availableWidth = Math.max(0, Math.floor((parent.clientWidth || window.innerWidth) - 24));
+    if (availableWidth > 0) {
+      appTitle.style.maxWidth = availableWidth + "px";
+    }
+
+    let fontSize = parseFloat(window.getComputedStyle(appTitle).fontSize);
+    const minFontSize = window.innerWidth <= 390 ? 20 : 22;
+    let guard = 40;
+
+    while (guard > 0 && fontSize > minFontSize && appTitle.scrollWidth > appTitle.clientWidth + 1) {
+      fontSize -= 1;
+      appTitle.style.fontSize = fontSize + "px";
+      guard -= 1;
+    }
   }
 
   function updateLanguageUI() {
@@ -8470,6 +8467,7 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 
   window.addEventListener("resize", function () {
+    fitAppTitleToOneLine();
     drawAnnotations();
     repositionPromotionPicker();
   });
