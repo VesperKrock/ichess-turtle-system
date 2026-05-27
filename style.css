@@ -380,6 +380,36 @@ body.embed-mode .author-credit {
   display: none;
 }
 
+.embed-full-version-link {
+  display: none;
+}
+
+body.embed-mode .embed-full-version-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  justify-self: center;
+  min-height: 24px;
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, var(--button-bg) 42%, var(--panel-border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--panel-bg) 84%, transparent);
+  color: var(--button-bg);
+  font-size: 11px;
+  font-weight: 740;
+  line-height: 1.1;
+  text-decoration: none;
+}
+
+body.embed-mode .embed-full-version-link.hidden {
+  display: none;
+}
+
+body.embed-mode .embed-full-version-link:hover {
+  background: color-mix(in srgb, var(--button-bg) 14%, var(--panel-bg));
+  color: var(--text-color);
+}
+
 body.embed-mode.has-custom-background::before,
 body.embed-mode.has-custom-background::after {
   display: none;

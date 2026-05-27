@@ -58,6 +58,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const playerColorSelect = document.getElementById("playerColorSelect");
   const botDifficultySelect = document.getElementById("botDifficultySelect");
   const controlsPanel = document.querySelector(".controls");
+  const sidePanel = document.querySelector(".side-panel");
   const applySettingsButton = document.getElementById("applySettingsButton");
   const onlineEntryPanel = document.getElementById("onlineEntryPanel");
   const onlineEntryTitle = document.getElementById("onlineEntryTitle");
@@ -102,6 +103,7 @@ document.addEventListener("DOMContentLoaded", function () {
   let embedMaterialStrip = null;
   let embedMaterialStripLabel = null;
   let embedMaterialStripValue = null;
+  let embedFullVersionLink = null;
   const promotionModal = document.getElementById("promotionModal");
   const promotionPicker = document.getElementById("promotionPicker");
   const gameOverOverlay = document.getElementById("gameOverOverlay");
@@ -339,6 +341,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function applyEmbedMode() {
     document.body.classList.toggle("embed-mode", isEmbedMode());
+    updateEmbedFullVersionLink();
   }
   let onlineTimeoutSubmitting = false;
   const MOVE_SOURCES = {
@@ -1120,6 +1123,7 @@ document.addEventListener("DOMContentLoaded", function () {
     languageShort: "Ngôn ngữ",
     themeShort: "Giao diện",
     backgroundShort: "Ảnh nền",
+    embedFullVersion: "Mở bản đầy đủ",
     onShort: "Bật",
     offShort: "Tắt",
     lightShort: "Sáng",
@@ -1145,6 +1149,7 @@ document.addEventListener("DOMContentLoaded", function () {
     languageShort: "Language",
     themeShort: "Theme",
     backgroundShort: "Background",
+    embedFullVersion: "Open full version",
     onShort: "On",
     offShort: "Off",
     lightShort: "Light",
@@ -1199,10 +1204,10 @@ document.addEventListener("DOMContentLoaded", function () {
         return savedTheme;
       }
     } catch (error) {
-      // Ignore storage errors and fall back to classic.
+      // Ignore storage errors and fall back to the mode default.
     }
 
-    return "classic";
+    return isEmbedMode() ? "iChessRed" : "classic";
   }
 
   function loadPieceTheme() {
@@ -1511,6 +1516,27 @@ document.addEventListener("DOMContentLoaded", function () {
       settingsPopoverButton.title = t("settingsButton");
       settingsPopoverButton.setAttribute("aria-label", t("settingsButton"));
     }
+  }
+
+  function updateEmbedFullVersionLink() {
+    if (!sidePanel) {
+      return;
+    }
+
+    if (!embedFullVersionLink) {
+      embedFullVersionLink = document.createElement("a");
+      embedFullVersionLink.id = "embedFullVersionLink";
+      embedFullVersionLink.className = "embed-full-version-link hidden";
+      embedFullVersionLink.href = "https://vesperkrock.github.io/ichess-turtle-system/";
+      embedFullVersionLink.target = "_blank";
+      embedFullVersionLink.rel = "noopener noreferrer";
+      sidePanel.appendChild(embedFullVersionLink);
+    }
+
+    embedFullVersionLink.textContent = t("embedFullVersion");
+    embedFullVersionLink.title = t("embedFullVersion");
+    embedFullVersionLink.setAttribute("aria-label", t("embedFullVersion"));
+    embedFullVersionLink.classList.toggle("hidden", !isEmbedMode());
   }
 
   function clampNumber(value, min, max, fallback) {
@@ -3046,6 +3072,7 @@ document.addEventListener("DOMContentLoaded", function () {
       returnToCurrentButton.textContent = t("backToCurrent");
     }
     renderApplySettingsButton();
+    updateEmbedFullVersionLink();
     if (clearSavedMainGameButton) {
       clearSavedMainGameButton.textContent = t("clearSavedMainGame");
     }
