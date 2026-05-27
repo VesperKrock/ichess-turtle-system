@@ -2387,6 +2387,83 @@ Phase này chỉ thiết kế Online premove, chưa implement runtime, chưa s�
   - Local/Bot material panel bằng asset, không còn phụ thuộc font quân cờ.
   - Mobile 390-430px và iPhone/Safari/Zalo WebView nếu có thiết bị thật.
 
+### THEME-CUSTOM-BACKGROUND-PICTURE-DESIGN-1
+
+- Mục tiêu:
+  - Cho người dùng chọn ảnh nền từ máy tính.
+  - Ảnh chỉ lưu local trên trình duyệt/thiết bị của người dùng.
+  - Không upload lên server, Supabase, hoặc chia sẻ với đối thủ Online.
+  - Mỗi thiết bị tự có nền riêng.
+- UI đề xuất:
+  - Thêm vào nhóm theme/settings trong phase implement.
+  - Tùy chọn chính: `Nền mặc định`, `Ảnh từ máy`, `Xóa ảnh nền`.
+  - Có thể thêm slider `Độ mờ nền` và `Làm mờ ảnh`.
+  - VI: `Ảnh nền`, `Chọn ảnh`, `Xóa ảnh nền`, `Độ mờ nền`, `Làm mờ ảnh`.
+  - EN: `Background`, `Choose image`, `Remove background`, `Background dim`, `Blur image`.
+- Hành vi:
+  - Phase implement dùng `<input type="file" accept="image/jpeg,image/png,image/webp">`.
+  - Không hỗ trợ GIF trong phase đầu.
+  - Không lưu ảnh gốc quá lớn trực tiếp.
+  - Nên resize/compress client-side trước khi lưu.
+  - Dùng IndexedDB để lưu Blob ảnh nền, localStorage chỉ giữ flag/preference nhẹ.
+- Contrast/readability:
+  - Ảnh nền là layer phía sau app.
+  - Theme sáng/tối vẫn quyết định màu panel/text.
+  - Cần overlay dim và tùy chọn blur nhẹ để chữ, nút, board vẫn đọc được.
+  - Panel chính nên giữ nền bán trong suốt vừa phải, không quá trong.
+- Performance:
+  - Không dùng ảnh gốc dung lượng lớn để render trực tiếp.
+  - Mobile cần ảnh nhẹ.
+  - Không làm chậm board render hoặc replay render.
+- Privacy:
+  - Ảnh không gửi lên server.
+  - Opponent Online không thấy ảnh nền của mình.
+- Rủi ro:
+  - Ảnh quá sáng/tối làm chữ khó đọc.
+  - localStorage đầy hoặc mobile Safari giới hạn storage.
+  - GIF/ảnh động có thể nặng.
+  - Cần nút reset/xóa ảnh nền.
+- Phase sau: `THEME-CUSTOM-BACKGROUND-PICTURE-REAL-1`.
+
+### THEME-CUSTOM-BACKGROUND-PICTURE-REAL-1
+
+- Implement cho trang chính, không áp dụng cho Replay trong phase này.
+- UI:
+  - Thêm nút `BG` trong popover cài đặt.
+  - Nút mở panel nhỏ `Ảnh nền` / `Background`.
+  - Panel có `Chọn ảnh` / `Choose image`, `Xóa ảnh nền` / `Remove background`.
+  - Có note: `Ảnh nền chỉ lưu trên thiết bị này.` / `Background is saved only on this device.`
+- Hành vi:
+  - Dùng `<input type="file" accept="image/jpeg,image/png,image/webp">`.
+  - Chỉ nhận JPG/JPEG, PNG, WEBP; không hỗ trợ GIF.
+  - File gốc tối đa 15MB.
+  - Load ảnh vào `Image`, vẽ qua canvas, không upload server.
+  - Nếu cạnh dài nhất lớn hơn 2560px thì resize xuống 2560px, giữ tỉ lệ.
+  - Nếu ảnh nhỏ hơn hoặc bằng 2560px thì không upscale.
+  - Encode lại bằng `canvas.toBlob("image/jpeg", 0.86)`.
+  - Lưu Blob vào IndexedDB, không lưu base64 lớn trong localStorage.
+  - IndexedDB:
+    - DB: `ichess-custom-background-db`.
+    - Store: `backgrounds`.
+    - Key: `main`.
+  - localStorage chỉ giữ flag nhẹ `ichessCustomBackgroundEnabled`.
+  - Không upload lên server, Supabase, hoặc room state Online.
+  - Không log dữ liệu ảnh ra console.
+- Giới hạn phase đầu:
+  - Chặn file lớn hơn 15MB.
+  - Không cảnh báo/chặn ảnh nhỏ; nếu ảnh nhỏ bị mờ khi `cover` toàn màn hình thì đó là lựa chọn của user.
+  - Chưa có slider dim/blur; dùng overlay dim cố định.
+- CSS:
+  - Body có class `.has-custom-background`.
+  - Ảnh nền đi qua CSS variable `--custom-background-image`.
+  - Hiển thị bằng `background-size: cover`, `background-position: center center`, `background-repeat: no-repeat`.
+  - Overlay dim nằm phía sau nội dung app, không che board, modal, annotation.
+  - Theme sáng/tối vẫn quyết định panel/text; ảnh chỉ là layer nền.
+- Xóa ảnh:
+  - Nút `Xóa ảnh nền` xóa record IndexedDB, tắt flag localStorage, revoke object URL, và bỏ class/style nền.
+  - Reload sau khi xóa không còn ảnh nền.
+- Không sửa Online Timer, Premove, Guard, Supabase schema, hoặc Replay.
+
 ## What Not To Touch In MVP
 
 - `chess.js`

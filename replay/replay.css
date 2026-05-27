@@ -278,6 +278,40 @@ button:disabled {
   font-size: 13px;
 }
 
+.replay-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.replay-material {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--text-color);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.replay-material__pieces {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.replay-material__piece {
+  width: 16px;
+  height: 16px;
+  display: block;
+  object-fit: contain;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.28));
+}
+
 .parse-status.error {
   color: #fb7185;
 }
@@ -336,6 +370,7 @@ button:disabled {
   height: 100%;
   pointer-events: none;
   overflow: visible;
+  filter: drop-shadow(0 0 4px rgba(0, 229, 255, 0.58));
 }
 
 .rank-coordinates,
@@ -384,33 +419,24 @@ button:disabled {
 }
 
 .piece {
-  font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", "Arial Unicode MS", system-ui, sans-serif;
-  font-size: calc(var(--square-size) * 0.86);
+  width: 88%;
+  height: 88%;
+  display: grid;
+  place-items: center;
   line-height: 1;
   user-select: none;
   opacity: 1;
-  -webkit-text-stroke: 0.55px var(--replay-piece-outline);
-  paint-order: stroke fill;
-  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.42));
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.34));
   z-index: 1;
 }
 
-.white-piece {
-  color: var(--replay-white-piece);
-  -webkit-text-fill-color: var(--replay-white-piece);
-  -webkit-text-stroke: 1px var(--replay-white-stroke);
-  opacity: 1;
-  text-shadow: var(--replay-white-shadow);
-  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.32));
-}
-
-.black-piece {
-  color: var(--replay-black-piece);
-  -webkit-text-fill-color: var(--replay-black-piece);
-  -webkit-text-stroke: 0.24px var(--replay-black-stroke);
-  opacity: 1;
-  text-shadow: var(--replay-black-shadow);
-  filter: none;
+.piece-image {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
 }
 
 .board-annotation-badge {
@@ -976,10 +1002,6 @@ button:disabled {
     min-height: 18px;
     font-size: 12px;
     line-height: 1.25;
-  }
-
-  .piece {
-    font-size: calc(var(--square-size) * 0.87);
   }
 
   .board-annotation-badge {

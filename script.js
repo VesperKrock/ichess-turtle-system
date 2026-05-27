@@ -94,6 +94,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const copyHistoryButton = document.getElementById("copyHistoryButton");
   const moveHistory = document.getElementById("moveHistory");
   const moveHistoryScroll = document.getElementById("moveHistoryScroll");
+  const materialAdvantage = document.getElementById("materialAdvantage");
   const materialAdvantageLabel = document.getElementById("materialAdvantageLabel");
   const materialAdvantageValue = document.getElementById("materialAdvantageValue");
   const promotionModal = document.getElementById("promotionModal");
@@ -190,6 +191,14 @@ document.addEventListener("DOMContentLoaded", function () {
   let settingsPopoverAnchor = null;
   let settingsPopoverButton = null;
   let settingsPopoverPanel = null;
+  let customBackgroundAnchor = null;
+  let customBackgroundButton = null;
+  let customBackgroundPanel = null;
+  let customBackgroundTitle = null;
+  let customBackgroundChooseButton = null;
+  let customBackgroundRemoveButton = null;
+  let customBackgroundNote = null;
+  let customBackgroundInput = null;
 
   let selectedSquare = null;
   let legalMoves = [];
@@ -213,6 +222,7 @@ document.addEventListener("DOMContentLoaded", function () {
   let turtle3LegalMovesEnabled = false;
   let soundEnabled = true;
   let onlinePremoveEnabled = loadOnlinePremovePreference();
+  let customBackgroundObjectUrl = "";
   let boardFlipped = false;
   let currentMode = "local";
   let playerColor = "w";
@@ -401,6 +411,15 @@ document.addEventListener("DOMContentLoaded", function () {
 
   const BOARD_THEME_STORAGE_KEY = "ichessBoardTheme";
   const PIECE_THEME_STORAGE_KEY = "ichessPieceTheme";
+  const CUSTOM_BACKGROUND_IMAGE_STORAGE_KEY = "ichessCustomBackgroundImage";
+  const CUSTOM_BACKGROUND_ENABLED_STORAGE_KEY = "ichessCustomBackgroundEnabled";
+  const CUSTOM_BACKGROUND_DB_NAME = "ichess-custom-background-db";
+  const CUSTOM_BACKGROUND_DB_VERSION = 1;
+  const CUSTOM_BACKGROUND_STORE_NAME = "backgrounds";
+  const CUSTOM_BACKGROUND_RECORD_KEY = "main";
+  const CUSTOM_BACKGROUND_MAX_BYTES = 15 * 1024 * 1024;
+  const CUSTOM_BACKGROUND_MAX_EDGE = 2560;
+  const CUSTOM_BACKGROUND_SUPPORTED_TYPES = ["image/jpeg", "image/png", "image/webp"];
   const MAIN_GAME_STORAGE_KEY = "ichessMainGame.v1";
   const MAIN_GAME_STORAGE_VERSION = 1;
   const MAIN_GAME_HISTORY_STORAGE_KEY = "ichessGameHistory.v1";
@@ -518,8 +537,8 @@ document.addEventListener("DOMContentLoaded", function () {
       lastMove: "rgba(233, 180, 76, 0.70)",
       checkSquare: "#6D28D9",
       annotationColor: "rgba(246, 214, 196, 0.88)",
-      analysisArrow: "#F6D6C4",
-      analysisCircle: "#F6D6C4"
+      analysisArrow: "#00E5FF",
+      analysisCircle: "rgba(0, 229, 255, 0.82)"
     }
   };
   boardTheme = loadBoardTheme();
@@ -575,6 +594,16 @@ document.addEventListener("DOMContentLoaded", function () {
       soundOff: "Âm thanh: Tắt",
       themeLight: "Giao diện: Sáng",
       themeDark: "Giao diện: Tối",
+      customBackgroundTitle: "Ảnh nền",
+      customBackgroundChoose: "Chọn ảnh",
+      customBackgroundRemove: "Xóa ảnh nền",
+      customBackgroundDeviceOnly: "Ảnh nền chỉ lưu trên thiết bị này.",
+      customBackgroundTooLarge: "Ảnh quá lớn. Hãy chọn ảnh dưới 15MB.",
+      customBackgroundUnsupported: "Chỉ hỗ trợ ảnh JPG, PNG hoặc WEBP.",
+      customBackgroundProcessing: "Đang xử lý ảnh nền...",
+      customBackgroundLoadFailed: "Không thể đọc ảnh nền.",
+      customBackgroundApplied: "Đã đổi ảnh nền.",
+      customBackgroundCleared: "Đã xóa ảnh nền.",
       flipBoard: "Lật bàn cờ",
       flipBoardWhite: "Góc nhìn: Trắng",
       flipBoardBlack: "Góc nhìn: Đen",
@@ -774,6 +803,16 @@ document.addEventListener("DOMContentLoaded", function () {
       soundOff: "Sound: Off",
       themeLight: "Theme: Light",
       themeDark: "Theme: Dark",
+      customBackgroundTitle: "Background",
+      customBackgroundChoose: "Choose image",
+      customBackgroundRemove: "Remove background",
+      customBackgroundDeviceOnly: "Background is saved only on this device.",
+      customBackgroundTooLarge: "The image is too large. Please choose an image under 15MB.",
+      customBackgroundUnsupported: "Only JPG, PNG, or WEBP images are supported.",
+      customBackgroundProcessing: "Processing background image...",
+      customBackgroundLoadFailed: "Could not read the background image.",
+      customBackgroundApplied: "Background updated.",
+      customBackgroundCleared: "Background removed.",
       flipBoard: "Flip Board",
       flipBoardWhite: "View: White",
       flipBoardBlack: "View: Black",
@@ -1059,6 +1098,7 @@ document.addEventListener("DOMContentLoaded", function () {
     soundShort: "Âm thanh",
     languageShort: "Ngôn ngữ",
     themeShort: "Giao diện",
+    backgroundShort: "Ảnh nền",
     onShort: "Bật",
     offShort: "Tắt",
     lightShort: "Sáng",
@@ -1083,6 +1123,7 @@ document.addEventListener("DOMContentLoaded", function () {
     soundShort: "Sound",
     languageShort: "Language",
     themeShort: "Theme",
+    backgroundShort: "Background",
     onShort: "On",
     offShort: "Off",
     lightShort: "Light",
@@ -1158,6 +1199,16 @@ document.addEventListener("DOMContentLoaded", function () {
     } catch (error) {}
 
     return "iChess";
+  }
+
+  function loadCustomBackgroundPreference() {
+    try {
+      const enabled = localStorage.getItem(CUSTOM_BACKGROUND_ENABLED_STORAGE_KEY) === "true";
+      localStorage.removeItem(CUSTOM_BACKGROUND_IMAGE_STORAGE_KEY);
+      return enabled;
+    } catch (error) {}
+
+    return false;
   }
 
   function getPieceCode(piece) {
@@ -1434,6 +1485,7 @@ document.addEventListener("DOMContentLoaded", function () {
     setToolbarIconButton(themeButton, theme === "dark" ? "\u263e" : "\u2600", t("themeShort"), theme === "dark" ? t("darkShort") : t("lightShort"), false, theme === "dark");
     setToolbarIconButton(premoveButton, "\u26a1", t("premoveShort"), onlinePremoveEnabled ? t("onShort") : t("offShort"), false, onlinePremoveEnabled);
     setToolbarIconButton(clearSavedMainGameButton, "\ud83d\uddd1", t("clearSavedShort"), "", true);
+    updateCustomBackgroundUI();
     if (settingsPopoverButton) {
       settingsPopoverButton.title = t("settingsButton");
       settingsPopoverButton.setAttribute("aria-label", t("settingsButton"));
@@ -2072,16 +2124,22 @@ document.addEventListener("DOMContentLoaded", function () {
     nameNode.textContent = label;
     panel.appendChild(nameNode);
 
+    const metaNode = document.createElement("span");
+    metaNode.className = "online-board-player__meta";
     const materialNode = createOnlinePlayerMaterialNode(colorKey);
     if (materialNode) {
-      panel.appendChild(materialNode);
+      metaNode.appendChild(materialNode);
     }
 
     if (clockMs !== null) {
       const clockNode = document.createElement("strong");
       clockNode.className = "online-board-player__clock";
       clockNode.textContent = formatOnlineClockTime(clockMs);
-      panel.appendChild(clockNode);
+      metaNode.appendChild(clockNode);
+    }
+
+    if (metaNode.childNodes.length) {
+      panel.appendChild(metaNode);
     }
   }
 
@@ -2414,6 +2472,9 @@ document.addEventListener("DOMContentLoaded", function () {
 
     if (controlsPanel) {
       controlsPanel.classList.toggle("controls--online", isOnline);
+    }
+    if (materialAdvantage) {
+      materialAdvantage.classList.toggle("hidden", isOnline);
     }
 
     onlineButtons.forEach(function (button) {
@@ -3107,6 +3168,201 @@ document.addEventListener("DOMContentLoaded", function () {
     updateIconControls();
   }
 
+  function openCustomBackgroundDb() {
+    return new Promise(function (resolve, reject) {
+      if (!("indexedDB" in window)) {
+        reject(new Error("IndexedDB is unavailable."));
+        return;
+      }
+
+      const request = indexedDB.open(CUSTOM_BACKGROUND_DB_NAME, CUSTOM_BACKGROUND_DB_VERSION);
+      request.onupgradeneeded = function () {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(CUSTOM_BACKGROUND_STORE_NAME)) {
+          db.createObjectStore(CUSTOM_BACKGROUND_STORE_NAME);
+        }
+      };
+      request.onsuccess = function () {
+        resolve(request.result);
+      };
+      request.onerror = function () {
+        reject(request.error || new Error("Could not open custom background DB."));
+      };
+    });
+  }
+
+  function withCustomBackgroundStore(mode, callback) {
+    return openCustomBackgroundDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        const transaction = db.transaction(CUSTOM_BACKGROUND_STORE_NAME, mode);
+        const store = transaction.objectStore(CUSTOM_BACKGROUND_STORE_NAME);
+        let request = null;
+
+        transaction.oncomplete = function () {
+          db.close();
+          resolve(request ? request.result : undefined);
+        };
+        transaction.onerror = function () {
+          db.close();
+          reject(transaction.error || new Error("Custom background DB transaction failed."));
+        };
+
+        request = callback(store);
+      });
+    });
+  }
+
+  function saveCustomBackgroundBlob(blob) {
+    return withCustomBackgroundStore("readwrite", function (store) {
+      return store.put(blob, CUSTOM_BACKGROUND_RECORD_KEY);
+    });
+  }
+
+  function loadCustomBackgroundBlob() {
+    return withCustomBackgroundStore("readonly", function (store) {
+      return store.get(CUSTOM_BACKGROUND_RECORD_KEY);
+    });
+  }
+
+  function deleteCustomBackgroundBlob() {
+    return withCustomBackgroundStore("readwrite", function (store) {
+      return store.delete(CUSTOM_BACKGROUND_RECORD_KEY);
+    });
+  }
+
+  function revokeCustomBackgroundObjectUrl() {
+    if (customBackgroundObjectUrl) {
+      URL.revokeObjectURL(customBackgroundObjectUrl);
+      customBackgroundObjectUrl = "";
+    }
+  }
+
+  function applyCustomBackground(imageUrl) {
+    const hasImage = Boolean(imageUrl);
+    document.body.classList.toggle("has-custom-background", hasImage);
+    if (hasImage) {
+      document.body.style.setProperty("--custom-background-image", "url(\"" + imageUrl.replace(/"/g, "%22") + "\")");
+    } else {
+      document.body.style.removeProperty("--custom-background-image");
+    }
+    updateCustomBackgroundUI();
+  }
+
+  function applyCustomBackgroundFromBlob(blob) {
+    revokeCustomBackgroundObjectUrl();
+    if (!blob) {
+      applyCustomBackground("");
+      return;
+    }
+
+    customBackgroundObjectUrl = URL.createObjectURL(blob);
+    applyCustomBackground(customBackgroundObjectUrl);
+  }
+
+  function clearCustomBackground(options) {
+    revokeCustomBackgroundObjectUrl();
+    try {
+      localStorage.removeItem(CUSTOM_BACKGROUND_IMAGE_STORAGE_KEY);
+      localStorage.setItem(CUSTOM_BACKGROUND_ENABLED_STORAGE_KEY, "false");
+    } catch (error) {}
+
+    applyCustomBackground("");
+    deleteCustomBackgroundBlob().catch(function () {});
+    if (!options || !options.silent) {
+      showTemporaryStatus("customBackgroundCleared", null, 1300);
+    }
+  }
+
+  function loadImageFromFile(file) {
+    return new Promise(function (resolve, reject) {
+      const imageUrl = URL.createObjectURL(file);
+      const image = new Image();
+      image.onload = function () {
+        URL.revokeObjectURL(imageUrl);
+        resolve(image);
+      };
+      image.onerror = function () {
+        URL.revokeObjectURL(imageUrl);
+        reject(new Error("Could not load background image."));
+      };
+      image.src = imageUrl;
+    });
+  }
+
+  function canvasToBlob(canvas, type, quality) {
+    return new Promise(function (resolve, reject) {
+      canvas.toBlob(function (blob) {
+        if (blob) {
+          resolve(blob);
+        } else {
+          reject(new Error("Could not encode background image."));
+        }
+      }, type, quality);
+    });
+  }
+
+  function resizeAndCompressCustomBackground(file) {
+    return loadImageFromFile(file).then(function (image) {
+      const originalWidth = image.naturalWidth || image.width;
+      const originalHeight = image.naturalHeight || image.height;
+      const longestEdge = Math.max(originalWidth, originalHeight);
+      const scale = longestEdge > CUSTOM_BACKGROUND_MAX_EDGE ? CUSTOM_BACKGROUND_MAX_EDGE / longestEdge : 1;
+      const width = Math.max(1, Math.round(originalWidth * scale));
+      const height = Math.max(1, Math.round(originalHeight * scale));
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d");
+
+      if (!context) {
+        throw new Error("Canvas is unavailable.");
+      }
+
+      canvas.width = width;
+      canvas.height = height;
+      context.drawImage(image, 0, 0, width, height);
+      return canvasToBlob(canvas, "image/jpeg", 0.86);
+    });
+  }
+
+  function handleCustomBackgroundFileChange(event) {
+    const input = event && event.target;
+    const file = input && input.files && input.files[0];
+    if (!file) {
+      return;
+    }
+
+    if (CUSTOM_BACKGROUND_SUPPORTED_TYPES.indexOf(file.type) === -1) {
+      showTemporaryStatus("customBackgroundUnsupported", null, 1800);
+      input.value = "";
+      return;
+    }
+
+    if (file.size > CUSTOM_BACKGROUND_MAX_BYTES) {
+      showTemporaryStatus("customBackgroundTooLarge", null, 2200);
+      input.value = "";
+      return;
+    }
+
+    showTemporaryStatus("customBackgroundProcessing", null, 2200);
+    resizeAndCompressCustomBackground(file).then(function (blob) {
+      return saveCustomBackgroundBlob(blob).then(function () {
+        return blob;
+      });
+    }).then(function (blob) {
+      try {
+        localStorage.removeItem(CUSTOM_BACKGROUND_IMAGE_STORAGE_KEY);
+        localStorage.setItem(CUSTOM_BACKGROUND_ENABLED_STORAGE_KEY, "true");
+      } catch (error) {}
+
+      applyCustomBackgroundFromBlob(blob);
+      closeCustomBackgroundPanel();
+      showTemporaryStatus("customBackgroundApplied", null, 1300);
+      input.value = "";
+    }).catch(function () {
+      showTemporaryStatus("customBackgroundLoadFailed", null, 1600);
+      input.value = "";
+    });
+  }
+
   function setTheme(nextTheme) {
     theme = nextTheme;
 
@@ -3214,7 +3470,7 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
-    [soundButton, languageButton, flipButton, themeButton, boardThemeAnchor, legalMovesButton, premoveButton, clearSavedMainGameButton].forEach(function (control) {
+    [soundButton, languageButton, flipButton, themeButton, boardThemeAnchor, customBackgroundAnchor, legalMovesButton, premoveButton, clearSavedMainGameButton].forEach(function (control) {
       if (control && control.parentElement !== settingsPopoverPanel) {
         settingsPopoverPanel.appendChild(control);
       }
@@ -3329,6 +3585,126 @@ document.addEventListener("DOMContentLoaded", function () {
     });
 
     updateBoardThemeUI();
+    populateSettingsPopoverControls();
+  }
+
+  function updateCustomBackgroundUI() {
+    if (!customBackgroundButton) {
+      return;
+    }
+
+    const hasBackground = document.body.classList.contains("has-custom-background");
+    setToolbarIconButton(customBackgroundButton, "BG", t("backgroundShort"), hasBackground ? t("onShort") : "", false, hasBackground);
+
+    if (customBackgroundTitle) {
+      customBackgroundTitle.textContent = t("customBackgroundTitle");
+    }
+    if (customBackgroundChooseButton) {
+      customBackgroundChooseButton.textContent = t("customBackgroundChoose");
+    }
+    if (customBackgroundRemoveButton) {
+      customBackgroundRemoveButton.textContent = t("customBackgroundRemove");
+      customBackgroundRemoveButton.disabled = !hasBackground;
+    }
+    if (customBackgroundNote) {
+      customBackgroundNote.textContent = t("customBackgroundDeviceOnly");
+    }
+  }
+
+  function closeCustomBackgroundPanel() {
+    if (customBackgroundPanel) {
+      customBackgroundPanel.classList.add("hidden");
+    }
+  }
+
+  function toggleCustomBackgroundPanel(event) {
+    if (event) {
+      event.stopPropagation();
+    }
+    if (!customBackgroundPanel) {
+      return;
+    }
+
+    const willOpen = customBackgroundPanel.classList.contains("hidden");
+    customBackgroundPanel.classList.toggle("hidden", !willOpen);
+    if (willOpen && boardThemePanel) {
+      boardThemePanel.classList.add("hidden");
+    }
+  }
+
+  function createCustomBackgroundControls() {
+    if (!controlsPanel || !legalMovesButton || customBackgroundAnchor) {
+      return;
+    }
+
+    customBackgroundAnchor = document.createElement("div");
+    customBackgroundAnchor.className = "custom-background-anchor";
+
+    customBackgroundButton = document.createElement("button");
+    customBackgroundButton.id = "customBackgroundButton";
+    customBackgroundButton.type = "button";
+
+    customBackgroundPanel = document.createElement("div");
+    customBackgroundPanel.id = "customBackgroundPanel";
+    customBackgroundPanel.className = "custom-background-panel hidden";
+
+    customBackgroundTitle = document.createElement("div");
+    customBackgroundTitle.className = "custom-background-title";
+
+    customBackgroundChooseButton = document.createElement("button");
+    customBackgroundChooseButton.id = "customBackgroundChooseButton";
+    customBackgroundChooseButton.type = "button";
+
+    customBackgroundRemoveButton = document.createElement("button");
+    customBackgroundRemoveButton.id = "customBackgroundRemoveButton";
+    customBackgroundRemoveButton.type = "button";
+
+    customBackgroundNote = document.createElement("div");
+    customBackgroundNote.className = "custom-background-note";
+
+    customBackgroundInput = document.createElement("input");
+    customBackgroundInput.id = "customBackgroundInput";
+    customBackgroundInput.type = "file";
+    customBackgroundInput.accept = "image/jpeg,image/png,image/webp";
+    customBackgroundInput.className = "hidden";
+
+    customBackgroundPanel.appendChild(customBackgroundTitle);
+    customBackgroundPanel.appendChild(customBackgroundChooseButton);
+    customBackgroundPanel.appendChild(customBackgroundRemoveButton);
+    customBackgroundPanel.appendChild(customBackgroundNote);
+    customBackgroundPanel.appendChild(customBackgroundInput);
+    customBackgroundAnchor.appendChild(customBackgroundButton);
+    customBackgroundAnchor.appendChild(customBackgroundPanel);
+
+    if (settingsPopoverPanel) {
+      settingsPopoverPanel.appendChild(customBackgroundAnchor);
+    } else {
+      controlsPanel.insertBefore(customBackgroundAnchor, legalMovesButton);
+    }
+
+    customBackgroundButton.addEventListener("click", toggleCustomBackgroundPanel);
+    customBackgroundChooseButton.addEventListener("click", function () {
+      if (customBackgroundInput) {
+        customBackgroundInput.click();
+      }
+    });
+    customBackgroundRemoveButton.addEventListener("click", function () {
+      clearCustomBackground();
+      closeCustomBackgroundPanel();
+    });
+    customBackgroundInput.addEventListener("change", handleCustomBackgroundFileChange);
+
+    document.addEventListener("pointerdown", function (event) {
+      if (!customBackgroundPanel || customBackgroundPanel.classList.contains("hidden")) {
+        return;
+      }
+
+      if (customBackgroundAnchor && !customBackgroundAnchor.contains(event.target)) {
+        closeCustomBackgroundPanel();
+      }
+    });
+
+    updateCustomBackgroundUI();
     populateSettingsPopoverControls();
   }
 
@@ -10236,8 +10612,22 @@ document.addEventListener("DOMContentLoaded", function () {
   configurePlayerColorOptions();
   createSettingsPopoverControls();
   createBoardThemeControls();
+  createCustomBackgroundControls();
   preloadGameSounds();
   applyTheme();
+  if (loadCustomBackgroundPreference()) {
+    loadCustomBackgroundBlob().then(function (blob) {
+      if (blob) {
+        applyCustomBackgroundFromBlob(blob);
+      } else {
+        clearCustomBackground({ silent: true });
+      }
+    }).catch(function () {
+      applyCustomBackground("");
+    });
+  } else {
+    applyCustomBackground("");
+  }
   applyBoardTheme(boardTheme);
   applyPieceTheme(pieceTheme);
   updateLanguageUI();

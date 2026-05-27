@@ -8,10 +8,37 @@
   const REPLAY_STORAGE_KEY = "ichessReplayReview.v1";
   const REPLAY_STORAGE_VERSION = 1;
   const REPLAY_HISTORY_HANDOFF_KEY = "ichessReplayHandoff.v1";
-  const PIECES = {
-    w: { k: "\u265a", q: "\u265b", r: "\u265c", b: "\u265d", n: "\u265e", p: "\u265f" },
-    b: { k: "\u265a", q: "\u265b", r: "\u265c", b: "\u265d", n: "\u265e", p: "\u265f" }
+  const PIECE_ASSET_BASE = "../assets/pieces/ichess/png";
+  const PIECE_ASSETS = {
+    wk: "white-king.png",
+    wq: "white-queen.png",
+    wr: "white-rook.png",
+    wb: "white-bishop.png",
+    wn: "white-knight.png",
+    wp: "white-pawn.png",
+    bk: "black-king.png",
+    bq: "black-queen.png",
+    br: "black-rook.png",
+    bb: "black-bishop.png",
+    bn: "black-knight.png",
+    bp: "black-pawn.png"
   };
+  const PIECE_VALUES = {
+    p: 1,
+    n: 3,
+    b: 3,
+    r: 5,
+    q: 9,
+    k: 0
+  };
+  const INITIAL_MATERIAL_COUNTS = {
+    p: 8,
+    n: 2,
+    b: 2,
+    r: 2,
+    q: 1
+  };
+  const MATERIAL_PIECE_ORDER = ["q", "r", "b", "n", "p"];
   const TEXT = {
     vi: {
       documentTitle: "Phân tích ván",
@@ -44,6 +71,9 @@
       lastMoveButtonMobile: "\u23ed Cuối",
       moveZero: "Nước 0 / {total}",
       moveStatus: "Nước {ply} / {total} - Sau {moveNumber}{dots} {move}",
+      materialEqual: "Cân bằng",
+      materialWhite: "Trắng +{value}",
+      materialBlack: "Đen +{value}",
       annotating: "Đang chấm: {moveNumber}{dots} {move}",
       selectMove: "Chọn một nước để chấm.",
       loadedGame: "Đã tải {count} half-move. Ký hiệu nhận diện: {locale}.",
@@ -104,6 +134,9 @@
       lastMoveButtonMobile: "\u23ed End",
       moveZero: "Move 0 / {total}",
       moveStatus: "Move {ply} / {total} - After {moveNumber}{dots} {move}",
+      materialEqual: "Equal",
+      materialWhite: "White +{value}",
+      materialBlack: "Black +{value}",
       annotating: "Annotating: {moveNumber}{dots} {move}",
       selectMove: "Select a move to annotate.",
       loadedGame: "Loaded {count} half-moves. Detected notation: {locale}.",
@@ -170,10 +203,11 @@
     }
   };
 
-  const BOARD_THEME_ORDER = ["classic", "ocean", "forest", "rose", "darkWood"];
+  const BOARD_THEME_ORDER = ["classic", "ocean", "forest", "rose", "darkWood", "wine"];
   const BOARD_THEMES = {
     classic: {
       label: "Classic",
+      labelVi: "Cổ điển",
       light: "#eed7ad",
       dark: "#b88761",
       whitePiece: "#f0ece2",
@@ -189,6 +223,7 @@
     },
     ocean: {
       label: "Ocean",
+      labelVi: "Đại dương",
       light: "#cfe2f3",
       dark: "#456fd0",
       whitePiece: "#eef2ec",
@@ -204,6 +239,7 @@
     },
     forest: {
       label: "Forest",
+      labelVi: "Rừng",
       light: "#d8f0ab",
       dark: "#527d27",
       whitePiece: "#f0f1e6",
@@ -214,11 +250,12 @@
       whiteShadow: "0 1px 0 rgba(0, 0, 0, 0.62), 0 1px 1px rgba(0, 0, 0, 0.35)",
       blackShadow: "0 1px 0 rgba(255, 255, 255, 0.10), 0 1px 1px rgba(0, 0, 0, 0.24)",
       lastMove: "rgba(51, 170, 85, 0.68)",
-      analysisArrow: "rgba(250, 204, 21, 0.9)",
-      analysisCircle: "rgba(250, 204, 21, 0.9)"
+      analysisArrow: "#00E5FF",
+      analysisCircle: "rgba(0, 229, 255, 0.82)"
     },
     rose: {
       label: "Rose",
+      labelVi: "Hoa hồng",
       light: "#efd1dc",
       dark: "#a84a65",
       whitePiece: "#e6d6dc",
@@ -234,6 +271,7 @@
     },
     darkWood: {
       label: "Dark Wood",
+      labelVi: "Gỗ tối",
       light: "#d5b07a",
       dark: "#6b452a",
       whitePiece: "#e7dcc9",
@@ -244,8 +282,24 @@
       whiteShadow: "0 1px 0 rgba(0, 0, 0, 0.24), 0 0 1px rgba(0, 0, 0, 0.22)",
       blackShadow: "0 1px 0 rgba(255, 255, 255, 0.10), 0 1px 1px rgba(0, 0, 0, 0.18)",
       lastMove: "rgba(208, 134, 25, 0.68)",
-      analysisArrow: "rgba(245, 166, 35, 0.92)",
-      analysisCircle: "rgba(245, 166, 35, 0.92)"
+      analysisArrow: "#00E5FF",
+      analysisCircle: "rgba(0, 229, 255, 0.82)"
+    },
+    wine: {
+      label: "Wine",
+      labelVi: "Rượu vang",
+      light: "#F8E8D0",
+      dark: "#A83246",
+      whitePiece: "#fff7ed",
+      blackPiece: "#151515",
+      pieceOutline: "rgba(0, 0, 0, 0.84)",
+      whiteStroke: "rgba(0, 0, 0, 0.9)",
+      blackStroke: "rgba(255, 255, 255, 0.12)",
+      whiteShadow: "0 1px 0 rgba(0, 0, 0, 0.62), 0 1px 1px rgba(0, 0, 0, 0.34)",
+      blackShadow: "0 1px 0 rgba(255, 255, 255, 0.12), 0 1px 1px rgba(0, 0, 0, 0.24)",
+      lastMove: "rgba(233, 180, 76, 0.70)",
+      analysisArrow: "#00E5FF",
+      analysisCircle: "rgba(0, 229, 255, 0.82)"
     }
   };
 
@@ -1149,8 +1203,14 @@
   }
 
   function applyBoardTheme() {
+    if (!BOARD_THEMES[state.boardTheme]) {
+      state.boardTheme = "classic";
+    }
+
     const theme = BOARD_THEMES[state.boardTheme] || BOARD_THEMES.classic;
     const target = document.body;
+    const currentLanguage = state.language || "vi";
+    const themeLabel = getReplayBoardThemeLabel(state.boardTheme, currentLanguage);
     target.style.setProperty("--replay-board-light", theme.light);
     target.style.setProperty("--replay-board-dark", theme.dark);
     target.style.setProperty("--replay-white-piece", theme.whitePiece);
@@ -1166,9 +1226,14 @@
 
     const button = document.getElementById("boardThemeButton");
     if (button) {
-      button.textContent = isMobileReplayLayout() ? t("boardThemeMobile") : t("boardTheme", { theme: theme.label });
-      button.title = t("boardTheme", { theme: theme.label });
+      button.textContent = isMobileReplayLayout() ? t("boardThemeMobile") : t("boardTheme", { theme: themeLabel });
+      button.title = t("boardTheme", { theme: themeLabel });
     }
+  }
+
+  function getReplayBoardThemeLabel(themeKey, lang) {
+    const theme = BOARD_THEMES[themeKey] || BOARD_THEMES.classic;
+    return lang === "vi" && theme.labelVi ? theme.labelVi : theme.label;
   }
 
   function cycleBoardTheme() {
@@ -1178,6 +1243,105 @@
     applyBoardTheme();
     renderReplayBoardAnnotations();
     scheduleSaveReplaySession();
+  }
+
+  function getPieceAssetPath(piece) {
+    if (!piece) {
+      return "";
+    }
+
+    const assetName = PIECE_ASSETS[piece.color + piece.type];
+    return assetName ? PIECE_ASSET_BASE + "/" + assetName : "";
+  }
+
+  function createPieceImage(piece, className) {
+    const assetPath = getPieceAssetPath(piece);
+    if (!assetPath) {
+      return null;
+    }
+
+    const image = document.createElement("img");
+    image.className = className;
+    image.alt = "";
+    image.draggable = false;
+    image.src = assetPath;
+    return image;
+  }
+
+  function calculateReplayMaterial(game) {
+    const totals = { w: 0, b: 0 };
+    const counts = {
+      w: { p: 0, n: 0, b: 0, r: 0, q: 0 },
+      b: { p: 0, n: 0, b: 0, r: 0, q: 0 }
+    };
+
+    game.board().forEach(function (row) {
+      row.forEach(function (piece) {
+        if (!piece) {
+          return;
+        }
+
+        totals[piece.color] += PIECE_VALUES[piece.type] || 0;
+        if (counts[piece.color] && Object.prototype.hasOwnProperty.call(counts[piece.color], piece.type)) {
+          counts[piece.color][piece.type] += 1;
+        }
+      });
+    });
+
+    const whitePieces = [];
+    const blackPieces = [];
+
+    MATERIAL_PIECE_ORDER.forEach(function (pieceType) {
+      const capturedByWhite = Math.max(0, INITIAL_MATERIAL_COUNTS[pieceType] - (counts.b[pieceType] || 0));
+      const capturedByBlack = Math.max(0, INITIAL_MATERIAL_COUNTS[pieceType] - (counts.w[pieceType] || 0));
+      const netCount = capturedByWhite - capturedByBlack;
+      const target = netCount > 0 ? whitePieces : blackPieces;
+
+      for (let count = 0; count < Math.abs(netCount); count += 1) {
+        if (netCount !== 0) {
+          target.push(pieceType);
+        }
+      }
+    });
+
+    return {
+      diff: totals.w - totals.b,
+      whitePieces: whitePieces,
+      blackPieces: blackPieces
+    };
+  }
+
+  function createReplayMaterialNode(game) {
+    const material = calculateReplayMaterial(game);
+    const diff = material.diff;
+    const wrapper = document.createElement("span");
+    const label = document.createElement("span");
+    const pieces = document.createElement("span");
+    const winningColor = diff > 0 ? "w" : diff < 0 ? "b" : null;
+    const winningPieces = diff > 0 ? material.whitePieces : material.blackPieces;
+
+    wrapper.className = "replay-material";
+    label.className = "replay-material__label";
+    pieces.className = "replay-material__pieces";
+
+    if (!winningColor) {
+      label.textContent = t("materialEqual");
+    } else {
+      label.textContent = t(winningColor === "w" ? "materialWhite" : "materialBlack", { value: Math.abs(diff) });
+      winningPieces.forEach(function (pieceType) {
+        const image = createPieceImage({ color: winningColor, type: pieceType }, "replay-material__piece");
+        if (image) {
+          pieces.appendChild(image);
+        }
+      });
+    }
+
+    wrapper.appendChild(label);
+    if (pieces.childNodes.length) {
+      wrapper.appendChild(pieces);
+    }
+
+    return wrapper;
   }
 
   function getAnnotationClass(annotation) {
@@ -1372,7 +1536,10 @@
       if (piece) {
         const pieceEl = document.createElement("span");
         pieceEl.className = "piece " + (piece.color === "w" ? "white-piece" : "black-piece");
-        pieceEl.textContent = PIECES[piece.color][piece.type] || "";
+        const image = createPieceImage(piece, "piece-image");
+        if (image) {
+          pieceEl.appendChild(image);
+        }
         squareEl.appendChild(pieceEl);
       }
 
@@ -1481,9 +1648,11 @@
     const replayStatus = document.getElementById("replayStatus");
     const annotationStatus = document.getElementById("annotationStatus");
     const currentMove = state.currentPlyIndex > 0 ? state.parsedMoves[state.currentPlyIndex - 1] : null;
+    const currentGame = buildGameToPly(state.currentPlyIndex);
 
     if (replayStatus) {
-      replayStatus.textContent = currentMove ?
+      replayStatus.textContent = "";
+      const statusText = currentMove ?
         t("moveStatus", {
           ply: state.currentPlyIndex,
           total: state.parsedMoves.length,
@@ -1492,6 +1661,11 @@
           move: formatMoveWithAnnotation(currentMove)
         }) :
         t("moveZero", { total: state.parsedMoves.length });
+      const statusLabel = document.createElement("span");
+      statusLabel.className = "replay-status__text";
+      statusLabel.textContent = statusText;
+      replayStatus.appendChild(statusLabel);
+      replayStatus.appendChild(createReplayMaterialNode(currentGame));
     }
 
     if (annotationStatus) {
@@ -1819,6 +1993,11 @@
         event.preventDefault();
       });
       replayBoard.addEventListener("pointerdown", function (event) {
+        if (event.button === 0 && (replayBoardAnnotations.circles.size || replayBoardAnnotations.arrows.size)) {
+          event.preventDefault();
+          clearReplayBoardAnnotations();
+          return;
+        }
         if (event.button !== 2) {
           return;
         }

@@ -92,6 +92,7 @@ body.dark-theme {
   --promotion-choice-shadow:
     inset 0 0 0 1px rgba(255, 255, 255, 0.5),
     0 3px 10px rgba(0, 0, 0, 0.34);
+  --custom-background-image: none;
 }
 
 body {
@@ -102,6 +103,32 @@ body {
   font-family: Arial, sans-serif;
   background: var(--page-bg);
   color: var(--text-color);
+}
+
+body.has-custom-background::before,
+body.has-custom-background::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+body.has-custom-background::before {
+  z-index: 0;
+  background-image: var(--custom-background-image);
+  background-position: center center;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+
+body.has-custom-background::after {
+  z-index: 0;
+  background: rgba(8, 12, 20, 0.48);
+}
+
+body.has-custom-background > * {
+  position: relative;
+  z-index: 1;
 }
 
 html,
@@ -215,12 +242,31 @@ body.dark-theme #status.warning {
   line-height: 1.08;
   letter-spacing: 0;
   white-space: nowrap;
+  text-shadow: 0 1px 3px rgba(255, 255, 255, 0.28);
 }
 
 #appTitle.app-title {
   max-width: calc(100vw - 24px);
   overflow: visible;
   white-space: nowrap;
+}
+
+body.dark-theme #appTitle.app-title {
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.48);
+}
+
+body.has-custom-background:not(.dark-theme) #appTitle.app-title {
+  -webkit-text-stroke: 0.55px rgba(255, 255, 255, 0.68);
+  text-shadow:
+    0 2px 8px rgba(255, 255, 255, 0.56),
+    0 1px 2px rgba(0, 0, 0, 0.22);
+}
+
+body.has-custom-background.dark-theme #appTitle.app-title {
+  -webkit-text-stroke: 0.55px rgba(0, 0, 0, 0.58);
+  text-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.64),
+    0 1px 2px rgba(0, 0, 0, 0.5);
 }
 
 body:not(.dark-theme) .rank-coordinates,
@@ -1011,6 +1057,17 @@ body:not(.dark-theme) .file-coordinates {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  text-align: left;
+}
+
+.online-board-player__meta {
+  flex: 0 0 auto;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
 }
 
 .online-player-material {
@@ -1547,6 +1604,7 @@ body.dark-theme .online-rematch-offer-panel {
   width: 100%;
   height: 100%;
   pointer-events: none;
+  filter: drop-shadow(0 0 4px rgba(0, 229, 255, 0.5));
 }
 
 .side-panel {
@@ -1841,18 +1899,24 @@ body.dark-theme .mode-panel select option {
   grid-column: span 1;
 }
 
-#legalMovesButton {
+.custom-background-anchor {
   order: 8;
+  position: relative;
   grid-column: span 1;
 }
 
-#clearSavedMainGameButton {
+#legalMovesButton {
   order: 9;
   grid-column: span 1;
 }
 
-#resetButton {
+#clearSavedMainGameButton {
   order: 10;
+  grid-column: span 1;
+}
+
+#resetButton {
+  order: 11;
   grid-column: 1 / -1;
 }
 
@@ -1933,6 +1997,7 @@ body.dark-theme .settings-popover-button:hover {
 
 .settings-popover-panel .toolbar-icon-button,
 .settings-popover-panel .board-theme-anchor > .toolbar-icon-button,
+.settings-popover-panel .custom-background-anchor > .toolbar-icon-button,
 .settings-popover-panel .icon-control-button {
   width: 100%;
   min-width: 32px;
@@ -1964,12 +2029,17 @@ body.dark-theme .settings-popover-button:hover {
   grid-column: auto;
 }
 
-.settings-popover-panel #legalMovesButton {
+.settings-popover-panel .custom-background-anchor {
   order: 6;
+  grid-column: auto;
+}
+
+.settings-popover-panel #legalMovesButton {
+  order: 7;
 }
 
 .settings-popover-panel #clearSavedMainGameButton {
-  order: 7;
+  order: 8;
 }
 
 .settings-popover-panel .board-theme-panel {
@@ -1979,6 +2049,56 @@ body.dark-theme .settings-popover-button:hover {
   right: auto;
   transform: translateX(-50%);
   width: min(220px, calc(100vw - 24px));
+}
+
+.custom-background-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  z-index: 45;
+  width: min(220px, calc(100vw - 28px));
+  padding: 10px;
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.22);
+  transform: translateX(-50%);
+}
+
+.custom-background-panel.hidden {
+  display: none;
+}
+
+.custom-background-title {
+  margin-bottom: 0;
+  color: var(--text-color);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: bold;
+  letter-spacing: 0;
+  line-height: 1.25;
+  text-align: left;
+  text-rendering: optimizeLegibility;
+}
+
+.custom-background-panel button {
+  min-height: 34px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+
+.custom-background-panel input[type="file"] {
+  display: none;
+}
+
+.custom-background-note {
+  color: var(--muted-text);
+  font-size: 11px;
+  line-height: 1.35;
+  text-align: left;
 }
 
 .controls--online #undoButton {
@@ -2309,6 +2429,10 @@ body.dark-theme .review-tool-link {
   border: 1px solid var(--panel-border);
   border-radius: 4px;
   background: var(--status-bg);
+}
+
+.material-advantage.hidden {
+  display: none;
 }
 
 .material-advantage__label {
