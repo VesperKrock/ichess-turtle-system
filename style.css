@@ -246,7 +246,7 @@ body.has-custom-background .author-credit {
 }
 
 body.embed-mode {
-  --board-size: min(60vh, 500px, calc(100vw - 32px));
+  --board-size: min(54vh, 450px, calc(100vw - 28px));
   --square-size: calc(var(--board-size) / 8);
   display: block;
   padding: 5px 8px 7px;
@@ -271,25 +271,53 @@ body.embed-mode #status {
 
 body.embed-mode .game-layout {
   grid-template-columns: 1fr;
+  grid-template-areas:
+    "settings"
+    "board"
+    "controls";
   gap: 5px;
+  justify-content: center;
   justify-items: center;
   align-items: start;
 }
 
 body.embed-mode .board-area {
+  grid-area: board;
   grid-column: 1;
   width: min(100%, calc(var(--board-size) + 22px));
   justify-self: center;
 }
 
+body.embed-mode .settings-popover-anchor {
+  grid-area: settings;
+  width: 34px;
+  justify-self: center;
+  align-self: start;
+  margin-top: 0;
+}
+
+body.embed-mode .settings-popover-panel {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+body.embed-mode .settings-popover-panel .board-theme-panel,
+body.embed-mode .custom-background-panel {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
 body.embed-mode .side-panel {
+  grid-area: controls;
   width: min(100%, calc(var(--board-size) + 22px));
   gap: 5px;
   justify-self: center;
 }
 
 body.embed-mode .mode-panel {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: 1fr;
   align-items: end;
   gap: 5px;
   padding: 7px;
@@ -317,7 +345,7 @@ body.embed-mode #applySettingsButton {
 }
 
 body.embed-mode .controls {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 5px;
 }
 
@@ -349,23 +377,43 @@ body.embed-mode .online-board-player__clock {
 }
 
 body.embed-mode .author-credit {
-  margin-top: 3px;
-  padding: 1px 7px;
-  font-size: 10px;
+  display: none;
 }
 
-@media (max-width: 620px), (max-height: 720px) {
+body.embed-mode.has-custom-background::before,
+body.embed-mode.has-custom-background::after {
+  display: none;
+}
+
+@media (min-width: 900px) {
   body.embed-mode {
-    --board-size: min(54vh, 450px, calc(100vw - 28px));
+    --board-size: clamp(520px, 52vw, 620px);
   }
 
   body.embed-mode main {
-    width: 100%;
+    width: min(100%, calc(var(--board-size) + 306px));
+  }
+
+  body.embed-mode .game-layout {
+    grid-template-columns: minmax(0, calc(var(--board-size) + 22px)) 34px minmax(208px, 230px);
+    grid-template-areas: "board settings controls";
+    gap: 8px;
+    justify-items: stretch;
   }
 
   body.embed-mode .board-area,
   body.embed-mode .side-panel {
-    width: min(100%, calc(var(--board-size) + 20px));
+    width: 100%;
+  }
+
+  body.embed-mode .settings-popover-anchor {
+    justify-self: end;
+    margin-top: 28px;
+  }
+
+  body.embed-mode .side-panel {
+    align-self: start;
+    justify-self: stretch;
   }
 
   body.embed-mode .mode-panel {
@@ -373,7 +421,7 @@ body.embed-mode .author-credit {
   }
 
   body.embed-mode .controls {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -2633,6 +2681,54 @@ body.dark-theme .review-tool-link {
   flex: 0 0 auto;
   object-fit: contain;
   filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.18));
+}
+
+.embed-material-strip {
+  display: none;
+}
+
+body.embed-mode .embed-material-strip {
+  width: var(--board-size);
+  min-height: 24px;
+  margin: 4px auto 0;
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, var(--panel-border) 72%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--panel-bg) 82%, transparent);
+  color: var(--text-color);
+  font-size: 12px;
+  font-weight: 720;
+  line-height: 1.15;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+body.embed-mode .embed-material-strip.hidden {
+  display: none;
+}
+
+.embed-material-strip__label {
+  color: var(--muted-text);
+  white-space: nowrap;
+}
+
+.embed-material-strip__value,
+.embed-material-strip__pieces {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.embed-material-strip__piece {
+  width: 15px;
+  height: 15px;
+  display: block;
+  flex: 0 0 auto;
+  object-fit: contain;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.16));
 }
 
 .move-history-scroll {

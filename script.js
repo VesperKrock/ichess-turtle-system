@@ -35,6 +35,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   const game = new Chess();
   const board = document.getElementById("board");
+  const boardArea = document.querySelector(".board-area");
   const status = document.getElementById("status");
   const appTitle = document.getElementById("appTitle");
   const authorCredit = document.getElementById("authorCredit");
@@ -98,6 +99,9 @@ document.addEventListener("DOMContentLoaded", function () {
   const materialAdvantage = document.getElementById("materialAdvantage");
   const materialAdvantageLabel = document.getElementById("materialAdvantageLabel");
   const materialAdvantageValue = document.getElementById("materialAdvantageValue");
+  let embedMaterialStrip = null;
+  let embedMaterialStripLabel = null;
+  let embedMaterialStripValue = null;
   const promotionModal = document.getElementById("promotionModal");
   const promotionPicker = document.getElementById("promotionPicker");
   const gameOverOverlay = document.getElementById("gameOverOverlay");
@@ -623,6 +627,7 @@ document.addEventListener("DOMContentLoaded", function () {
       flipBoardBlack: "Góc nhìn: Đen",
       moves: "Biên bản trận đấu",
       materialTitle: "Chênh lệch quân",
+      embedMaterialTitle: "Chênh lệch quân",
       materialEqual: "Cân bằng",
       materialWhite: "Trắng +{value}",
       materialBlack: "Đen +{value}",
@@ -833,6 +838,7 @@ document.addEventListener("DOMContentLoaded", function () {
       flipBoardBlack: "View: Black",
       moves: "Moves",
       materialTitle: "Material advantage",
+      embedMaterialTitle: "Material",
       materialEqual: "Equal",
       materialWhite: "White +{value}",
       materialBlack: "Black +{value}",
@@ -2491,6 +2497,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (materialAdvantage) {
       materialAdvantage.classList.toggle("hidden", isOnline);
     }
+    updateEmbedMaterialStrip();
 
     onlineButtons.forEach(function (button) {
       if (button) {
@@ -9426,6 +9433,95 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   }
 
+  function ensureEmbedMaterialStrip() {
+    if (embedMaterialStrip || !boardArea) {
+      return;
+    }
+
+    embedMaterialStrip = document.createElement("div");
+    embedMaterialStrip.id = "embedMaterialStrip";
+    embedMaterialStrip.className = "embed-material-strip hidden";
+    embedMaterialStrip.setAttribute("aria-live", "polite");
+
+    embedMaterialStripLabel = document.createElement("span");
+    embedMaterialStripLabel.className = "embed-material-strip__label";
+
+    embedMaterialStripValue = document.createElement("span");
+    embedMaterialStripValue.className = "embed-material-strip__value";
+
+    embedMaterialStrip.appendChild(embedMaterialStripLabel);
+    embedMaterialStrip.appendChild(embedMaterialStripValue);
+
+    if (onlineBoardBottomPlayer && onlineBoardBottomPlayer.parentElement === boardArea) {
+      onlineBoardBottomPlayer.insertAdjacentElement("afterend", embedMaterialStrip);
+    } else if (gameOverOverlay && gameOverOverlay.parentElement === boardArea) {
+      boardArea.insertBefore(embedMaterialStrip, gameOverOverlay);
+    } else {
+      boardArea.appendChild(embedMaterialStrip);
+    }
+  }
+
+  function appendEmbedMaterialPieceAssets(container, colorKey, pieceTypes) {
+    (pieceTypes || []).slice(0, 6).forEach(function (pieceType) {
+      const assetPath = getIChessPieceAssetPath(colorKey, pieceType);
+      if (!assetPath) {
+        return;
+      }
+
+      const image = document.createElement("img");
+      image.className = "embed-material-strip__piece";
+      image.alt = "";
+      image.draggable = false;
+      image.src = assetPath;
+      container.appendChild(image);
+    });
+  }
+
+  function updateEmbedMaterialStrip() {
+    ensureEmbedMaterialStrip();
+
+    if (!embedMaterialStrip || !embedMaterialStripLabel || !embedMaterialStripValue) {
+      return;
+    }
+
+    const shouldShow = isEmbedMode() && currentMode !== "online";
+    embedMaterialStrip.classList.toggle("hidden", !shouldShow);
+
+    if (!shouldShow) {
+      return;
+    }
+
+    const material = calculateMaterialAdvantage();
+    const diff = material.diff;
+    const whitePieces = material.whiteAdvantagePieces || [];
+    const blackPieces = material.blackAdvantagePieces || [];
+    const pieces = document.createElement("span");
+
+    pieces.className = "embed-material-strip__pieces";
+    embedMaterialStripLabel.textContent = t("embedMaterialTitle") + ":";
+    embedMaterialStripValue.innerHTML = "";
+
+    if (diff > 0) {
+      embedMaterialStripValue.appendChild(document.createTextNode(t("materialWhite").replace("{value}", diff)));
+      appendEmbedMaterialPieceAssets(pieces, "white", whitePieces);
+    } else if (diff < 0) {
+      embedMaterialStripValue.appendChild(document.createTextNode(t("materialBlack").replace("{value}", Math.abs(diff))));
+      appendEmbedMaterialPieceAssets(pieces, "black", blackPieces);
+    } else {
+      embedMaterialStripValue.appendChild(document.createTextNode(t("materialEqual")));
+      if (whitePieces.length) {
+        appendEmbedMaterialPieceAssets(pieces, "white", whitePieces);
+      }
+      if (blackPieces.length) {
+        appendEmbedMaterialPieceAssets(pieces, "black", blackPieces);
+      }
+    }
+
+    if (pieces.childNodes.length) {
+      embedMaterialStripValue.appendChild(pieces);
+    }
+  }
+
   function appendMaterialRow(sideLabel, scoreText, pieceTypes, colorKey) {
     const row = document.createElement("div");
     const side = document.createElement("span");
@@ -9480,6 +9576,8 @@ document.addEventListener("DOMContentLoaded", function () {
         appendMaterialLine(t("materialEqual"));
       }
     }
+
+    updateEmbedMaterialStrip();
   }
 
   function renderMoveHistory() {

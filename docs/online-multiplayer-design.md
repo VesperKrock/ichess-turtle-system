@@ -2487,14 +2487,16 @@ Phase này chỉ thiết kế Online premove, chưa implement runtime, chưa s�
 - Snippet iframe mẫu:
 
 ```html
-<iframe
-  src="https://vesperkrock.github.io/ichess-turtle-system/?embed=1"
-  width="100%"
-  height="760"
-  style="border:0;border-radius:16px;overflow:hidden;"
-  loading="lazy"
-  allowfullscreen>
-</iframe>
+<div style="width:100%;max-width:1200px;margin:0 auto;">
+  <iframe
+    src="https://vesperkrock.github.io/ichess-turtle-system/?embed=1"
+    width="100%"
+    height="760"
+    style="display:block;width:100%;border:0;border-radius:16px;overflow:hidden;"
+    loading="lazy"
+    allowfullscreen>
+  </iframe>
+</div>
 ```
 
 - Note gửi iChess:
@@ -2502,6 +2504,12 @@ Phase này chỉ thiết kế Online premove, chưa implement runtime, chưa s�
   - Không cần copy source vào website.
   - Nếu cần chỉnh giao diện, tích hợp chính thức, hoặc bàn giao source, liên hệ tác giả.
 - Phase sau nếu cần: `EMBED-REPLAY-WIDGET-1` cho trang `/replay/`.
+
+### EMBED-RESPONSIVE-DESKTOP-LIKE-BLOCK-1
+
+- Mẫu iframe desktop nên dùng wrapper khoảng `max-width:1200px` để `?embed=1` render thành block ngang.
+- Nếu iframe bị ép vào cột bài viết hẹp, embed mode tự chuyển về layout dọc/mobile.
+- Giữ height `760` trước; chỉ tăng nếu nội dung thực tế cần thêm chiều cao.
 
 ## What Not To Touch In MVP
 
