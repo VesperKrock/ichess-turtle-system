@@ -143,14 +143,14 @@ main {
 }
 
 h1 {
-  margin: 0 0 16px;
+  margin: 0 0 8px;
 }
 
 #status {
   width: fit-content;
   min-width: 160px;
-  margin: 0 auto 12px;
-  padding: 8px 14px;
+  margin: 0 auto 8px;
+  padding: 6px 12px;
   border: 1px solid var(--status-border);
   border-radius: 4px;
   background: var(--status-bg);
@@ -226,6 +226,61 @@ body.dark-theme #status.warning {
   justify-content: center;
 }
 
+.author-credit {
+  width: fit-content;
+  max-width: calc(100vw - 24px);
+  margin: 7px auto 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--muted-text) 88%, var(--text-color));
+  background: color-mix(in srgb, var(--panel-bg) 72%, transparent);
+  font-size: 12px;
+  line-height: 1.3;
+  text-align: center;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+}
+
+body.has-custom-background .author-credit {
+  background: color-mix(in srgb, var(--panel-bg) 80%, transparent);
+  text-shadow: 0 1px 2px color-mix(in srgb, var(--panel-bg) 70%, transparent);
+}
+
+body.embed-mode {
+  display: block;
+  padding: 10px;
+  place-items: initial;
+}
+
+body.embed-mode main {
+  width: min(100%, 780px);
+  margin: 0 auto;
+}
+
+body.embed-mode #appTitle,
+body.embed-mode .left-panel {
+  display: none;
+}
+
+body.embed-mode #status {
+  margin-bottom: 8px;
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+body.embed-mode .game-layout {
+  grid-template-columns: minmax(320px, var(--board-size)) minmax(210px, 236px);
+  gap: 10px;
+}
+
+body.embed-mode .board-area {
+  grid-column: 1;
+}
+
+body.embed-mode .author-credit {
+  margin-top: 8px;
+  font-size: 11px;
+}
+
 .board-area {
   position: relative;
   justify-self: center;
@@ -235,11 +290,11 @@ body.dark-theme #status.warning {
   display: block;
   width: 100%;
   max-width: calc(100vw - 24px);
-  margin: 0 auto 8px;
+  margin: 0 auto 4px;
   text-align: center;
   overflow: visible;
-  font-size: clamp(28px, 4vw, 42px);
-  line-height: 1.08;
+  font-size: clamp(25px, 3.35vw, 36px);
+  line-height: 1.04;
   letter-spacing: 0;
   white-space: nowrap;
   text-shadow: 0 1px 3px rgba(255, 255, 255, 0.28);
@@ -2642,6 +2697,10 @@ body.dark-theme button:disabled {
 @media (min-width: 900px) {
   main {
     width: min(98vw, 1140px);
+  }
+
+  #appTitle.app-title {
+    font-size: clamp(25px, 3vw, 35px);
   }
 
   .game-layout {

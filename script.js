@@ -37,6 +37,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const board = document.getElementById("board");
   const status = document.getElementById("status");
   const appTitle = document.getElementById("appTitle");
+  const authorCredit = document.getElementById("authorCredit");
   const resetButton = document.getElementById("resetButton");
   const undoButton = document.getElementById("undoButton");
   const redoButton = document.getElementById("redoButton");
@@ -323,6 +324,18 @@ document.addEventListener("DOMContentLoaded", function () {
   let onlineTimeProposalTimer = null;
   let onlineTimeProposalClearing = false;
   let onlineClockRenderTimer = null;
+
+  function isEmbedMode() {
+    try {
+      return new URLSearchParams(window.location.search).get("embed") === "1";
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function applyEmbedMode() {
+    document.body.classList.toggle("embed-mode", isEmbedMode());
+  }
   let onlineTimeoutSubmitting = false;
   const MOVE_SOURCES = {
     LOCAL_HUMAN: "local-human",
@@ -567,6 +580,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const translations = {
     vi: {
       appTitle: "Cờ Vua Truyền Cảm Hứng",
+      authorCredit: "Phát triển bởi Phạm Đức Thắng · Vesper Krock",
       loading: "Đang tải...",
       checkmate: "Chiếu bí",
       check: "Chiếu",
@@ -776,6 +790,7 @@ document.addEventListener("DOMContentLoaded", function () {
     },
     en: {
       appTitle: "Inspirational Chess",
+      authorCredit: "Developed by Phạm Đức Thắng · Vesper Krock",
       loading: "Loading...",
       checkmate: "Checkmate",
       check: "Check",
@@ -2972,6 +2987,9 @@ document.addEventListener("DOMContentLoaded", function () {
     botLabel.textContent = t("bot");
     if (reviewToolLink) {
       reviewToolLink.textContent = t("reviewTool");
+    }
+    if (authorCredit) {
+      authorCredit.textContent = t("authorCredit");
     }
     if (gameHistoryTitle) {
       gameHistoryTitle.textContent = t("gameHistory");
@@ -10614,6 +10632,7 @@ document.addEventListener("DOMContentLoaded", function () {
   createBoardThemeControls();
   createCustomBackgroundControls();
   preloadGameSounds();
+  applyEmbedMode();
   applyTheme();
   if (loadCustomBackgroundPreference()) {
     loadCustomBackgroundBlob().then(function (blob) {

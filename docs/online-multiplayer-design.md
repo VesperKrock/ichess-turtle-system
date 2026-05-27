@@ -2464,6 +2464,45 @@ Phase này chỉ thiết kế Online premove, chưa implement runtime, chưa s�
   - Reload sau khi xóa không còn ảnh nền.
 - Không sửa Online Timer, Premove, Guard, Supabase schema, hoặc Replay.
 
+### EMBED-ICHESS-WIDGET-DESIGN-1
+
+- Mục tiêu:
+  - Cho website iChess nhúng app vào bài viết/web bằng iframe qua link do tác giả quản lý.
+  - Không cần copy source vào hệ thống website iChess.
+  - Source gốc vẫn ở repo/tài khoản của tác giả; tác giả có thể cập nhật, sửa, hoặc tắt bản nhúng khi cần.
+- Cách bật:
+  - Thêm query `?embed=1` vào URL trang chính.
+  - App detect query bằng `isEmbedMode()`.
+  - Khi bật, body có class `.embed-mode`.
+- Full mode:
+  - Không có `embed=1` thì layout trang chính giữ nguyên.
+- Embed mode:
+  - Ẩn title lớn và cột biên bản bên trái để iframe gọn hơn.
+  - Giữ board, status, control panel, player bars Online nếu có, settings popover, và credit tác giả nhỏ.
+  - Không xóa DOM/logic; chỉ dùng CSS để thu gọn.
+  - Không sửa Online Timer, Premove, Guard, Supabase, hoặc Replay.
+- Credit:
+  - Giữ `Phát triển bởi Phạm Đức Thắng · Vesper Krock`.
+  - Credit nằm dưới app, không đè lên board.
+- Snippet iframe mẫu:
+
+```html
+<iframe
+  src="https://vesperkrock.github.io/ichess-turtle-system/?embed=1"
+  width="100%"
+  height="760"
+  style="border:0;border-radius:16px;overflow:hidden;"
+  loading="lazy"
+  allowfullscreen>
+</iframe>
+```
+
+- Note gửi iChess:
+  - Bản nhúng chạy từ link do tác giả quản lý.
+  - Không cần copy source vào website.
+  - Nếu cần chỉnh giao diện, tích hợp chính thức, hoặc bàn giao source, liên hệ tác giả.
+- Phase sau nếu cần: `EMBED-REPLAY-WIDGET-1` cho trang `/replay/`.
+
 ## What Not To Touch In MVP
 
 - `chess.js`

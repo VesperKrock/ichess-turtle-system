@@ -1,7 +1,44 @@
-project-backup-turtle3.txt
-project-source-backup-turtle3.txt
-bots/bee1_old.js
-local-backups/
+# =========================
+# Private local configs
+# =========================
 firebase-config.js
 supabase-config.js
+
+# Keep public/example configs
+!firebase-config.example.js
+!supabase-config.example.js
+!supabase-config.public.js
+
+# =========================
+# Private database notes
+# =========================
 database Postgres.txt
+
+# =========================
+# Private specs / contracts / knowledge notes
+# =========================
+bee3-boss-spec.txt
+bee3-implementation-contract.txt
+ichess-bot-knowledge-system.txt
+
+# =========================
+# Local backups / source dumps
+# =========================
+local-backups/
+project-backup-turtle3.txt
+project-source-backup-turtle3.txt
+*-backup.txt
+project-backup-*.txt
+project-source-backup-*.txt
+
+# =========================
+# Old bot snapshots
+# =========================
+bots/bee1_old.js
+
+# =========================
+# OS / editor noise
+# =========================
+.DS_Store
+Thumbs.db
+.vscode/
