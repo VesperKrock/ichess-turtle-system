@@ -217,6 +217,7 @@ document.addEventListener("DOMContentLoaded", function () {
   let dragFromSquare = null;
   let dragGhostElement = null;
   let isDragging = false;
+  let dragPointerId = null;
   let rightClickStart = null;
   let rightClickCanceledDrag = false;
   let suppressNextClick = false;
@@ -266,6 +267,7 @@ document.addEventListener("DOMContentLoaded", function () {
   let turtle2LeftKingCount = 0;
   let turtle2WarningHistory = [];
   let turtle2WarningRedoStack = [];
+  let turtle2KingCaptureEnabled = false;
   let turtle2PenaltyGameOver = false;
   let turtle2ActiveWarningKey = null;
   let turtle2WarningKingSquare = null;
@@ -3861,6 +3863,7 @@ document.addEventListener("DOMContentLoaded", function () {
       turtle2LeftKingCount: turtle2LeftKingCount,
       turtle2WarningHistory: cloneForMainGameStorage(turtle2WarningHistory, []),
       turtle2WarningRedoStack: cloneForMainGameStorage(turtle2WarningRedoStack, []),
+      turtle2KingCaptureEnabled: turtle2KingCaptureEnabled,
       turtle2PenaltyGameOver: turtle2PenaltyGameOver,
       turtle2ActiveWarningKey: turtle2ActiveWarningKey,
       turtle2WarningKingSquare: turtle2WarningKingSquare,
@@ -4035,6 +4038,7 @@ document.addEventListener("DOMContentLoaded", function () {
       turtle2LeftKingCount = Number(savedData.turtle2LeftKingCount) || 0;
       turtle2WarningHistory = Array.isArray(savedData.turtle2WarningHistory) ? cloneForMainGameStorage(savedData.turtle2WarningHistory, []) : [];
       turtle2WarningRedoStack = Array.isArray(savedData.turtle2WarningRedoStack) ? cloneForMainGameStorage(savedData.turtle2WarningRedoStack, []) : [];
+      turtle2KingCaptureEnabled = Boolean(savedData.turtle2KingCaptureEnabled || turtle2LeftKingCount >= 2);
       turtle2PenaltyGameOver = Boolean(savedData.turtle2PenaltyGameOver);
       turtle2ActiveWarningKey = savedData.turtle2ActiveWarningKey || null;
       turtle2WarningKingSquare = savedData.turtle2WarningKingSquare || null;
@@ -4848,6 +4852,41 @@ document.addEventListener("DOMContentLoaded", function () {
     dragGhostElement.style.top = event.clientY + "px";
   }
 
+  function setDragPageSuppression(active) {
+    const enabled = Boolean(active);
+    document.documentElement.classList.toggle("dragging-piece", enabled);
+    document.body.classList.toggle("dragging-piece", enabled);
+  }
+
+  function getDragLayer() {
+    let layer = document.getElementById("drag-layer");
+
+    if (!layer) {
+      layer = document.createElement("div");
+      layer.id = "drag-layer";
+      layer.setAttribute("aria-hidden", "true");
+      document.body.insertBefore(layer, document.body.firstChild);
+    }
+
+    return layer;
+  }
+
+  function releaseDragPointerCapture(pointerId) {
+    const id = pointerId == null ? dragPointerId : pointerId;
+
+    if (id == null || !board.releasePointerCapture || !board.hasPointerCapture) {
+      return;
+    }
+
+    try {
+      if (board.hasPointerCapture(id)) {
+        board.releasePointerCapture(id);
+      }
+    } catch (error) {
+      // Pointer capture can already be gone after tab switches or cancellations.
+    }
+  }
+
   function hideOriginPiece() {
     const originSquare = getSquareElement(dragFromSquare);
 
@@ -4870,7 +4909,8 @@ document.addEventListener("DOMContentLoaded", function () {
     const originSquare = getSquareElement(dragFromSquare);
     dragGhostElement.style.fontSize = originSquare ? window.getComputedStyle(originSquare).fontSize : "46px";
 
-    document.body.appendChild(dragGhostElement);
+    getDragLayer().appendChild(dragGhostElement);
+    setDragPageSuppression(true);
     updateDragGhostPosition(event);
     hideOriginPiece();
   }
@@ -4881,6 +4921,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     dragGhostElement = null;
+    setDragPageSuppression(false);
   }
 
   function hasActiveDrag() {
@@ -4892,10 +4933,12 @@ document.addEventListener("DOMContentLoaded", function () {
       return false;
     }
 
+    releaseDragPointerCapture();
     draggedPiece = null;
     dragFromSquare = null;
     pointerStart = null;
     isDragging = false;
+    dragPointerId = null;
     removeDragGhost();
     renderBoard();
     return true;
@@ -7299,6 +7342,7 @@ document.addEventListener("DOMContentLoaded", function () {
     turtle2LeftKingCount = 0;
     turtle2WarningHistory = [];
     turtle2WarningRedoStack = [];
+    turtle2KingCaptureEnabled = false;
     turtle2PenaltyGameOver = false;
     turtle2ActiveWarningKey = null;
     turtle2WarningKingSquare = null;
@@ -7661,6 +7705,7 @@ document.addEventListener("DOMContentLoaded", function () {
     dragFromSquare = null;
     pointerStart = null;
     isDragging = false;
+    dragPointerId = null;
     removeDragGhost();
 
     if (botTimer) {
@@ -8147,6 +8192,10 @@ document.addEventListener("DOMContentLoaded", function () {
     turtle2WarningFlashTimer = setTimeout(function () {
       board.classList.remove("turtle2-king-warning-flash");
       turtle2WarningFlashTimer = null;
+      if (!turtle2PenaltyGameOver && turtle2WarningKingSquare) {
+        turtle2WarningKingSquare = null;
+        renderBoard();
+      }
     }, 650);
   }
 
@@ -8570,6 +8619,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function applyTurtle2WarningEvent(event, options) {
     const settings = options || {};
+    turtle2KingCaptureEnabled = Boolean(event.captureEnabledAfter || turtle2KingCaptureEnabled || event.countAfter >= 2);
     turtle2PenaltyGameOver = event.penaltyAfter;
     turtle2ActiveWarningKey = event.messageKey;
     turtle2WarningKingSquare = event.kingSquare || null;
@@ -8582,13 +8632,15 @@ document.addEventListener("DOMContentLoaded", function () {
       turtle2WarningKingSquare = turtle2PenaltyKingSquare;
     }
 
+    clearSelection();
+    clearPremove();
+    clearAnnotations();
+    renderBoard();
+
     if (!settings.skipFlash) {
       flashTurtle2Warning();
     }
 
-    clearSelection();
-    clearPremove();
-    clearAnnotations();
     updateStatus();
   }
 
@@ -8598,6 +8650,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     turtle2PenaltyGameOver = event.penaltyBefore;
+    turtle2KingCaptureEnabled = Boolean(turtle2KingCaptureEnabled || turtle2LeftKingCount >= 2);
     turtle2ActiveWarningKey = null;
     turtle2WarningKingSquare = null;
     turtle2PenaltyKingSquare = null;
@@ -8617,6 +8670,8 @@ document.addEventListener("DOMContentLoaded", function () {
     const countBefore = turtle2LeftKingCount;
     const countAfter = countBefore + 1;
     const penaltyAfter = countAfter >= 3;
+    const captureEnabledBefore = turtle2KingCaptureEnabled;
+    const captureEnabledAfter = captureEnabledBefore || countAfter >= 2;
     const attemptedPiece = attempt && attempt.from ? game.get(attempt.from) : null;
     const kingSquare = attemptedPiece && attemptedPiece.type === "k" ? attempt.to : getTurtle2PlayerKingSquare();
     const event = {
@@ -8626,6 +8681,8 @@ document.addEventListener("DOMContentLoaded", function () {
       fenBefore: game.fen(),
       penaltyBefore: turtle2PenaltyGameOver,
       penaltyAfter: penaltyAfter,
+      captureEnabledBefore: captureEnabledBefore,
+      captureEnabledAfter: captureEnabledAfter,
       messageKey: turtle2WarningKeyForCount(countAfter),
       kingSquare: kingSquare,
       attempt: attempt || null,
@@ -8634,6 +8691,7 @@ document.addEventListener("DOMContentLoaded", function () {
     };
 
     turtle2LeftKingCount = countAfter;
+    turtle2KingCaptureEnabled = captureEnabledAfter;
     turtle2WarningHistory.push(event);
     turtle2WarningRedoStack = [];
     redoStack = [];
@@ -10185,15 +10243,20 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function handleDragAndDrop(event) {
     if (isReplayMode) {
+      releaseDragPointerCapture(event.pointerId);
       draggedPiece = null;
       dragFromSquare = null;
       pointerStart = null;
       isDragging = false;
+      dragPointerId = null;
       removeDragGhost();
       return;
     }
 
     if (!dragFromSquare) {
+      releaseDragPointerCapture(event.pointerId);
+      dragPointerId = null;
+      setDragPageSuppression(false);
       return;
     }
 
@@ -10203,6 +10266,8 @@ document.addEventListener("DOMContentLoaded", function () {
       draggedPiece = null;
       dragFromSquare = null;
       pointerStart = null;
+      dragPointerId = null;
+      setDragPageSuppression(false);
       return;
     }
 
@@ -10225,6 +10290,7 @@ document.addEventListener("DOMContentLoaded", function () {
     dragFromSquare = null;
     pointerStart = null;
     isDragging = false;
+    dragPointerId = null;
     removeDragGhost();
     renderBoard();
   }
@@ -10335,6 +10401,7 @@ document.addEventListener("DOMContentLoaded", function () {
     draggedPiece = piece;
     dragFromSquare = square;
     isDragging = false;
+    dragPointerId = event.pointerId;
 
   });
 
@@ -10359,7 +10426,11 @@ document.addEventListener("DOMContentLoaded", function () {
             pointerId: event.pointerId
           });
         }
-        board.setPointerCapture(event.pointerId);
+        try {
+          board.setPointerCapture(event.pointerId);
+        } catch (error) {
+          // Some browsers can reject capture for interrupted pointers.
+        }
       }
       createDragGhost(event);
     }
@@ -10373,6 +10444,10 @@ document.addEventListener("DOMContentLoaded", function () {
       event.preventDefault();
       updateDragGhostPosition(event);
     }
+  });
+
+  board.addEventListener("dragstart", function (event) {
+    event.preventDefault();
   });
 
   board.addEventListener("pointerup", function (event) {
@@ -10389,9 +10464,7 @@ document.addEventListener("DOMContentLoaded", function () {
       if (rightClickCanceledDrag) {
         rightClickCanceledDrag = false;
 
-        if (board.releasePointerCapture && board.hasPointerCapture && board.hasPointerCapture(event.pointerId)) {
-          board.releasePointerCapture(event.pointerId);
-        }
+        releaseDragPointerCapture(event.pointerId);
 
         return;
       }
@@ -10404,18 +10477,40 @@ document.addEventListener("DOMContentLoaded", function () {
       handleDragAndDrop(event);
     }
 
-    if (board.releasePointerCapture && board.hasPointerCapture && board.hasPointerCapture(event.pointerId)) {
-      board.releasePointerCapture(event.pointerId);
+    releaseDragPointerCapture(event.pointerId);
+  });
+
+  board.addEventListener("pointercancel", function (event) {
+    releaseDragPointerCapture(event.pointerId);
+    cancelActiveDrag();
+  });
+
+  board.addEventListener("lostpointercapture", function (event) {
+    if (dragPointerId === event.pointerId && hasActiveDrag()) {
+      cancelActiveDrag();
     }
   });
 
-  board.addEventListener("pointercancel", function () {
-    draggedPiece = null;
-    dragFromSquare = null;
-    pointerStart = null;
-    isDragging = false;
-    removeDragGhost();
-    renderBoard();
+  window.addEventListener("pointerup", function (event) {
+    if (!hasActiveDrag() || event.pointerId !== dragPointerId || board.contains(event.target)) {
+      return;
+    }
+
+    if (isDragging && event.button === 0) {
+      handleDragAndDrop(event);
+    } else {
+      cancelActiveDrag();
+    }
+  });
+
+  window.addEventListener("blur", function () {
+    cancelActiveDrag();
+  });
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) {
+      cancelActiveDrag();
+    }
   });
 
   window.addEventListener("resize", function () {
@@ -10433,6 +10528,7 @@ document.addEventListener("DOMContentLoaded", function () {
       closeGameHistoryModal();
       closeSettingsPopover();
       hidePromotionPicker();
+      cancelActiveDrag();
       clearPremove();
       clearOnlinePremove();
       clearSelection();

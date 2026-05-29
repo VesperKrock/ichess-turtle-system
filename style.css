@@ -103,32 +103,7 @@ body {
   font-family: Arial, sans-serif;
   background: var(--page-bg);
   color: var(--text-color);
-}
-
-body.has-custom-background::before,
-body.has-custom-background::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-}
-
-body.has-custom-background::before {
-  z-index: 0;
-  background-image: var(--custom-background-image);
-  background-position: center center;
-  background-size: cover;
-  background-repeat: no-repeat;
-}
-
-body.has-custom-background::after {
-  z-index: 0;
-  background: rgba(8, 12, 20, 0.48);
-}
-
-body.has-custom-background > * {
-  position: relative;
-  z-index: 1;
+  overscroll-behavior: contain;
 }
 
 html,
@@ -138,8 +113,19 @@ body {
 }
 
 main {
+  position: relative;
+  z-index: 2;
   width: min(98vw, 1120px);
   text-align: center;
+}
+
+#drag-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483600;
+  pointer-events: none;
+  overflow: visible;
+  contain: layout style;
 }
 
 h1 {
@@ -249,8 +235,12 @@ body.embed-mode {
   --board-size: min(54vh, 450px, calc(100vw - 28px));
   --square-size: calc(var(--board-size) / 8);
   display: block;
+  min-height: 0;
+  height: 100vh;
   padding: 5px 8px 7px;
   place-items: initial;
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 body.embed-mode main {
@@ -430,9 +420,13 @@ body.dark-theme.embed-mode .embed-full-version-link:hover {
   color: #ffffff;
 }
 
-body.embed-mode.has-custom-background::before,
-body.embed-mode.has-custom-background::after {
-  display: none;
+html.dragging-piece,
+body.dragging-piece,
+html.dragging-piece body,
+body.embed-mode.dragging-piece {
+  overflow: hidden;
+  overscroll-behavior: none;
+  user-select: none;
 }
 
 @media (min-width: 900px) {
@@ -1555,6 +1549,7 @@ body.dark-theme .online-rematch-offer-panel {
 
 #board {
   position: relative;
+  z-index: 4;
   width: var(--board-size);
   aspect-ratio: 1;
   display: grid;
@@ -1569,6 +1564,8 @@ body.dark-theme .online-rematch-offer-panel {
     0 0 0 4px rgba(255, 255, 255, 0.06),
     inset 0 0 0 1px rgba(255, 255, 255, 0.12);
   touch-action: none;
+  user-select: none;
+  overscroll-behavior: contain;
 }
 
 .rank-coordinates {
@@ -1611,6 +1608,8 @@ body.dark-theme .online-rematch-offer-panel {
   line-height: 1;
   cursor: pointer;
   user-select: none;
+  -webkit-user-drag: none;
+  touch-action: none;
   color: var(--black-piece);
   text-shadow:
     0 1px 0 rgba(255, 255, 255, 0.5),
@@ -1648,6 +1647,7 @@ body.dark-theme .online-rematch-offer-panel {
   object-fit: contain;
   pointer-events: none;
   user-select: none;
+  -webkit-user-drag: none;
 }
 
 .square .piece-image {
@@ -1753,6 +1753,10 @@ body.dark-theme .online-rematch-offer-panel {
 }
 
 .turtle2-king-warning-flash {
+  animation: none;
+}
+
+.turtle2-king-warning-square {
   animation: turtle2KingWarningFlash 650ms ease-out;
 }
 
@@ -1769,6 +1773,7 @@ body.dark-theme .online-rematch-offer-panel {
   filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.16));
   transform: translateX(-50%);
   pointer-events: none;
+  display: none;
 }
 
 .turtle2-king-warning-square::after {
@@ -1785,6 +1790,7 @@ body.dark-theme .online-rematch-offer-panel {
   filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.16));
   transform: translateX(-50%) rotate(45deg);
   pointer-events: none;
+  display: none;
 }
 
 .turtle2-king-captured-square::after {
@@ -1801,6 +1807,7 @@ body.dark-theme .online-rematch-offer-panel {
   font-weight: bold;
   line-height: 1;
   pointer-events: none;
+  display: none;
 }
 
 @keyframes turtle2KingWarningFlash {
@@ -1833,7 +1840,7 @@ body.dark-theme .online-rematch-offer-panel {
   position: fixed;
   left: 0;
   top: 0;
-  z-index: 9999;
+  z-index: 1;
   display: grid;
   place-items: center;
   width: calc(var(--square-size) * 0.82);
@@ -1843,6 +1850,8 @@ body.dark-theme .online-rematch-offer-panel {
   paint-order: stroke fill;
   line-height: 1;
   user-select: none;
+  -webkit-user-drag: none;
+  will-change: left, top;
   transform: translate(-50%, -50%);
 }
 
@@ -3123,7 +3132,7 @@ body.dark-theme button:disabled {
 
   .square {
     font-size: calc(var(--square-size) * 0.72);
-    touch-action: manipulation;
+    touch-action: none;
   }
 
   .piece-ghost {
