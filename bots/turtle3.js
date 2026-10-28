@@ -340,7 +340,11 @@
     const defenderCount = defenders.length;
     const hanging = attackerCount > 0 && defenderCount === 0;
     const underDefended = attackerCount > defenderCount;
-    const badTrade = attackerCount > 0 && weakestAttackerValue < pieceValue && defenderCount <= attackerCount;
+    // Nhiều quân bảo vệ không bù được việc Tốt đổi lấy Mã/Xe/Hậu.
+    // Vua có giá trị 0 nhưng không được ăn quân đang được bảo vệ.
+    const badTrade = attackers.some(function (attacker) {
+      return attacker.piece.type !== "k" && (ctx.pieceValues[attacker.piece.type] || 0) < pieceValue;
+    });
     const actuallyInDanger = hanging || underDefended || badTrade;
 
     // Threat profile gom nhiều cách hiểu "nguy hiểm" vào một object:
@@ -1288,7 +1292,7 @@
     return 0;
   }
 
-  function evaluateTurtle3Move(move) {
+  function evaluateTurtle3Move(move, safety) {
     const ctx = getContext();
     const game = ctx.game;
     const pieceValues = ctx.pieceValues;
@@ -1483,10 +1487,17 @@
       const importantDangersAfter = findImportantPieceDangers(game, botColor);
       const hangingPiecesAfter = findHangingPieces(game, botColor, ["q", "r", "b", "n"]);
       const opponentMateInOne = sideHasMateInOne(game);
+      const isMate = game.in_checkmate();
       let afterScore = 0;
 
+      if (safety) {
+        // Dùng lại phép kiểm tra đã có; hòa kết thúc ván không có lượt trả lời tiếp.
+        safety.isMate = isMate;
+        safety.allowsMateInOne = opponentMateInOne && !isMate && !game.in_draw();
+      }
+
       // Tầng 3: hậu quả sau nước đi. Đây là lớp chống blunder chính của Turtle 3.
-      if (game.in_checkmate()) {
+      if (isMate) {
         return TURTLE3_CHECKMATE_SCORE;
       }
 
@@ -1562,6 +1573,111 @@
     });
 
     return noisyCandidates[0].move;
+  }
+
+  function getTurtle3RepetitionCounts(game) {
+    const counts = new Map();
+    const undone = [];
+    const reversiblePlies = Number(game.fen().split(" ")[4]);
+
+    try {
+      while (true) {
+        // Cùng semantics với chess.js tại checkout: bốn trường FEN đầu,
+        // gồm lượt, quyền nhập thành và en-passant; bỏ hai bộ đếm nước.
+        const key = game.fen().split(" ").slice(0, 4).join(" ");
+        counts.set(key, (counts.get(key) || 0) + 1);
+
+        if (undone.length >= reversiblePlies) {
+          break;
+        }
+
+        const move = game.undo();
+        if (!move) {
+          break;
+        }
+        undone.push(move);
+      }
+    } finally {
+      // Chỉ đọc lịch sử thật, rồi phục hồi cả history lẫn FEN trước khi chấm nước.
+      while (undone.length) {
+        game.move(undone.pop());
+      }
+    }
+
+    return counts;
+  }
+
+  function filterTurtle3AccidentalRepetition(scoredMoves, materialBalance) {
+    const game = getContext().game;
+
+    // Không cấm cầu hòa lúc kém/cân bằng. Một vòng lặp hợp lệ cần ít nhất 4 ply.
+    if (materialBalance < 3 || Number(game.fen().split(" ")[4]) < 7) {
+      return scoredMoves;
+    }
+
+    const counts = getTurtle3RepetitionCounts(game);
+    if (!Array.from(counts.values()).some(function (count) { return count >= 2; })) {
+      return scoredMoves;
+    }
+
+    const repeating = new Set(scoredMoves.filter(function (item) {
+      return !item.move.captured && item.move.piece !== "p" && applyMoveForScore(item.move, function () {
+        const key = game.fen().split(" ").slice(0, 4).join(" ");
+        return (counts.get(key) || 0) >= 2;
+      });
+    }));
+
+    if (!repeating.size) {
+      return scoredMoves;
+    }
+
+    const color = game.turn();
+    const safeAlternative = scoredMoves.find(function (item) {
+      if (repeating.has(item)) {
+        return false;
+      }
+      if (item.move.san.endsWith("#")) {
+        return true;
+      }
+      if (evaluateTurtle3PinShieldExposure(game, item.move, color).exposes) {
+        return false;
+      }
+
+      return applyMoveForScore(item.move, function () {
+        const allowsMate = typeof item.allowsMateInOne === "boolean" ? item.allowsMateInOne : sideHasMateInOne(game);
+        if (game.in_stalemate() || allowsMate) {
+          return false;
+        }
+
+        const dangers = findImportantPieceDangers(game, color);
+        if (!dangers.length) {
+          return true;
+        }
+        if (!item.move.captured || dangers.some(function (danger) { return danger.square !== item.move.to; })) {
+          return false;
+        }
+
+        // Chỉ quân vừa bắt đang bị đánh: tính cả quân đã ăn và một lần ăn lại hợp lệ.
+        // Không tính chuỗi trao đổi; phong cấp khi ăn lại cũng được material ghi nhận.
+        const recaptures = game.moves({ verbose: true }).filter(function (reply) {
+          return reply.captured && reply.to === item.move.to;
+        });
+        return recaptures.every(function (reply) {
+          game.move(reply);
+          try {
+            return getTurtle3MaterialBalance(game, color) >= materialBalance;
+          } finally {
+            game.undo();
+          }
+        });
+      });
+    });
+
+    // Chỉ thoát lặp bằng nước đủ an toàn theo bộ kiểm tra trực tiếp hiện có.
+    // Nếu mọi đường thoát đều nguy hiểm, giữ hòa làm phương án cứu ván.
+    return safeAlternative ? [safeAlternative] : scoredMoves.filter(function (item) {
+      return repeating.has(item);
+    });
   }
 
   function normalizeSan(san) {
@@ -1747,11 +1863,15 @@
 
     const phase = detectTurtle3Phase();
     const materialBalance = getTurtle3MaterialBalance(game, game.turn());
-    const scoredMoves = moves.map(function (move) {
+    let scoredMoves = moves.map(function (move) {
+      const safety = {};
+      const score = evaluateTurtle3Move(move, safety);
       return {
         move: move,
-        score: evaluateTurtle3Move(move),
-        intent: getTurtle3MoveIntent(move)
+        score: score,
+        intent: getTurtle3MoveIntent(move),
+        isMate: safety.isMate,
+        allowsMateInOne: safety.allowsMateInOne
       };
     }).sort(function (a, b) {
       return b.score - a.score;
@@ -1764,10 +1884,21 @@
       }));
     }
 
-    if (scoredMoves[0].score >= TURTLE3_CHECKMATE_SCORE) {
+    const mate = scoredMoves.find(function (item) { return item.isMate; });
+    if (mate) {
       // Mate rõ ràng thì chọn ngay, không dùng book hay random.
-      return scoredMoves[0].move;
+      return mate.move;
     }
+
+    // An toàn Vua có quyền phủ quyết capture, book, giải chiếu và fallback R1.
+    // Nếu tất cả nước đều cho đối thủ mate một nước, vẫn trả một nước hợp lệ.
+    const kingSafeMoves = scoredMoves.filter(function (item) { return !item.allowsMateInOne; });
+    if (kingSafeMoves.length) {
+      scoredMoves = kingSafeMoves;
+    }
+
+    // Mọi nhánh emergency, capture, book và random bên dưới dùng cùng danh sách.
+    scoredMoves = filterTurtle3AccidentalRepetition(scoredMoves, materialBalance);
 
     if (game.in_check()) {
       // Khi bị chiếu, dùng bộ chọn riêng để ưu tiên bắt quân chiếu/chặn chiếu/chạy Vua.
