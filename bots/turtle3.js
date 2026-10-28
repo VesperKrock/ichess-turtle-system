@@ -530,7 +530,7 @@
     return phase === "endgame" && getTurtle3MaterialBalance(chessGame, color) >= 3;
   }
 
-  function evaluateTurtle3EndgamePlan(chessGame, move, color) {
+  function evaluateTurtle3EndgamePlan(chessGame, move, color, postMoveThreatProfile) {
     const movingPiece = chessGame.get(move.from);
     const materialBalance = getTurtle3MaterialBalance(chessGame, color);
     let score = 0;
@@ -544,8 +544,8 @@
       score += TURTLE3_WINNING_ENDGAME_TRADE_BONUS;
     }
 
-    // Hơn nhiều thì tốt tiến lên có giá trị lớn hơn vì có cơ hội phong cấp.
-    if (materialBalance >= 5 && movingPiece.type === "p") {
+    // Chỉ thưởng tiến tốt khi an toàn; không dùng kế hoạch phong cấp để bù mất tốt.
+    if (materialBalance >= 5 && movingPiece.type === "p" && postMoveThreatProfile && !postMoveThreatProfile.isActuallyInDanger) {
       const advance = color === "w" ? Number(move.to[1]) - Number(move.from[1]) : Number(move.from[1]) - Number(move.to[1]);
       score += Math.max(0, advance) * TURTLE3_WINNING_ENDGAME_PASSED_PAWN_BONUS;
     }
@@ -1451,7 +1451,7 @@
       }
     } else {
       // Tàn cuộc dùng kế hoạch riêng: Vua hoạt động, đẩy tốt khi hơn, đổi quân khi đang thắng.
-      score += evaluateTurtle3EndgamePlan(game, move, botColor);
+      score += evaluateTurtle3EndgamePlan(game, move, botColor, postMoveThreatProfile);
 
       if (movingPiece.type === "k") {
         score += kingActivityBonus(move.to, botColor);
@@ -1494,6 +1494,12 @@
         // Dùng lại phép kiểm tra đã có; hòa kết thúc ván không có lượt trả lời tiếp.
         safety.isMate = isMate;
         safety.allowsMateInOne = opponentMateInOne && !isMate && !game.in_draw();
+        if (move.promotion) {
+          safety.drawsByPromotion = game.in_draw();
+          safety.safeNonDrawingPromotion = !safety.drawsByPromotion && !opponentMateInOne &&
+            postMoveThreatProfile && !postMoveThreatProfile.isActuallyInDanger &&
+            !importantDangersAfter.length && !shieldExposure.exposes;
+        }
       }
 
       // Tầng 3: hậu quả sau nước đi. Đây là lớp chống blunder chính của Turtle 3.
@@ -1871,7 +1877,9 @@
         score: score,
         intent: getTurtle3MoveIntent(move),
         isMate: safety.isMate,
-        allowsMateInOne: safety.allowsMateInOne
+        allowsMateInOne: safety.allowsMateInOne,
+        drawsByPromotion: safety.drawsByPromotion,
+        safeNonDrawingPromotion: safety.safeNonDrawingPromotion
       };
     }).sort(function (a, b) {
       return b.score - a.score;
@@ -1895,6 +1903,19 @@
     const kingSafeMoves = scoredMoves.filter(function (item) { return !item.allowsMateInOne; });
     if (kingSafeMoves.length) {
       scoredMoves = kingSafeMoves;
+    }
+
+    // Nếu phong cấp đang được ưu tiên lại kết thúc bằng hòa, thử phong quân khác
+    // của cùng tốt. Giữ mate ưu tiên ở trên và quyền cầu hòa khi đang kém chất.
+    const preferred = scoredMoves[0];
+    if (materialBalance >= 0 && preferred.drawsByPromotion) {
+      const safePromotion = scoredMoves.find(function (item) {
+        return item.move.from === preferred.move.from && item.move.to === preferred.move.to &&
+          item.safeNonDrawingPromotion;
+      });
+      if (safePromotion) {
+        return safePromotion.move;
+      }
     }
 
     // Mọi nhánh emergency, capture, book và random bên dưới dùng cùng danh sách.

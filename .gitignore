@@ -42,3 +42,5 @@ bots/bee1_old.js
 .DS_Store
 Thumbs.db
 .vscode/
+# Private local Codex/AI work orders — never push
+/prompts/
