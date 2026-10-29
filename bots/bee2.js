@@ -74,11 +74,33 @@
       knightAttackers: new Map(),
       pawnAttackers: new Map(),
       kingAttackers: new Map(),
+      exchanges: new Map(),
+      materialFloors: new Map(),
+      rejections: new Map(),
+      mateRisks: new Map(),
+      tacticRisks: new Map(),
+      drawChoices: new Map(),
       stats: {
         hits: 0,
         misses: 0
       }
     };
+  }
+
+  function cacheBee2Move(game, move, color, bucket, compute) {
+    const cache = activeBee2VisionCache;
+    if (!cache || !move || cache.fen !== game.fen()) { return compute(); }
+    const key = color + "|" + getMoveSortKey(move);
+    if (!cache[bucket].has(key)) { cache[bucket].set(key, compute()); }
+    return cache[bucket].get(key);
+  }
+
+  function getBee2History(game, verbose) {
+    const cache = activeBee2VisionCache;
+    if (!cache || cache.fen !== game.fen()) { return game.history(verbose ? { verbose: true } : undefined); }
+    const key = verbose ? "verboseHistory" : "sanHistory";
+    if (!cache[key]) { cache[key] = game.history(verbose ? { verbose: true } : undefined); }
+    return cache[key];
   }
 
   function getMaterialForColor(game, color) {
@@ -879,7 +901,7 @@
     }
 
     try {
-      const verboseHistory = game.history({ verbose: true });
+      const verboseHistory = getBee2History(game, true);
       return verboseHistory.length ? verboseHistory[verboseHistory.length - 1] : null;
     } catch (error) {
       return null;
@@ -887,11 +909,11 @@
   }
 
   function isOpeningPhase(game) {
-    return game.history().length < 12;
+    return getBee2History(game).length < 12;
   }
 
   function hasMovedPieceFromSquare(game, color, fromSquare) {
-    return game.history({ verbose: true }).some(function (pastMove) {
+    return getBee2History(game, true).some(function (pastMove) {
       return pastMove.color === color && pastMove.from === fromSquare;
     });
   }
@@ -915,20 +937,20 @@
   }
 
   function justPlayedE4(game, botColor) {
-    const history = game.history({ verbose: true });
+    const history = getBee2History(game, true);
     const lastMove = history[history.length - 1];
 
     return Boolean(lastMove && lastMove.color === oppositeColor(botColor) && lastMove.piece === "p" && lastMove.to === "e4");
   }
 
   function hasPlayedOpeningCenterPawn(game, botColor) {
-    return game.history({ verbose: true }).some(function (pastMove) {
+    return getBee2History(game, true).some(function (pastMove) {
       return pastMove.color === botColor && pastMove.piece === "p" && (pastMove.to === "e5" || pastMove.to === "d5");
     });
   }
 
   function isWithinFirstTwoBotMoves(game, botColor) {
-    return game.history({ verbose: true }).filter(function (pastMove) {
+    return getBee2History(game, true).filter(function (pastMove) {
       return pastMove.color === botColor;
     }).length < 2;
   }
@@ -1156,7 +1178,7 @@
       score -= hasSimpleOpeningReason(game, move, botColor) ? 0 : 300;
     }
 
-    if (move.piece === "q" && game.history().length < 8) {
+    if (move.piece === "q" && getBee2History(game).length < 8) {
       score -= 380;
     }
 
@@ -1192,13 +1214,13 @@
   }
 
   function hasPlayedMove(game, color, from, to) {
-    return game.history({ verbose: true }).some(function (move) {
+    return getBee2History(game, true).some(function (move) {
       return move.color === color && move.from === from && move.to === to;
     });
   }
 
   function whiteOpenedWithE4(game) {
-    const firstMove = game.history({ verbose: true })[0];
+    const firstMove = getBee2History(game, true)[0];
 
     return Boolean(firstMove && firstMove.color === "w" && firstMove.piece === "p" && firstMove.from === "e2" && firstMove.to === "e4");
   }
@@ -1420,6 +1442,7 @@
       || isDevelopingMinorMove(move, botColor)
       || isCastlingMove(move)
       || isCenterPawnMove(move)
+      || move.piece === "p" && detectEndgame(game) && Boolean(findPassedPawn(detectPassedPawns(game, botColor), move.from))
       || move.piece === "k" && detectEndgame(game)
       || isMoveNearEnemyKingWhenWinning(game, move, botColor));
   }
@@ -1543,6 +1566,12 @@
   }
 
   function rejectMoveIfViolatesLowerLevels(game, move, botColor) {
+    return cacheBee2Move(game, move, botColor, "rejections", function () {
+      return computeBee2MoveRejection(game, move, botColor);
+    });
+  }
+
+  function computeBee2MoveRejection(game, move, botColor) {
     if (!move) {
       return true;
     }
@@ -1554,6 +1583,12 @@
 
     if (isMoveCheckmateAfter(game, move)) {
       return false;
+    }
+
+    if (playMove(game, move)) {
+      let drawn;
+      try { drawn = game.in_draw(); } finally { game.undo(); }
+      if (drawn) { return false; }
     }
 
     if (moveAllowsOpponentMateInOne(game, move, botColor)) {
@@ -1568,9 +1603,9 @@
       return true;
     }
 
-    const materialEmergencies = detectMaterialEmergencyFallback(game, botColor);
-
-    if (materialEmergencies.length && !isDirectRecaptureCandidate(game, move, botColor) && !handlesMaterialEmergencyFallback(move, materialEmergencies[0])) {
+    // Quân đang bị công có thể được bảo vệ bằng nước khác hoặc được bù bằng quân ăn được.
+    // Kiểm tra nước bắt hợp lệ, thay vì bắt buộc di chuyển đúng quân bị công.
+    if (getBee2MaterialFloor(game, move, botColor) < getMaterialBalance(game, botColor) - 40) {
       return true;
     }
 
@@ -1609,12 +1644,12 @@
     return false;
   }
 
-  function getBee2CandidateMoves(game, botColor) {
+  function getBee2CandidateMoves(game, botColor, suppliedMoves) {
     if (game.turn && game.turn() !== botColor) {
       return [];
     }
 
-    const legalMoves = game.moves({ verbose: true });
+    const legalMoves = suppliedMoves || game.moves({ verbose: true });
     const safeMoves = legalMoves.filter(function (move) {
       return !rejectMoveIfViolatesLowerLevels(game, move, botColor);
     });
@@ -1678,6 +1713,12 @@
   }
 
   function moveAllowsOpponentMateInOne(game, move, botColor) {
+    return cacheBee2Move(game, move, botColor, "mateRisks", function () {
+      return computeBee2MateRisk(game, move, botColor);
+    });
+  }
+
+  function computeBee2MateRisk(game, move, botColor) {
     if (isMoveCheckmateAfter(game, move)) {
       return false;
     }
@@ -1687,9 +1728,8 @@
       return true;
     }
 
-    const allowsMate = opponentHasImmediateMateMove(game, botColor);
-    game.undo();
-    return allowsMate;
+    try { return opponentHasImmediateMateMove(game, botColor); }
+    finally { game.undo(); }
   }
 
   function getBee2Pieces(game, color) {
@@ -1739,7 +1779,8 @@
         return false;
       }
 
-      return (PIECE_VALUES[reply.piece] || 0) <= attackerValue + 120;
+      return evaluateBee2SimpleExchangeAfterMove(game, reply, botColor).safe &&
+        !moveAllowsOpponentMateInOne(game, reply, botColor);
     });
   }
 
@@ -1805,6 +1846,12 @@
   }
 
   function evaluateBee2BasicTacticRiskAfterMove(game, move, botColor) {
+    return cacheBee2Move(game, move, botColor, "tacticRisks", function () {
+      return computeBee2BasicTacticRisk(game, move, botColor);
+    });
+  }
+
+  function computeBee2BasicTacticRisk(game, move, botColor) {
     if (!move || isMoveCheckmateAfter(game, move)) {
       return { exposes: false, reason: "", penalty: 0, reject: false };
     }
@@ -1816,9 +1863,6 @@
       return { exposes: false, reason: "", penalty: 0, reject: false };
     }
 
-    const beforeSliderKeys = new Set(getBee2SliderAttackDetails(game, opponentColor, botColor).map(function (detail) {
-      return detail.key;
-    }));
     let worst = { exposes: false, reason: "", penalty: 0, reject: false };
 
     game.moves({ verbose: true }).forEach(function (reply) {
@@ -1835,13 +1879,14 @@
       if (attacker && attacker.color === opponentColor) {
         const attackerValue = PIECE_VALUES[attacker.type] || 0;
         const targets = getBee2TargetsAttackedByPiece(game, reply.to, botColor);
-        const nonKingTargets = targets.filter(function (target) { return target.piece.type !== "k"; });
-        if (targets.length >= 2 && nonKingTargets.length && !canBee2AnswerTacticByCapturing(game, botColor, reply.to, attackerValue)) {
-          const target = nonKingTargets[0];
-          const reason = ["b", "r", "q"].includes(attacker.type) && targets.some(function (item) { return item.piece.type === "k"; })
-            ? "ALLOWS_SKEWER"
-            : "ALLOWS_FORK";
-          const risk = makeBee2BasicTacticRisk(reason, target.value);
+        const nonKingTargets = targets.filter(function (target) {
+          return target.piece.type !== "k" && (target.value > attackerValue + 40 ||
+            !getAttackersOfSquare(game, target.square, botColor).length);
+        });
+        const checksKing = targets.some(function (item) { return item.piece.type === "k"; });
+        if (nonKingTargets.length >= (checksKing ? 1 : 2) && !canBee2AnswerTacticByCapturing(game, botColor, reply.to, attackerValue)) {
+          const target = nonKingTargets[nonKingTargets.length - 1];
+          const risk = makeBee2BasicTacticRisk("ALLOWS_FORK", target.value);
           if (risk.penalty > worst.penalty) {
             worst = risk;
           }
@@ -1849,16 +1894,15 @@
       }
 
       if (worst.penalty < 4800) {
-        getBee2SliderAttackDetails(game, opponentColor, botColor).forEach(function (detail) {
-          if (beforeSliderKeys.has(detail.key) || detail.victimValue < PIECE_VALUES.r || canBee2AnswerTacticByCapturing(game, botColor, detail.attackerSquare, PIECE_VALUES[detail.attackerPiece.type] || 0)) {
-            return;
-          }
-
-          const reason = detail.attackerSquare === reply.to ? "ALLOWS_SKEWER" : "ALLOWS_DISCOVERED_ATTACK";
-          const risk = makeBee2BasicTacticRisk(reason, detail.victimValue);
-          if (risk.penalty > worst.penalty) {
-            worst = risk;
-          }
+        getBee2Pieces(game, opponentColor).forEach(function (item) {
+          if (!isSlidingPiece(item.piece)) { return; }
+          getLineTargetsFromSlider(game, item.square, opponentColor).forEach(function (line) {
+            if (line.length < 2 || line[0].piece.color !== botColor || line[1].piece.color !== botColor ||
+              line[0].piece.type !== "k" || getPieceValue(line[1].piece) < PIECE_VALUES.n ||
+              canBee2AnswerTacticByCapturing(game, botColor, item.square, getPieceValue(item.piece))) { return; }
+            const risk = makeBee2BasicTacticRisk("ALLOWS_SKEWER", getPieceValue(line[1].piece));
+            if (risk.penalty > worst.penalty) { worst = risk; }
+          });
         });
       }
 
@@ -2050,13 +2094,19 @@
   }
 
   function getCheapestCaptureToSquare(game, square) {
-    const captures = game.moves({ verbose: true }).filter(function (move) {
-      return move.to === square && Boolean(move.captured);
+    // Giữ thứ tự quân/rẽ nhánh của chess.js; chỉ sinh nước hợp lệ cho quân có thể ăn ô này.
+    const attackers = getBee2Pieces(game, game.turn()).filter(function (item) {
+      return doesPieceAttackSquare(game, item.square, square);
     }).sort(function (a, b) {
-      return (PIECE_VALUES[a.piece] || 0) - (PIECE_VALUES[b.piece] || 0);
+      return getPieceValue(a.piece) - getPieceValue(b.piece);
     });
-
-    return captures.length ? captures[0] : null;
+    for (const item of attackers) {
+      const capture = game.moves({ square: item.square, verbose: true }).find(function (move) {
+        return move.to === square && Boolean(move.captured);
+      });
+      if (capture) { return capture; }
+    }
+    return null;
   }
 
   function getMoveSortKey(move) {
@@ -2075,7 +2125,26 @@
     });
   }
 
+  // Một chuỗi bắt cùng ô, dùng quân ăn hợp lệ rẻ nhất và quyền dừng đổi quân.
+  // Không tìm nước yên hay tổ hợp khác ô; số quân giảm ở mỗi lần gọi tiếp.
+  function getBee2SwapGain(game, square) {
+    if (game.game_over()) { return 0; }
+    const capture = getCheapestCaptureToSquare(game, square);
+    if (!capture) { return 0; }
+    const gain = (PIECE_VALUES[capture.captured] || 0) +
+      (capture.promotion ? PIECE_VALUES[capture.promotion] - PIECE_VALUES.p : 0);
+    playMove(game, capture);
+    try { return Math.max(0, gain - getBee2SwapGain(game, capture.to)); }
+    finally { game.undo(); }
+  }
+
   function evaluateBee2SimpleExchangeAfterMove(game, move, botColor) {
+    return cacheBee2Move(game, move, botColor, "exchanges", function () {
+      return computeBee2Exchange(game, move, botColor);
+    });
+  }
+
+  function computeBee2Exchange(game, move, botColor) {
     if (!move) {
       return {
         safe: false,
@@ -2084,8 +2153,7 @@
       };
     }
 
-    const capturedValue = PIECE_VALUES[move.captured] || 0;
-    const movingValue = PIECE_VALUES[move.piece] || 0;
+    const before = getMaterialBalance(game, botColor);
     const appliedMove = playMove(game, move);
 
     if (!appliedMove) {
@@ -2105,55 +2173,42 @@
         };
       }
 
-      const movedPiece = game.get(move.to);
-      if (!movedPiece || movedPiece.color !== botColor || movedPiece.type === "k") {
-        return {
-          safe: true,
-          score: capturedValue,
-          reason: "NO_MOVED_PIECE_RISK"
-        };
-      }
-
-      const opponentCaptures = findLegalCapturesToSquare(game, move.to);
-      if (!opponentCaptures.length) {
-        return {
-          safe: true,
-          score: capturedValue,
-          reason: "NO_OPPONENT_RECAPTURE"
-        };
-      }
-
-      let worstScore = capturedValue;
-      let worstReason = "";
+      let worstScore = getMaterialBalance(game, botColor) - before;
+      const opponentCaptures = game.game_over() ? [] : game.moves({ verbose: true }).filter(function (reply) {
+        return reply.captured && (reply.to === move.to || reply.flags.includes("e") &&
+          reply.to[0] + reply.from[1] === move.to);
+      });
       opponentCaptures.forEach(function (reply) {
-        const attackerValue = PIECE_VALUES[reply.piece] || 0;
-        let score = capturedValue - movingValue;
-        const replyApplied = playMove(game, reply);
-
-        if (replyApplied) {
-          try {
-            if (findLegalCapturesToSquare(game, move.to).length) {
-              score += attackerValue;
-            }
-          } finally {
-            game.undo();
-          }
-        }
-
-        if (score < worstScore) {
-          worstScore = score;
-          worstReason = "OPPONENT_RECAPTURE";
-        }
+        playMove(game, reply);
+        try { worstScore = Math.min(worstScore, getMaterialBalance(game, botColor) - before + getBee2SwapGain(game, reply.to)); }
+        finally { game.undo(); }
       });
 
       return {
         safe: worstScore >= -40,
         score: worstScore,
-        reason: worstScore >= -40 ? "EXCHANGE_OK" : worstReason || "BAD_EXCHANGE"
+        reason: worstScore >= -40 ? "EXCHANGE_OK" : "OPPONENT_RECAPTURE"
       };
     } finally {
       game.undo();
     }
+  }
+
+  function getBee2MaterialFloor(game, move, botColor) {
+    return cacheBee2Move(game, move, botColor, "materialFloors", function () {
+      if (!playMove(game, move)) { return -999999; }
+      try {
+        let floor = getMaterialBalance(game, botColor);
+        if (game.game_over()) { return floor; }
+        for (const reply of game.moves({ verbose: true })) {
+          if (!reply.captured && !reply.promotion) { continue; }
+          playMove(game, reply);
+          try { floor = Math.min(floor, getMaterialBalance(game, botColor) + getBee2SwapGain(game, reply.to)); }
+          finally { game.undo(); }
+        }
+        return floor;
+      } finally { game.undo(); }
+    });
   }
 
   function evaluateCaptureSequenceLite(game, move, botColor) {
@@ -2188,16 +2243,7 @@
     }
 
     const capturedValue = PIECE_VALUES[move.captured] || 0;
-    const movingValue = PIECE_VALUES[move.piece] || 0;
-    const appliedMove = playMove(game, move);
-
-    if (!appliedMove) {
-      return null;
-    }
-
-    const recaptureLikely = getAttackersOfSquare(game, move.to, oppositeColor(botColor)).length > 0;
-    const materialScore = recaptureLikely ? capturedValue - movingValue : capturedValue;
-    game.undo();
+    const materialScore = evaluateBee2SimpleExchangeAfterMove(game, move, botColor).score;
 
     if (capturedValue >= PIECE_VALUES.n && materialScore >= 0) {
       return capturedValue * 10 + materialScore;
@@ -2219,19 +2265,7 @@
       return true;
     }
 
-    const capturedValue = PIECE_VALUES[move.captured] || 0;
-    const movingValue = PIECE_VALUES[move.piece] || 0;
-    const appliedMove = playMove(game, move);
-
-    if (!appliedMove) {
-      return true;
-    }
-
-    const clearlyLoses = getAttackersOfSquare(game, move.to, oppositeColor(botColor)).some(function (attacker) {
-      return attacker.value < movingValue && capturedValue < movingValue;
-    });
-    game.undo();
-    return clearlyLoses;
+    return !evaluateBee2SimpleExchangeAfterMove(game, move, botColor).safe;
   }
 
   function findDirectRecaptureMove(game, botColor, candidateMoves) {
@@ -2325,6 +2359,7 @@
   }
 
   function opponentHasImmediateMateMove(game, botColor) {
+    if (game.game_over()) { return false; }
     if (game.turn && game.turn() !== oppositeColor(botColor)) {
       return false;
     }
@@ -3521,6 +3556,87 @@
     return Math.max(-180, Math.min(180, score));
   }
 
+  function getBee2QuietProgress(game, square, botColor) {
+    const piece = game.get(square);
+    if (!piece) { return [0, 0, 0, 0]; }
+    const center = ["d4", "e4", "d5", "e5"].filter(function (target) {
+      return doesPieceAttackSquare(game, square, target);
+    }).length;
+    const openFile = piece.type === "r" && isOpenOrSemiOpenFileForColor(game, coordsFromSquare(square).file, botColor) ? 1 : 0;
+    let pawnPlan = 0;
+    if (piece.type === "p") {
+      pawnPlan = getBee2Pieces(game, botColor).filter(function (item) {
+        return item.piece.type === "p" && doesPieceAttackSquare(game, square, item.square);
+      }).length;
+      const front = getForwardSquare(square, botColor), blocker = front && game.get(front);
+      if (blocker && blocker.type === "p" && blocker.color !== botColor) { pawnPlan++; }
+      if (findPassedPawn(detectPassedPawns(game, botColor), square)) {
+        pawnPlan += botColor === "w" ? Number(square[1]) : 9 - Number(square[1]);
+      }
+    }
+    const fields = game.fen().split(" ");
+    fields[1] = botColor; fields[3] = "-";
+    const probe = game.turn() === botColor ? game : createBee2GameClone(game, fields.join(" "));
+    let opportunity = 0;
+    if (probe) {
+      probe.moves({ square: square, verbose: true }).forEach(function (capture) {
+        if (!capture.captured) { return; }
+        const gain = evaluateBee2SimpleExchangeAfterMove(probe, capture, botColor).score;
+        opportunity = Math.max(opportunity, Math.min(PIECE_VALUES[capture.captured] || 0, gain));
+      });
+    }
+    return [opportunity, center, openFile, pawnPlan];
+  }
+
+  // Chỉ phân hạng nước yên trung cuộc đồng điểm; giữ mọi ưu tiên an toàn/chiến thuật.
+  // Dùng phần tiến triển tăng thêm, không thưởng lặp lại một ô/cột đã có sẵn.
+  function rankBee2QuietPlans(game, botColor, scoredMoves, context, allowEndgame) {
+    if (scoredMoves.length < 2 || (context.isEndgame && !allowEndgame) ||
+      (!allowEndgame && isOpeningDevelopmentPhase(game, botColor)) ||
+      isGameCheck(game) || scoredMoves[0].score <= -500) { return; }
+    const tied = scoredMoves.filter(function (item) { return item.score === scoredMoves[0].score; });
+    if (tied.length < 2 || tied.some(function (item) {
+      return item.move.captured || isCheckMove(item.move) || isPromotionMove(item.move);
+    }) || detectUnderdefendedUnits(game, botColor).length || detectImportantPawnUnderAttack(game, botColor).length) { return; }
+    const before = new Map();
+    const ownHistory = getBee2History(game, true).filter(function (move) { return move.color === botColor; });
+    const lastOwn = ownHistory[ownHistory.length - 1];
+    let terminal = false;
+    let plans = tied.map(function (item, index) {
+      const move = item.move;
+      if (!before.has(move.from)) { before.set(move.from, getBee2QuietProgress(game, move.from, botColor)); }
+      const previous = before.get(move.from);
+      if (!playMove(game, move)) { return { item: item, index: index, progress: [0, 0, 0, 0] }; }
+      try {
+        if (game.game_over()) { terminal = true; }
+        return { item: item, index: index, reverses: lastOwn && !lastOwn.captured && !lastOwn.promotion &&
+          !isCheckMove(lastOwn) && lastOwn.from === move.to && lastOwn.to === move.from,
+        progress: getBee2QuietProgress(game, move.to, botColor).map(function (n, i) {
+          return Math.max(0, n - previous[i]);
+        }) };
+      } finally { game.undo(); }
+    });
+    if (terminal) { return; }
+    // Không hủy nước chuẩn bị vừa đi chỉ để lấy một lợi ích vị trí khác.
+    // Vẫn giữ nước quay lại nếu có đe dọa ăn quân mới hoặc không có tiến triển thay thế.
+    const continuations = plans.filter(function (plan) {
+      return (!plan.reverses || plan.progress[0] > 0) && plan.progress.some(function (n) { return n > 0; });
+    });
+    if (continuations.length) { plans = continuations; }
+    plans.sort(function (a, b) {
+      for (let i = 0; i < a.progress.length; i++) {
+        if (a.progress[i] !== b.progress[i]) { return b.progress[i] - a.progress[i]; }
+      }
+      return a.index - b.index;
+    });
+    const best = plans[0];
+    if (best.progress.some(function (n) { return n > 0; })) {
+      scoredMoves.splice(scoredMoves.indexOf(best.item), 1);
+      scoredMoves.unshift(best.item);
+      return best.item.move;
+    }
+  }
+
   function evaluateBee2Move(game, move, botColor, context) {
     if (rejectMoveIfViolatesLowerLevels(game, move, botColor)) {
       return -999999;
@@ -3681,12 +3797,242 @@
     return scoredDefenses.length ? scoredDefenses[0].move : null;
   }
 
-  function chooseBee2Move(game, botColor) {
-    activeBee2VisionCache = createBee2VisionCache(game);
+  // Hình học chỉ mở bước xác minh: từng đáp trả phải còn một nước ăn giữ được lãi.
+  // Chỉ xét đòn đôi/ghim/xiên hiện có và bắt/bắt lại, không mở cây nước yên.
+  function findBee2VerifiedTactic(game, botColor, candidates) {
+    const before = getMaterialBalance(game, botColor);
+    const directGain = candidates.reduce(function (gain, move) {
+      return Math.max(gain, getBee2MaterialFloor(game, move, botColor) - before);
+    }, 0);
+    let best = null, bestGain = directGain + 40;
+    for (const move of candidates) {
+      playMove(game, move);
+      try {
+        const targets = getValuableTargetsAttackedByPiece(game, move.to, botColor);
+        const checksKing = targets.some(function (target) { return target.piece.type === "k"; });
+        const fork = targets.filter(function (target) { return target.piece.type !== "k"; }).length >= (checksKing ? 1 : 2);
+        const lineTactic = getLineTargetsFromSlider(game, move.to, botColor).some(function (line) {
+          return line.length >= 2 && line[0].piece.color !== botColor && line[1].piece.color !== botColor &&
+            (line[0].piece.type === "k" || line[1].piece.type === "k" || getPieceValue(line[1].piece) > getPieceValue(line[0].piece));
+        });
+        if (!fork && !lineTactic) { continue; }
+        let gain = Infinity;
+        for (const reply of game.moves({ verbose: true })) {
+          playMove(game, reply);
+          try {
+            if (game.game_over()) { gain = Math.min(gain, 0); break; }
+            let response = getMaterialBalance(game, botColor) - before;
+            for (const capture of game.moves({ verbose: true })) {
+              if (!capture.captured || moveAllowsOpponentMateInOne(game, capture, botColor)) { continue; }
+              playMove(game, capture);
+              let drawn;
+              try { drawn = game.in_draw(); } finally { game.undo(); }
+              if (!drawn) { response = Math.max(response, getBee2MaterialFloor(game, capture, botColor) - before); }
+            }
+            gain = Math.min(gain, response);
+          } finally { game.undo(); }
+          if (gain <= bestGain) { break; }
+        }
+        if (Number.isFinite(gain) && gain > bestGain) { best = move; bestGain = gain; }
+      } finally { game.undo(); }
+    }
+    return best;
+  }
+
+  function getBee2RepetitionCounts(game) {
+    const history = getBee2History(game, true);
+    const limit = Math.min(history.length, Number(game.fen().split(" ")[4]));
+    const counts = new Map();
+    let undone = 0;
+    try {
+      while (true) {
+        const key = game.fen().split(" ").slice(0, 4).join(" ");
+        counts.set(key, (counts.get(key) || 0) + 1);
+        if (undone >= limit || !game.undo()) { break; }
+        undone++;
+      }
+    } finally {
+      history.slice(history.length - undone).forEach(function (move) { playMove(game, move); });
+    }
+    return counts;
+  }
+
+  function getBee2DrawChoice(game, move, botColor, counts) {
+    return cacheBee2Move(game, move, botColor, "drawChoices", function () {
+      playMove(game, move);
+      try {
+        const result = { draw: game.in_draw(), replyDraw: false };
+        if (game.game_over() || move.piece === "p" || move.captured) { return result; }
+        const repeated = counts && Array.from(counts.values()).some(function (n) { return n >= 2; });
+        const fiftySoon = Number(game.fen().split(" ")[4]) >= 99;
+        if (!repeated && !fiftySoon) { return result; }
+        for (const reply of game.moves({ verbose: true })) {
+          if (reply.piece === "p" || reply.captured || reply.san.includes("#")) { continue; }
+          playMove(game, reply);
+          try {
+            const fields = game.fen().split(" ");
+            result.replyDraw = Number(fields[4]) >= 100 || Boolean(counts && counts.get(fields.slice(0, 4).join(" ")) >= 2);
+          } finally { game.undo(); }
+          if (result.replyDraw) { break; }
+        }
+        return result;
+      } finally { game.undo(); }
+    });
+  }
+
+  // Cùng một tập hợp an toàn cho giải chiếu, khai cuộc, kế hoạch và fallback.
+  function filterBee2RootMoves(game, moves, botColor) {
+    const kingSafe = moves.filter(function (move) { return !moveAllowsOpponentMateInOne(game, move, botColor); });
+    let pool = kingSafe.length ? kingSafe : moves;
+    const balance = getMaterialBalance(game, botColor);
+    const noDrop = pool.filter(function (move) { return getBee2MaterialFloor(game, move, botColor) >= balance - 40; });
+    if (noDrop.length) { pool = noDrop; }
+    else {
+      // Khi mất quân là bắt buộc, không để điểm kế hoạch chọn mất Hậu thay vì một Tốt.
+      const bestFloor = Math.max.apply(null, pool.map(function (move) { return getBee2MaterialFloor(game, move, botColor); }));
+      pool = pool.filter(function (move) { return getBee2MaterialFloor(game, move, botColor) >= bestFloor - 40; });
+    }
+    const counts = balance > 0 && Number(game.fen().split(" ")[4]) >= 6 ? getBee2RepetitionCounts(game) : null;
+    const rows = pool.map(function (move) { return { move: move, state: getBee2DrawChoice(game, move, botColor, counts) }; });
+    const draws = rows.filter(function (row) { return row.state.draw; });
+    const continuations = rows.filter(function (row) {
+      return !row.state.draw && !(balance > 0 && row.state.replyDraw) &&
+        !rejectMoveIfViolatesLowerLevels(game, row.move, botColor) &&
+        getBee2MaterialFloor(game, row.move, botColor) >= balance - 40;
+    });
+    if (draws.length && (!continuations.length || balance < 0 && !continuations.some(function (row) {
+      return getBee2MaterialFloor(game, row.move, botColor) > 0;
+    }))) { return draws.map(function (row) { return row.move; }); }
+    if (balance > 0 && continuations.length) {
+      return rows.filter(function (row) { return !row.state.draw && !row.state.replyDraw; })
+        .map(function (row) { return row.move; });
+    }
+    return pool;
+  }
+
+  // Vùng Vua đối thủ còn đi được với thế che chắn hiện tại; Vua đó không chặn tia chiếu.
+  function getBee2KingCage(game, botColor) {
+    const enemyKing = findKingSquare(game, oppositeColor(botColor));
+    const pieces = getBee2Pieces(game, botColor), blocked = new Set(pieces.map(function (item) { return item.square; }));
+    const attacked = new Set();
+    for (let rank = 0; rank < 8; rank++) {
+      for (let file = 0; file < 8; file++) {
+        const square = squareFromCoords(file, rank);
+        if (pieces.some(function (item) {
+          return doesVirtualPieceAttackSquare(game, item.piece, item.square, square, [enemyKing]);
+        })) { attacked.add(square); }
+      }
+    }
+    const region = new Set([enemyKing]), queue = [enemyKing];
+    for (let i = 0; i < queue.length; i++) {
+      getAdjacentSquares(queue[i]).forEach(function (square) {
+        if (!region.has(square) && !blocked.has(square) && !attacked.has(square)) {
+          region.add(square); queue.push(square);
+        }
+      });
+    }
+    return region.size;
+  }
+
+  function chooseBee2EndgameGoal(game, botColor, legalMoves, context) {
+    if (!context.isEndgame || context.materialBalance < 0) { return null; }
+    const before = context.materialBalance;
+    const urgent = context.opponentPassedPawns.filter(function (pawn) { return pawn.promotionDistance <= 2; });
+    const captures = legalMoves.filter(function (move) {
+      return move.captured === "p" && urgent.some(function (pawn) { return move.to === pawn.square; });
+    }).sort(function (a, b) { return getBee2MaterialFloor(game, b, botColor) - getBee2MaterialFloor(game, a, botColor); });
+    if (captures.length) { return captures[0]; }
+
+    // Phong cấp ngay hoặc chứng minh: sau mọi đáp trả vẫn phong an toàn ở lượt kế.
+    let promotion = null, promotionFloor = before + PIECE_VALUES.r - PIECE_VALUES.p - 1;
+    for (const move of legalMoves) {
+      const pawn = move.piece === "p" && findPassedPawn(context.botPassedPawns, move.from);
+      if (!pawn || pawn.promotionDistance > 2) { continue; }
+      let floor = Infinity;
+      if (move.promotion) {
+        floor = getBee2MaterialFloor(game, move, botColor);
+      } else {
+        playMove(game, move);
+        try {
+          if (game.game_over()) { floor = -Infinity; }
+          for (const reply of game.moves({ verbose: true })) {
+            if (floor <= promotionFloor) { break; }
+            playMove(game, reply);
+            try {
+              let best = -Infinity;
+              if (!game.game_over()) {
+                game.moves({ square: move.to, verbose: true }).forEach(function (next) {
+                  if (!next.promotion || moveAllowsOpponentMateInOne(game, next, botColor)) { return; }
+                  playMove(game, next);
+                  let drawn;
+                  try { drawn = game.in_draw(); } finally { game.undo(); }
+                  if (!drawn) { best = Math.max(best, getBee2MaterialFloor(game, next, botColor)); }
+                });
+              }
+              floor = Math.min(floor, best);
+            } finally { game.undo(); }
+          }
+        } finally { game.undo(); }
+      }
+      if (Number.isFinite(floor) && floor > promotionFloor) { promotion = move; promotionFloor = floor; }
+    }
+    if (promotion) { return promotion; }
+
+    const enemyPieces = getBee2Pieces(game, oppositeColor(botColor)).filter(function (item) { return item.piece.type !== "k"; });
+    const ownPieces = getBee2Pieces(game, botColor);
+    if (!enemyPieces.length && ownPieces.some(function (item) { return item.piece.type === "q" || item.piece.type === "r"; })) {
+      const cageBefore = getBee2KingCage(game, botColor);
+      const distanceBefore = getDistance(findKingSquare(game, botColor), findKingSquare(game, oppositeColor(botColor)));
+      const ownKingCoords = coordsFromSquare(findKingSquare(game, botColor));
+      const enemyKingCoords = coordsFromSquare(findKingSquare(game, oppositeColor(botColor)));
+      const rankGap = Math.abs(ownKingCoords.rank - enemyKingCoords.rank);
+      const fileGap = Math.abs(ownKingCoords.file - enemyKingCoords.file);
+      const holdOpposition = ((enemyKingCoords.rank === 0 || enemyKingCoords.rank === 7) && rankGap === 2 && fileGap <= 1) ||
+        ((enemyKingCoords.file === 0 || enemyKingCoords.file === 7) && fileGap === 2 && rankGap <= 1);
+      const plans = [];
+      for (const move of legalMoves) {
+        playMove(game, move);
+        try {
+          if (game.in_draw()) { continue; }
+          const replies = game.moves({ verbose: true });
+          if (!replies.length) { continue; }
+          const king = findKingSquare(game, botColor);
+          plans.push({ move: move, cage: getBee2KingCage(game, botColor), kingDistance: getDistance(king, findKingSquare(game, oppositeColor(botColor))), distance: Math.max.apply(null, replies.map(function (reply) {
+            return getDistance(king, reply.to);
+          })) });
+        } finally { game.undo(); }
+      }
+      // Khi da ep Vua vao mot hang/cot bien, giu vach ngan va dua Vua minh toi.
+      plans.forEach(function (plan) {
+        plan.tempo = holdOpposition && plan.move.piece !== "k" && plan.cage <= cageBefore;
+        plan.approach = !holdOpposition && cageBefore <= 8 && plan.cage <= cageBefore && plan.move.piece === "k" &&
+          plan.kingDistance < distanceBefore;
+      });
+      plans.sort(function (a, b) {
+        return Number(b.tempo) - Number(a.tempo) || Number(b.approach) - Number(a.approach) || a.cage - b.cage ||
+          a.kingDistance - b.kingDistance || a.distance - b.distance ||
+          (getMoveSortKey(a.move) < getMoveSortKey(b.move) ? -1 : 1);
+      });
+      if (plans.length) { return plans[0].move; }
+    }
+
+    // Tàn cuộc Xe: không để bộ lọc "ý đồ" giấu nước tạo áp lực/chuẩn bị Tốt an toàn.
+    if (!urgent.length && !ownPieces.some(function (item) { return item.piece.type === "q"; }) &&
+      ownPieces.some(function (item) { return item.piece.type === "r"; })) {
+      const quiet = legalMoves.filter(function (move) {
+        return move.piece !== "k" && !move.captured && !isCheckMove(move) && !move.promotion;
+      }).map(function (move) { return { move: move, score: 0 }; }).sort(compareScoredBee2Moves);
+      return rankBee2QuietPlans(game, botColor, quiet, context, true) || null;
+    }
+    return null;
+  }
+
+  function chooseBee2Move(game, botColor, suppliedCache) {
+    if (game.game_over() || game.turn() !== botColor) { return null; }
+    activeBee2VisionCache = suppliedCache || createBee2VisionCache(game);
     try {
       const context = buildBee2Context(game, botColor);
-      const legalMoves = game.turn && game.turn() === botColor ? game.moves({ verbose: true }) : [];
-      const candidateMoves = getBee2CandidateMoves(game, botColor);
+      let legalMoves = game.moves({ verbose: true });
 
       if (!legalMoves.length) {
         return null;
@@ -3697,6 +4043,9 @@
       if (immediateMateMove) {
         return immediateMateMove;
       }
+
+      legalMoves = filterBee2RootMoves(game, legalMoves, botColor);
+      const candidateMoves = getBee2CandidateMoves(game, botColor, legalMoves);
 
       const checkResponseMove = chooseBestCheckResponse(game, botColor, legalMoves);
 
@@ -3714,6 +4063,12 @@
         return chooseLeastBadLegalBee2Move(game, botColor, legalMoves);
       }
 
+      const tacticalCandidates = legalMoves.filter(function (move) {
+        return !rejectMoveIfViolatesLowerLevels(game, move, botColor);
+      });
+      const verifiedTactic = findBee2VerifiedTactic(game, botColor, tacticalCandidates);
+      if (verifiedTactic) { return verifiedTactic; }
+
       const directRecaptureMove = findDirectRecaptureMove(game, botColor, candidateMoves);
 
       if (directRecaptureMove) {
@@ -3726,6 +4081,8 @@
         return recoveryMove;
       }
 
+    const endgameGoal = chooseBee2EndgameGoal(game, botColor, tacticalCandidates, context);
+    if (endgameGoal) { return endgameGoal; }
     if (isRuyLopezPosition(game, botColor) || isRuyLopezBa4Continuation(game, botColor)) {
       const strictRuyMove = chooseStrictIchessOpeningMove(game, botColor, candidateMoves);
 
@@ -3772,6 +4129,7 @@
         score: evaluateBee2Move(game, move, botColor, context)
       };
     }).sort(compareScoredBee2Moves);
+    rankBee2QuietPlans(game, botColor, allScoredMoves, context);
     const scoredMoves = allScoredMoves.filter(function (item) {
       return item.score > 0;
     });
@@ -3788,6 +4146,140 @@
     } finally {
       activeBee2VisionCache = null;
     }
+  }
+
+  // Chi xac nhan mate bang cac nuoc chieu hop le; moi nhanh phong thu phai thua.
+  function hasBee2ForcingMate(game, attacker, checksLeft, suppliedMoves) {
+    if (game.game_over()) { return game.in_checkmate() && game.turn() !== attacker; }
+    if (checksLeft <= 0) { return false; }
+    const checks = (suppliedMoves || game.moves({ verbose: true })).filter(function (move) {
+      return /[+#]/.test(move.san);
+    }).sort(function (a, b) {
+      return Number(b.san.includes("#")) - Number(a.san.includes("#")) ||
+        Number(Boolean(b.captured)) - Number(Boolean(a.captured));
+    });
+    for (const check of checks) {
+      playMove(game, check);
+      try {
+        if (game.in_checkmate()) { return true; }
+        if (checksLeft === 1 || game.in_draw()) { continue; }
+        let forced = true;
+        const defenses = game.moves({ verbose: true });
+        for (const defense of defenses) {
+          playMove(game, defense);
+          try {
+            if (!hasBee2ForcingMate(game, attacker, checksLeft - 1)) { forced = false; break; }
+          } finally { game.undo(); }
+        }
+        if (forced && defenses.length) { return true; }
+      } finally { game.undo(); }
+    }
+    return false;
+  }
+
+  // Tot di yen vua tan cong Hau vua cat nguoi bao ve quan: thu moi cach cuu hop le.
+  function hasBee2QuietDefenderTrap(game, botColor, balance, replies) {
+    const queen = getBee2Pieces(game, botColor).find(function (item) { return item.piece.type === "q"; });
+    if (!queen) { return false; }
+    const enemy = oppositeColor(botColor), target = coordsFromSquare(queen.square);
+    const pushes = replies.filter(function (reply) {
+      const to = coordsFromSquare(reply.to);
+      return reply.piece === "p" && !reply.captured && !reply.promotion && !isCheckMove(reply) &&
+        Math.abs(to.file - target.file) === 1 && target.rank - to.rank === (enemy === "w" ? 1 : -1);
+    });
+    for (const push of pushes) {
+      playMove(game, push);
+      try {
+        const exposed = getBee2Pieces(game, botColor).filter(function (item) {
+          return ["n", "b", "r"].includes(item.piece.type) &&
+            getAttackersOfSquare(game, item.square, enemy).length &&
+            !getAttackersOfSquare(game, item.square, botColor).length;
+        });
+        if (!exposed.length) { continue; }
+        let rescued = false;
+        for (const response of game.moves({ verbose: true })) {
+          if (response.san.includes("#")) { rescued = true; break; }
+          playMove(game, response);
+          let drawn;
+          try { drawn = game.in_draw(); } finally { game.undo(); }
+          if (drawn || getBee2MaterialFloor(game, response, botColor) >= balance - 40) {
+            rescued = true; break;
+          }
+        }
+        // Vat chat khong duoc cam mot don thi Hau dan den mate bat buoc.
+        if (!rescued && !hasBee2ForcingMate(game, botColor, 2)) { return exposed.map(function (item) { return item.square; }); }
+      } finally { game.undo(); }
+    }
+    return false;
+  }
+
+  function getBee2ForcingSafetyRisk(game, move, botColor, balance) {
+    playMove(game, move);
+    try {
+      if (game.game_over()) { return { mate: false, defender: false }; }
+      const replies = game.moves({ verbose: true });
+      if (hasBee2ForcingMate(game, oppositeColor(botColor), 3, replies)) {
+        return { mate: true, defender: false };
+      }
+      return { mate: false, defender: hasBee2QuietDefenderTrap(game, botColor, balance, replies) };
+    } finally { game.undo(); }
+  }
+
+  // Bao ve moi nhanh public, ke ca fallback; khong thay thu tu chon nuoc khi khong co loi da chung minh.
+  function chooseBee2GuardedMove(game, botColor) {
+    const cache = createBee2VisionCache(game);
+    const preferred = chooseBee2Move(game, botColor, cache);
+    if (!preferred || preferred.san.includes("#")) { return preferred; }
+    activeBee2VisionCache = cache;
+    try {
+      const balance = getMaterialBalance(game, botColor), risks = new Map();
+      const risk = function (move) {
+        const key = getMoveSortKey(move);
+        if (!risks.has(key)) { risks.set(key, getBee2ForcingSafetyRisk(game, move, botColor, balance)); }
+        return risks.get(key);
+      };
+      const originalRisk = risk(preferred);
+      if (!originalRisk.mate && !originalRisk.defender) { return preferred; }
+      const all = game.moves({ verbose: true }), pool = filterBee2RootMoves(game, all, botColor);
+      const context = buildBee2Context(game, botColor);
+      const ordered = pool.map(function (move) {
+        let addresses = false;
+        if (originalRisk.defender) {
+          playMove(game, move);
+          try {
+            addresses = originalRisk.defender.every(function (square) {
+              return move.from === square || getAttackersOfSquare(game, square, botColor).some(function (unit) {
+                return unit.piece.type !== "q";
+              });
+            });
+          } finally { game.undo(); }
+        }
+        return { move: move, addresses: addresses, score: evaluateBee2Move(game, move, botColor, context) };
+      }).sort(function (a, b) {
+        return Number(b.addresses) - Number(a.addresses) || compareScoredBee2Moves(a, b);
+      });
+      let mateSafe = null;
+      for (const item of ordered) {
+        const threat = risk(item.move);
+        if (!threat.mate) {
+          if (!mateSafe) { mateSafe = item.move; }
+          if (!threat.defender) { return item.move; }
+        }
+      }
+      // Neu can thiet, uu tien tranh mate hon giu vat chat trong tap cu.
+      if (originalRisk.mate && !mateSafe) {
+        const extra = all.filter(function (move) {
+          return !pool.some(function (candidate) { return getMoveSortKey(candidate) === getMoveSortKey(move); }) &&
+            !moveAllowsOpponentMateInOne(game, move, botColor);
+        }).map(function (move) { return { move: move, floor: getBee2MaterialFloor(game, move, botColor) }; });
+        extra.sort(function (a, b) { return b.floor - a.floor; });
+        for (const item of extra) {
+          const threat = risk(item.move);
+          if (!threat.mate) { mateSafe = item.move; break; }
+        }
+      }
+      return originalRisk.mate && mateSafe ? mateSafe : preferred;
+    } finally { activeBee2VisionCache = null; }
   }
 
   function classifyMaterialAdvantage(game, botColor) {
@@ -3852,8 +4344,7 @@
   }
 
   function getProjectedBalanceAfterTrade(game, move, botColor, tradeInfo) {
-    const movingValue = PIECE_VALUES[move.piece] || 0;
-    return getMaterialBalance(game, botColor) + tradeInfo.capturedValue - (tradeInfo.recaptureLikely ? movingValue : 0);
+    return getMaterialBalance(game, botColor) + evaluateBee2SimpleExchangeAfterMove(game, move, botColor).score;
   }
 
   function evaluateTradeWhenAhead(game, move, botColor, advantageState) {
@@ -4203,7 +4694,7 @@
     findBestSafeCapture: findBestSafeCapture,
     findImmediateMaterialRecoveryMove: findImmediateMaterialRecoveryMove,
     evaluateBee2Move: evaluateBee2Move,
-    chooseBee2Move: chooseBee2Move,
+    chooseBee2Move: chooseBee2GuardedMove,
     chooseAdvantageConversionMove: chooseAdvantageConversionMove,
     chooseEndgamePlanMove: chooseEndgamePlanMove,
     buildBee2Context: buildBee2Context
