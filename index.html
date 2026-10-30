@@ -183,16 +183,31 @@
           </div>
         </div>
         <div class="controls">
+          <div id="onlineBackendStatusPanel" class="online-backend-status-panel hidden" aria-live="polite" aria-atomic="true">
+            <strong id="onlineBackendStatusText"></strong>
+            <span id="onlineBackendStatusHint"></span>
+            <button id="onlineBackendRetryButton" type="button">Thử lại</button>
+          </div>
           <button id="undoButton" type="button">Hoàn tác</button>
           <button id="redoButton" type="button">Làm lại</button>
           <button id="onlineResignButton" class="online-only hidden" type="button">Chịu thua</button>
           <button id="onlineTableInfoButton" class="online-only hidden" type="button">Thông tin bàn</button>
           <button id="onlineDrawButton" class="online-only hidden" type="button">Cầu hòa</button>
+          <div id="onlineTakebackOfferPanel" class="online-takeback-offer-panel hidden" aria-live="polite" aria-atomic="true">
+            <span id="onlineTakebackOfferText"></span>
+            <small id="onlineTakebackOfferHint"></small>
+            <div class="online-takeback-offer-actions">
+              <button id="onlineTakebackAcceptButton" type="button">Đồng ý</button>
+              <button id="onlineTakebackDeclineButton" type="button">Từ chối</button>
+              <button id="onlineTakebackCancelButton" type="button">Hủy yêu cầu</button>
+            </div>
+          </div>
           <div id="onlineDrawOfferPanel" class="online-draw-offer-panel hidden" aria-live="polite">
             <span id="onlineDrawOfferText">Đối thủ đề nghị hòa</span>
             <div class="online-draw-offer-actions">
               <button id="onlineDrawAcceptButton" type="button">Chấp nhận</button>
               <button id="onlineDrawDeclineButton" type="button">Từ chối</button>
+              <button id="onlineDrawCancelButton" type="button">Hủy yêu cầu</button>
             </div>
           </div>
           <div id="onlineRematchOfferPanel" class="online-rematch-offer-panel hidden" aria-live="polite">

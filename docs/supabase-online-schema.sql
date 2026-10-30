@@ -1,4 +1,6 @@
 -- IChess online multiplayer Supabase schema.
+-- Takeback V2: apply docs/online-takeback-migration.sql LAST after this baseline.
+-- Do not reapply baseline policies over V2. See docs/online-takeback-v2.md for rollout/QA.
 -- Public beta baseline. Review and tighten RLS/Auth/RPC before production use.
 -- Phase: ONLINE-TIME-CONTROL-SCHEMA-1
 

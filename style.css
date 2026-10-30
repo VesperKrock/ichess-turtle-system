@@ -1501,6 +1501,7 @@ body.dark-theme .online-time-proposal-actions button:disabled {
   opacity: 1;
 }
 
+.online-takeback-offer-panel,
 .online-draw-offer-panel,
 .online-rematch-offer-panel {
   width: 100%;
@@ -1519,11 +1520,18 @@ body.dark-theme .online-time-proposal-actions button:disabled {
   font-weight: 700;
 }
 
+.online-takeback-offer-panel.hidden,
 .online-draw-offer-panel.hidden,
 .online-rematch-offer-panel.hidden {
   display: none;
 }
 
+.online-takeback-offer-actions button.hidden,
+.online-draw-offer-actions button.hidden {
+  display: none;
+}
+
+.online-takeback-offer-actions,
 .online-draw-offer-actions,
 .online-rematch-offer-actions {
   display: flex;
@@ -1532,6 +1540,7 @@ body.dark-theme .online-time-proposal-actions button:disabled {
   justify-content: stretch;
 }
 
+.online-takeback-offer-actions button,
 .online-draw-offer-actions button,
 .online-rematch-offer-actions button {
   flex: 1 1 96px;
@@ -1541,10 +1550,36 @@ body.dark-theme .online-time-proposal-actions button:disabled {
   font-size: 13px;
 }
 
+body.dark-theme .online-takeback-offer-panel,
 body.dark-theme .online-draw-offer-panel,
 body.dark-theme .online-rematch-offer-panel {
   background: rgba(30, 41, 59, 0.94);
   border-color: rgba(96, 165, 250, 0.28);
+}
+
+.online-backend-status-panel {
+  grid-column: 1 / -1;
+  order: 0;
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid #b45309;
+  border-radius: 6px;
+  color: var(--text-color);
+  background: var(--panel-bg);
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.online-backend-status-panel.hidden {
+  display: none;
+}
+
+#board[aria-disabled="true"] .square {
+  cursor: not-allowed;
 }
 
 #board {
@@ -2385,6 +2420,7 @@ body.dark-theme .settings-popover-button:hover {
   grid-column: span 2;
 }
 
+.controls--online #onlineTakebackOfferPanel,
 .controls--online #onlineDrawOfferPanel {
   order: 6;
   grid-column: 1 / -1;

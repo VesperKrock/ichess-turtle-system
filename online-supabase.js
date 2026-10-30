@@ -285,141 +285,6 @@
     return Boolean(snapshot && snapshot.whiteClientId && snapshot.blackClientId);
   }
 
-  function isTimedControl(timeControl) {
-    return timeControl && (timeControl.type === "increment" || timeControl.type === "delay");
-  }
-
-  function getClockAnchorMs(snapshot) {
-    const timestamp = snapshot && (snapshot.lastClockUpdateAt || snapshot.clockStartedAt);
-    const parsed = timestamp ? Date.parse(timestamp) : NaN;
-    return Number.isFinite(parsed) ? parsed : Date.now();
-  }
-
-  function getClockElapsedMs(snapshot, nowMs) {
-    return Math.max(0, nowMs - getClockAnchorMs(snapshot));
-  }
-
-  function getSnapshotTimeMs(snapshot, side) {
-    const value = side === "black" ? snapshot && snapshot.blackTimeMs : snapshot && snapshot.whiteTimeMs;
-    const number = Number(value);
-    return Number.isFinite(number) ? Math.max(0, number) : 0;
-  }
-
-  function getDisplayTimeMs(snapshot, side, nowMs) {
-    if (!snapshot || snapshot.status !== ROOM_STATUSES.ACTIVE || !snapshot.gameStarted ||
-        snapshot.clockRunningSide !== side || !isTimedControl(snapshot.timeControl)) {
-      return getSnapshotTimeMs(snapshot, side);
-    }
-
-    const elapsedMs = getClockElapsedMs(snapshot, nowMs || Date.now());
-    if (snapshot.timeControl.type === "delay") {
-      if (getSnapshotTimeMs(snapshot, side) <= 0) {
-        return Math.max(0, snapshot.timeControl.delaySeconds * 1000 - elapsedMs);
-      }
-      const spentMs = Math.max(0, elapsedMs - snapshot.timeControl.delaySeconds * 1000);
-      return Math.max(0, getSnapshotTimeMs(snapshot, side) - spentMs);
-    }
-
-    return Math.max(0, getSnapshotTimeMs(snapshot, side) - elapsedMs);
-  }
-
-  function getPersistedClockTimeMs(snapshot, side, nowMs) {
-    if (!snapshot || snapshot.status !== ROOM_STATUSES.ACTIVE || !snapshot.gameStarted ||
-        snapshot.clockRunningSide !== side || !isTimedControl(snapshot.timeControl)) {
-      return getSnapshotTimeMs(snapshot, side);
-    }
-
-    const elapsedMs = getClockElapsedMs(snapshot, nowMs || Date.now());
-    if (snapshot.timeControl.type === "delay") {
-      const spentMs = Math.max(0, elapsedMs - snapshot.timeControl.delaySeconds * 1000);
-      return Math.max(0, getSnapshotTimeMs(snapshot, side) - spentMs);
-    }
-
-    return Math.max(0, getSnapshotTimeMs(snapshot, side) - elapsedMs);
-  }
-
-  function buildRunningClockFields(snapshot, runningSide, nowIso) {
-    if (!snapshot || !isTimedControl(snapshot.timeControl)) {
-      return {
-        clock_running_side: null,
-        clock_started_at: null,
-        last_clock_update_at: null,
-        flagged_side: null
-      };
-    }
-
-    const baseMs = snapshot.timeControl.baseMinutes * 60 * 1000;
-    return {
-      white_time_ms: Number.isFinite(Number(snapshot.whiteTimeMs)) ? Math.max(0, Number(snapshot.whiteTimeMs)) : baseMs,
-      black_time_ms: Number.isFinite(Number(snapshot.blackTimeMs)) ? Math.max(0, Number(snapshot.blackTimeMs)) : baseMs,
-      clock_running_side: runningSide || snapshot.sideToMove || "white",
-      clock_started_at: nowIso,
-      last_clock_update_at: nowIso,
-      flagged_side: null
-    };
-  }
-
-  function buildMoveClockFields(snapshot, movedSide, nextSide, nowIso) {
-    if (!snapshot || !isTimedControl(snapshot.timeControl)) {
-      return {
-        clock_running_side: null,
-        clock_started_at: null,
-        last_clock_update_at: null
-      };
-    }
-
-    const nowMs = Date.parse(nowIso);
-    const elapsedMs = getClockElapsedMs(snapshot, nowMs);
-    let whiteTime = getSnapshotTimeMs(snapshot, "white");
-    let blackTime = getSnapshotTimeMs(snapshot, "black");
-    let movedTime = movedSide === "black" ? blackTime : whiteTime;
-    let timedOut = false;
-
-    if (snapshot.timeControl.type === "delay") {
-      const delayMs = snapshot.timeControl.delaySeconds * 1000;
-      const spentMs = Math.max(0, elapsedMs - delayMs);
-      movedTime = Math.max(0, movedTime - spentMs);
-      timedOut = getSnapshotTimeMs(snapshot, movedSide) <= 0 ? elapsedMs >= delayMs : spentMs >= getSnapshotTimeMs(snapshot, movedSide);
-    } else {
-      movedTime = Math.max(0, movedTime - elapsedMs);
-      timedOut = movedTime <= 0;
-    }
-
-    if (movedSide === "black") {
-      blackTime = movedTime;
-    } else {
-      whiteTime = movedTime;
-    }
-    const updates = {
-      white_time_ms: whiteTime,
-      black_time_ms: blackTime,
-      clock_started_at: nowIso,
-      last_clock_update_at: nowIso
-    };
-
-    if (timedOut) {
-      updates.clock_running_side = null;
-      updates.flagged_side = movedSide;
-      updates.status = ROOM_STATUSES.FINISHED;
-      updates.result = movedSide === "white" ? "black-win" : "white-win";
-      updates.result_reason = "timeout";
-      return updates;
-    }
-
-    if (snapshot.timeControl.type === "increment") {
-      const bonusMs = snapshot.timeControl.incrementSeconds * 1000;
-      if (movedSide === "black") {
-        updates.black_time_ms = blackTime + bonusMs;
-      } else {
-        updates.white_time_ms = whiteTime + bonusMs;
-      }
-    }
-
-    updates.clock_running_side = nextSide;
-    updates.flagged_side = null;
-    return updates;
-  }
-
   function getStatusLabel(row) {
     const status = row && row.status;
     const now = Date.now();
@@ -502,6 +367,10 @@
       clockStartedAt: row.clock_started_at || null,
       lastClockUpdateAt: row.last_clock_update_at || null,
       flaggedSide: row.flagged_side || null,
+      historyRevision: Number(row.history_revision) || 0,
+      version: Number(row.version) || 1,
+      canonicalFen: row.canonical_fen || null,
+      delayConsumedMs: Number(row.delay_consumed_ms) || 0,
       timeControlLabel: timeControlLabel,
       timeLabel: timeControlLabel,
       proposedTimeControlType: row.proposed_time_control_type || null,
@@ -559,10 +428,15 @@
       return null;
     }
 
-    // Supabase adapter with room state, ready/start, and minimal move sync.
+    // Supabase lifecycle + authoritative RPC actions and canonical history sync.
     const clientId = getOnlineClientId();
     const listeners = [];
     const moveListeners = [];
+    const canonicalListeners = [];
+    let canonicalBundle = null;
+    let roomEpoch = 0;
+    let syncInFlight = null;
+    let syncRequired = false;
     const seenMoveIds = {};
     let currentRoomCode = null;
     let currentRoomSnapshot = null;
@@ -576,16 +450,257 @@
     let lastSeenMovePly = 0;
     let currentMoveGameNumber = 1;
     let pendingMoveSubmit = false;
-    let pendingGameFinish = false;
+    const connectionListeners = [];
+    let connection = { phase: "unchecked", reason: null };
+    let contractVerified = false;
+    let contractCheck = null;
+    let contractGeneration = 0;
+    let contractVerifiedAt = 0;
+    let recoveryRoomCode = null;
+    let transientFailures = 0;
+    let nextBackgroundAttemptAt = 0;
+
+    function connectionError(reason, code) {
+      const error = new Error(code || reason);
+      error.reason = reason;
+      return error;
+    }
+
+    function isContractError(error) {
+      return Boolean(error && (error.reason === "db-contract-mismatch" || error.status === 404 ||
+        ["PGRST202", "PGRST203", "PGRST204", "PGRST205", "42883", "42P01", "42703"].indexOf(error.code) >= 0));
+    }
+
+    function setConnection(phase, reason) {
+      if (connection.phase === phase && connection.reason === (reason || null)) return;
+      connection = { phase: phase, reason: reason || null };
+      connectionListeners.slice().forEach(function (callback) { callback(Object.assign({}, connection)); });
+    }
+
+    function positionVerified() {
+      return Boolean(connection.phase === "ready" && !syncRequired && canonicalBundle && currentRoomSnapshot &&
+        canonicalBundle.room.room_code === currentRoomCode && canonicalBundle.room.version === currentRoomSnapshot.version);
+    }
+
+    function requireReady() {
+      if (!positionVerified()) throw connectionError(connection.phase === "schema-mismatch" ? "db-contract-mismatch" : "online-sync-required");
+    }
+
+    function failConnection(error) {
+      syncRequired = true;
+      clearReadyStartTimers();
+      if (isContractError(error)) {
+        contractVerified = false;
+        contractGeneration += 1;
+        contractCheck = null;
+        stopRoomListener();
+        setConnection("schema-mismatch", "db-contract-mismatch");
+      } else {
+        contractVerified = false;
+        transientFailures += 1;
+        nextBackgroundAttemptAt = Date.now() + Math.min(30000, 3000 * Math.pow(2, transientFailures - 1));
+        setConnection("offline", "online-sync-required");
+      }
+      emitSnapshot();
+      return connectionError(connection.reason, isContractError(error) ? "online-db-contract-unavailable" : "online-connection-unavailable");
+    }
+
+    async function rpc(name, args) {
+      const response = await client.rpc(name, args);
+      if (response.error) throw Object.assign({}, response.error, { status: response.status || response.error.status });
+      return response.data;
+    }
+
+    async function verifyContract(force) {
+      if (contractVerified && !force && Date.now() - contractVerifiedAt < 30000) return;
+      if (connection.phase === "schema-mismatch" && !force) throw connectionError("db-contract-mismatch");
+      if (contractCheck) return contractCheck;
+      const generation = ++contractGeneration;
+      if (!contractVerified || force) {
+        syncRequired = true;
+        setConnection("checking");
+      }
+      const check = (async function () {
+        // Null room can never match the non-null PK: both probes leave game data untouched.
+        const empty = await rpc("online_snapshot", { p_room_code: null });
+        if (empty !== null) throw connectionError("db-contract-mismatch", "incompatible-snapshot-probe");
+        const action = await rpc("online_action", { p_room_code: null, p_client_id: null, p_action: "contract-check", p_args: {} });
+        if (!action || action.ok !== false || action.reason !== "room-not-found") throw connectionError("db-contract-mismatch", "incompatible-action-probe");
+        if (generation !== contractGeneration) throw connectionError("online-sync-required");
+        contractVerified = true;
+        contractVerifiedAt = Date.now();
+        setConnection("ready");
+      })();
+      contractCheck = check;
+      try { await check; }
+      catch (error) { throw failConnection(error); }
+      finally { if (contractCheck === check) contractCheck = null; }
+    }
+
+    function backgroundSync() {
+      if (connection.phase === "schema-mismatch" || transientFailures >= 3 || Date.now() < nextBackgroundAttemptAt) return;
+      // Error remains visible via connection state. No raw URL/token/error logging or duplicate loops.
+      syncCanonical().catch(function () {});
+    }
+
+    function validateCanonical(bundle) {
+      const r = bundle && bundle.room;
+      const invalid = !r || r.room_code !== currentRoomCode || !Array.isArray(bundle.moves) || !Array.isArray(bundle.offers) ||
+        !Number.isFinite(Date.parse(bundle.server_now)) || !Number.isSafeInteger(r.version) || r.version < 1 ||
+        !Number.isSafeInteger(r.history_revision) || r.history_revision < 0 || !Number.isSafeInteger(r.move_count) || r.move_count < 0 ||
+        !Number.isSafeInteger(r.game_number) || r.game_number < 1 || typeof r.game_started !== "boolean" ||
+        ["waiting", "active", "finished", "abandoned"].indexOf(r.status) < 0 ||
+        ["white", "black"].indexOf(r.side_to_move) < 0 || typeof r.canonical_fen !== "string" || r.canonical_fen.split(" ").length !== 6 ||
+        r.canonical_fen.split(" ")[1] !== (r.side_to_move === "white" ? "w" : "b") ||
+        ["none", "increment", "delay"].indexOf(r.time_control_type) < 0 || !Number.isSafeInteger(r.delay_consumed_ms) || r.delay_consumed_ms < 0 ||
+        ["base_minutes", "increment_seconds", "delay_seconds"].some(function (key) { return !Number.isSafeInteger(r[key]) || r[key] < 0; }) ||
+        ["white_time_ms", "black_time_ms"].some(function (key) { return r[key] !== null && (!Number.isSafeInteger(r[key]) || r[key] < 0); }) ||
+        [null, "white", "black"].indexOf(r.clock_running_side) < 0 ||
+        r.last_clock_update_at !== null && !Number.isFinite(Date.parse(r.last_clock_update_at));
+      if (invalid) throw connectionError("db-contract-mismatch", "incompatible-canonical-snapshot");
+      if (bundle.offers.some(function (offer) {
+        return !offer || typeof offer.id !== "string" || offer.game_number !== r.game_number ||
+          ["takeback", "draw"].indexOf(offer.kind) < 0 || ["pending", "accepted", "declined", "cancelled", "expired"].indexOf(offer.status) < 0 ||
+          !Number.isFinite(Date.parse(offer.created_at)) || !Number.isFinite(Date.parse(offer.expires_at));
+      })) throw connectionError("db-contract-mismatch", "incompatible-offer-snapshot");
+      const rows = bundle.moves;
+      const ids = new Set();
+      if (rows.length !== r.move_count || rows.some(function (row, index) {
+        if (!row || typeof row.id !== "string" || ids.has(row.id)) return true;
+        ids.add(row.id);
+        return row.ply !== index + 1 || row.game_number !== r.game_number || row.room_code !== r.room_code ||
+          !/^[a-h][1-8]$/.test(row.from_square) || !/^[a-h][1-8]$/.test(row.to_square) ||
+          typeof row.fen_before !== "string" || typeof row.fen_after !== "string" ||
+          (index > 0 && row.fen_before !== rows[index - 1].fen_after);
+      }) || (rows.length ? rows[rows.length - 1].id !== r.last_move_id || rows[rows.length - 1].fen_after !== r.canonical_fen : r.last_move_id !== null)) {
+        throw connectionError("db-contract-mismatch", "inconsistent-canonical-history");
+      }
+    }
+
+    function cloneCurrentSnapshot() {
+      return currentRoomSnapshot ? Object.assign({}, currentRoomSnapshot, {
+        syncRequired: syncRequired, moveSubmitPending: pendingMoveSubmit,
+        positionVerified: positionVerified(), isMyTurn: positionVerified() && currentRoomSnapshot.isMyTurn,
+        connectionPhase: connection.phase
+      }) : null;
+    }
 
     function emitSnapshot() {
       if (currentRoomSnapshot) {
         currentRoomSnapshot = updateSnapshotStatusLabel(currentRoomSnapshot);
       }
-      const snapshot = currentRoomSnapshot ? Object.assign({}, currentRoomSnapshot) : null;
+      const snapshot = cloneCurrentSnapshot();
       listeners.slice().forEach(function (callback) {
         callback(snapshot);
       });
+    }
+
+    function applyCanonical(bundle, epoch) {
+      if (epoch !== roomEpoch || connection.phase === "schema-mismatch") return false;
+      validateCanonical(bundle);
+      if (currentRoomSnapshot && Number(bundle.room.version) < currentRoomSnapshot.version) return false;
+      if (canonicalBundle && Number(bundle.room.version) === Number(canonicalBundle.room.version) &&
+          Date.parse(bundle.server_now) < Date.parse(canonicalBundle.server_now)) return false;
+      const rows = bundle.moves;
+      syncRequired = false;
+      transientFailures = 0;
+      nextBackgroundAttemptAt = 0;
+      setConnection("ready");
+      clearMoveTracking();
+      currentMoveGameNumber = bundle.room.game_number;
+      rows.forEach(markMoveSeen);
+      canonicalBundle = bundle;
+      currentRoomSnapshot = getRoomSnapshotFromRow(bundle.room, clientId);
+      currentRoomSnapshot.offers = bundle.offers || [];
+      currentRoomSnapshot.clientId = clientId;
+      // Presentation only. All eligibility, elapsed time and refunds are decided by DB.
+      currentRoomSnapshot.serverTimeOffsetMs = Date.parse(bundle.server_now) + (Number(bundle.roundTripMs) || 0) / 2 - Date.now();
+      currentRoomSnapshot.pendingOffer = currentRoomSnapshot.offers.find(function (offer) { return offer.status === "pending"; }) || null;
+      canonicalListeners.slice().forEach(function (callback) { callback(bundle); });
+      scheduleReadyStartTimers();
+      emitSnapshot();
+      return true;
+    }
+
+    async function syncCanonical() {
+      if (!currentRoomCode) return null;
+      if (connection.phase === "schema-mismatch") throw connectionError("db-contract-mismatch");
+      if (syncInFlight) return syncInFlight;
+      const epoch = roomEpoch;
+      const roomCode = currentRoomCode;
+      const sentAt = Date.now();
+      const promise = (async function () {
+        await verifyContract(false);
+        const bundle = await rpc("online_snapshot", { p_room_code: roomCode });
+        if (epoch !== roomEpoch) return null;
+        if (!bundle) throw connectionError("online-sync-required", "room-not-found");
+        bundle.roundTripMs = Date.now() - sentAt;
+        applyCanonical(bundle, epoch);
+        return cloneCurrentSnapshot();
+      })();
+      syncInFlight = promise;
+      try { return await promise; }
+      catch (error) {
+        if (epoch === roomEpoch) throw failConnection(error);
+        throw connectionError("online-sync-required");
+      } finally { if (syncInFlight === promise) syncInFlight = null; }
+    }
+
+    async function runAction(action, args) {
+      if (!currentRoomCode || !currentRoomSnapshot) return { ok: false, reason: "not-seated" };
+      if (!positionVerified()) return { ok: false, reason: connection.phase === "schema-mismatch" ? "db-contract-mismatch" : "online-sync-required" };
+      const epoch = roomEpoch;
+      const baseline = currentRoomSnapshot;
+      try {
+        const result = await rpc("online_action", {
+          p_room_code: currentRoomCode, p_client_id: clientId, p_action: action,
+          p_args: Object.assign({ game: baseline.gameNumber, revision: baseline.historyRevision, ply: baseline.moveCount }, args || {})
+        });
+        if (!result || typeof result.ok !== "boolean") throw connectionError("db-contract-mismatch", "incompatible-action-response");
+        if (result.ok && (!result.snapshot || !result.snapshot.room)) throw connectionError("db-contract-mismatch", "missing-action-snapshot");
+        if (result.ok && action === "move") {
+          const header = result.snapshot.room;
+          const rows = result.snapshot.moves;
+          const last = Array.isArray(rows) && rows[rows.length - 1];
+          if (header.game_number !== baseline.gameNumber || header.move_count !== baseline.moveCount + 1 ||
+              header.history_revision !== baseline.historyRevision + 1 || !last || last.from_square !== args.from ||
+              last.to_square !== args.to || (last.promotion || null) !== (args.promotion || null)) {
+            throw connectionError("db-contract-mismatch", "unconfirmed-move-response");
+          }
+        }
+        if (epoch !== roomEpoch || connection.phase === "schema-mismatch") return { ok: false, reason: "online-sync-required" };
+        if (result.snapshot) applyCanonical(result.snapshot, epoch);
+        else await syncCanonical();
+        return Object.assign({ backend: BACKEND_PROVIDER }, result);
+      } catch (error) {
+        if (epoch === roomEpoch) failConnection(error);
+        if (connection.phase !== "schema-mismatch") {
+          try { await syncCanonical(); } catch (_) { /* bounded background retry/manual Retry */ }
+        }
+        if (canonicalBundle && epoch === roomEpoch) canonicalListeners.slice().forEach(function (callback) { callback(canonicalBundle); });
+        return { ok: false, reason: connection.phase === "schema-mismatch" ? "db-contract-mismatch" : "network-error" };
+      }
+    }
+
+    async function retryConnection() {
+      transientFailures = 0;
+      nextBackgroundAttemptAt = 0;
+      await verifyContract(true);
+      if (currentRoomCode) {
+        await syncCanonical();
+        const code = currentRoomCode;
+        listenToRoom(code, true);
+        scheduleReadyStartTimers();
+      } else if (recoveryRoomCode) {
+        return restoreRoom(recoveryRoomCode);
+      }
+      return cloneCurrentSnapshot();
+    }
+
+    function offerAction(kind, verb, id) {
+      const pending = currentRoomSnapshot && currentRoomSnapshot.pendingOffer;
+      const requestId = id || pending && pending.kind === kind && pending.id;
+      return runAction(kind + "-" + verb, { id: requestId || window.crypto.randomUUID() });
     }
 
     function clearMoveTracking() {
@@ -606,6 +721,8 @@
     }
 
     function setCurrentRoomFromRow(row) {
+      if (currentRoomSnapshot && row && row.room_code === currentRoomSnapshot.roomCode &&
+          Number(row.version) < currentRoomSnapshot.version) return currentRoomSnapshot;
       currentRoomSnapshot = getRoomSnapshotFromRow(row, clientId);
       if (currentRoomSnapshot) {
         if (currentRoomSnapshot.localSide && currentRoomSnapshot.status !== ROOM_STATUSES.ABANDONED) {
@@ -617,7 +734,7 @@
       }
       scheduleReadyStartTimers();
       emitSnapshot();
-      return currentRoomSnapshot ? Object.assign({}, currentRoomSnapshot) : null;
+      return cloneCurrentSnapshot();
     }
 
     function stopRoomListener() {
@@ -687,7 +804,7 @@
       }
 
       const snapshot = currentRoomSnapshot;
-      if (!snapshot || snapshot.status !== ROOM_STATUSES.ACTIVE || snapshot.gameStarted) {
+      if (!positionVerified() || !snapshot || snapshot.status !== ROOM_STATUSES.ACTIVE || snapshot.gameStarted) {
         clearReadyStartTimers();
         return;
       }
@@ -695,7 +812,7 @@
       scheduleStatusTicks();
 
       if (!isLocalReady(snapshot) && snapshot.readyDeadlineAt) {
-        const readyDelay = Math.max(0, Date.parse(snapshot.readyDeadlineAt) - Date.now());
+        const readyDelay = Math.max(0, Date.parse(snapshot.readyDeadlineAt) - Date.now() - (Number(snapshot.serverTimeOffsetMs) || 0));
         readyTimer = setTimeout(function () {
           markReady().catch(function (error) {
             console.warn("Supabase auto-ready failed:", error);
@@ -710,7 +827,7 @@
       }
 
       if (snapshot.startCountdownAt) {
-        const countdownDelay = Math.max(0, Date.parse(snapshot.startCountdownAt) + COUNTDOWN_SECONDS * 1000 - Date.now());
+        const countdownDelay = Math.max(0, Date.parse(snapshot.startCountdownAt) + COUNTDOWN_SECONDS * 1000 - Date.now() - (Number(snapshot.serverTimeOffsetMs) || 0));
         countdownTimer = setTimeout(function () {
           finishStartCountdown().catch(function (error) {
             console.warn("Supabase game start failed:", error);
@@ -727,33 +844,30 @@
     }
 
     async function refreshCurrentRoomSnapshot() {
-      if (!currentRoomCode) {
-        return null;
-      }
-
-      const row = await fetchRoom(currentRoomCode);
-      return setCurrentRoomFromRow(row);
+      return syncCanonical();
     }
 
     function startRoomPolling() {
-      if (roomPollTimer || !currentRoomCode) {
+      if (roomPollTimer || !currentRoomCode || connection.phase === "schema-mismatch") {
         return;
       }
 
       roomPollTimer = setInterval(function () {
-        refreshCurrentRoomSnapshot().catch(function (error) {
-          console.warn("Supabase room snapshot refresh failed:", error);
-        });
+        backgroundSync();
       }, 3000);
     }
 
-    function listenToRoom(roomCode) {
+    function listenToRoom(roomCode, preserveCanonical) {
       stopRoomListener();
       currentRoomCode = roomCode;
+      roomEpoch += 1;
+      syncInFlight = null;
+      if (!preserveCanonical) { canonicalBundle = null; syncRequired = true; }
       clearMoveTracking();
       currentMoveGameNumber = 1;
 
       if (typeof client.channel !== "function") {
+        startRoomPolling();
         return;
       }
 
@@ -771,7 +885,7 @@
             return;
           }
 
-          setCurrentRoomFromRow(payload.new);
+          backgroundSync();
         })
         .subscribe(function (status) {
           if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
@@ -787,34 +901,9 @@
       listenToMoves(roomCode);
     }
 
-    function emitMove(moveRow) {
-      moveListeners.slice().forEach(function (callback) {
-        callback(Object.assign({}, moveRow));
-      });
-    }
-
-    function markMoveSeen(moveRow) {
-      if (!moveRow) {
-        return false;
-      }
-
-      const moveId = moveRow.id || moveRow.room_code + "-" + (moveRow.game_number || currentMoveGameNumber) + "-" + moveRow.ply;
-      if (seenMoveIds[moveId]) {
-        return false;
-      }
-
-      seenMoveIds[moveId] = true;
-      lastSeenMovePly = Math.max(lastSeenMovePly, Number(moveRow.ply) || 0);
-      return true;
-    }
-
-    function handleIncomingMove(moveRow) {
-      if (!moveRow || Number(moveRow.game_number || 1) !== currentMoveGameNumber ||
-          moveRow.by_client_id === clientId || !markMoveSeen(moveRow)) {
-        return;
-      }
-
-      emitMove(moveRow);
+    function markMoveSeen(row) {
+      seenMoveIds[row.id] = true;
+      lastSeenMovePly = Math.max(lastSeenMovePly, Number(row.ply) || 0);
     }
 
     function stopMoveListener() {
@@ -832,62 +921,13 @@
       }
     }
 
-    async function fetchNewMoves() {
-      if (!currentRoomCode) {
-        return [];
-      }
-
-      const response = await client
-        .from("online_moves")
-        .select("*")
-        .eq("room_code", currentRoomCode)
-        .eq("game_number", currentMoveGameNumber)
-        .gt("ply", lastSeenMovePly)
-        .order("ply", { ascending: true });
-
-      if (response.error) {
-        throw response.error;
-      }
-
-      return response.data || [];
-    }
-
-    async function fetchMovesForRoom(roomCode, gameNumber) {
-      const normalizedRoomCode = normalizeRoomCode(roomCode || currentRoomCode);
-      const targetGameNumber = Number(gameNumber || currentMoveGameNumber || 1) || 1;
-
-      if (!normalizedRoomCode) {
-        return [];
-      }
-
-      const response = await client
-        .from("online_moves")
-        .select("*")
-        .eq("room_code", normalizedRoomCode)
-        .eq("game_number", targetGameNumber)
-        .order("ply", { ascending: true });
-
-      if (response.error) {
-        throw response.error;
-      }
-
-      return (response.data || []).map(function (row) {
-        markMoveSeen(row);
-        return row;
-      });
-    }
-
     function startMovePolling() {
-      if (movePollTimer || !currentRoomCode) {
+      if (movePollTimer || !currentRoomCode || connection.phase === "schema-mismatch") {
         return;
       }
 
       movePollTimer = setInterval(function () {
-        fetchNewMoves().then(function (rows) {
-          rows.forEach(handleIncomingMove);
-        }).catch(function (error) {
-          console.warn("Supabase move polling failed:", error);
-        });
+        backgroundSync();
       }, 2500);
     }
 
@@ -902,12 +942,12 @@
       moveChannel = client
         .channel("ichess-online-moves-" + roomCode)
         .on("postgres_changes", {
-          event: "INSERT",
+          event: "*",
           schema: "public",
           table: "online_moves",
           filter: "room_code=eq." + roomCode
         }, function (payload) {
-          handleIncomingMove(payload.new);
+          backgroundSync();
         })
         .subscribe(function (status) {
           if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
@@ -933,13 +973,15 @@
         .maybeSingle();
 
       if (response.error) {
-        throw response.error;
+        throw failConnection(response.error);
       }
 
       return response.data || null;
     }
 
     async function createRoom(options) {
+      recoveryRoomCode = null;
+      await verifyContract(false);
       const whiteName = getPlayerName(options);
       const timeControl = normalizeTimeControl(options && options.timeControl);
       const timeControlLabel = timeControl.label || getTimeControlLabel(timeControl);
@@ -950,8 +992,7 @@
         roomCode = generateRoomCode();
         existingRoom = await fetchRoom(roomCode);
 
-        if (!existingRoom ||
-            (existingRoom.status !== ROOM_STATUSES.WAITING && existingRoom.status !== ROOM_STATUSES.ACTIVE)) {
+        if (!existingRoom) {
           break;
         }
 
@@ -1013,7 +1054,7 @@
 
       const response = await client
         .from("online_rooms")
-        .upsert(roomRow, { onConflict: "room_code" })
+        .insert(roomRow)
         .select("*")
         .single();
 
@@ -1022,11 +1063,14 @@
       }
 
       listenToRoom(roomCode);
-      return setCurrentRoomFromRow(response.data || roomRow);
+      setCurrentRoomFromRow(response.data || roomRow);
+      return syncCanonical();
     }
 
     async function restoreRoom(roomCode) {
       const normalizedRoomCode = normalizeRoomCode(roomCode);
+      recoveryRoomCode = normalizedRoomCode;
+      await verifyContract(false);
       const room = await fetchRoom(normalizedRoomCode);
 
       if (!room) {
@@ -1048,11 +1092,14 @@
       }
 
       listenToRoom(normalizedRoomCode);
-      return setCurrentRoomFromRow(room);
+      setCurrentRoomFromRow(room);
+      return syncCanonical();
     }
 
     async function joinRoom(roomCode, options) {
       const normalizedRoomCode = normalizeRoomCode(roomCode);
+      recoveryRoomCode = normalizedRoomCode;
+      await verifyContract(false);
       const playerName = getPlayerName(options);
       const room = await fetchRoom(normalizedRoomCode);
 
@@ -1084,7 +1131,8 @@
 
       if (alreadyWhite || alreadyBlack) {
         listenToRoom(normalizedRoomCode);
-        return setCurrentRoomFromRow(room);
+        setCurrentRoomFromRow(room);
+        return syncCanonical();
       }
 
       if (room.status === ROOM_STATUSES.ABANDONED) {
@@ -1101,35 +1149,11 @@
       }
 
       if (room.status === ROOM_STATUSES.FINISHED && targetSeat) {
-        const updates = {};
-        if (targetSeat === "white") {
-          updates.white_client_id = clientId;
-          updates.white_name = playerName;
-          updates.white_ready = false;
-        } else {
-          updates.black_client_id = clientId;
-          updates.black_name = playerName;
-          updates.black_ready = false;
-        }
-
-        const response = await client
-          .from("online_rooms")
-          .update(updates)
-          .eq("room_code", normalizedRoomCode)
-          .eq("status", ROOM_STATUSES.FINISHED)
-          .is(targetSeat === "white" ? "white_client_id" : "black_client_id", null)
-          .select("*")
-          .maybeSingle();
-
-        if (response.error) {
-          throw response.error;
-        }
-        if (!response.data) {
-          rejectJoin("full", "Online room is full or unavailable.");
-        }
-
+        const response = await client.rpc("online_action", { p_room_code: normalizedRoomCode, p_client_id: clientId,
+          p_action: "join-finished", p_args: { name: playerName } });
+        if (response.error || !response.data || !response.data.ok) rejectJoin("unavailable", "Online room unavailable.");
         listenToRoom(normalizedRoomCode);
-        return setCurrentRoomFromRow(response.data);
+        return syncCanonical();
       }
 
       const isJoinableStatus = room.status === ROOM_STATUSES.WAITING ||
@@ -1180,13 +1204,15 @@
         }
 
       listenToRoom(normalizedRoomCode);
-      return setCurrentRoomFromRow(response.data);
+      setCurrentRoomFromRow(response.data);
+        return syncCanonical();
       }
 
       rejectJoin(room.status === ROOM_STATUSES.FINISHED ? "finished" : "unavailable", "Online room is full or unavailable.");
     }
 
     async function switchSeat(targetColor) {
+      requireReady();
       const snapshot = currentRoomSnapshot;
 
       if (!snapshot || !currentRoomCode || snapshot.status !== ROOM_STATUSES.WAITING ||
@@ -1260,6 +1286,7 @@
     }
 
     async function markReady() {
+      requireReady();
       const snapshot = currentRoomSnapshot;
       const readyField = getLocalReadyField(snapshot);
 
@@ -1281,10 +1308,12 @@
         throw response.error;
       }
 
-      return setCurrentRoomFromRow(response.data);
+      setCurrentRoomFromRow(response.data);
+      return syncCanonical();
     }
 
     async function maybeStartGame() {
+      requireReady();
       const snapshot = currentRoomSnapshot;
 
       if (!snapshot || !currentRoomCode || snapshot.gameStarted || snapshot.startCountdownAt ||
@@ -1311,398 +1340,59 @@
     }
 
     async function finishStartCountdown() {
-      const snapshot = currentRoomSnapshot;
-
-      if (!snapshot || !currentRoomCode || snapshot.gameStarted || !snapshot.startCountdownAt) {
-        return snapshot ? Object.assign({}, snapshot) : null;
-      }
-
-      const nowIso = new Date().toISOString();
-      const response = await client
-        .from("online_rooms")
-        .update(Object.assign({
-          game_started: true,
-          game_started_at: nowIso
-        }, buildRunningClockFields(snapshot, snapshot.sideToMove || "white", nowIso), buildProposalClearFields()))
-        .eq("room_code", currentRoomCode)
-        .eq("game_started", false)
-        .select("*")
-        .maybeSingle();
-
-      if (response.error) {
-        throw response.error;
-      }
-
-      return response.data ? setCurrentRoomFromRow(response.data) : snapshot;
+      return runAction("start");
     }
 
     async function leaveRoom() {
-      const snapshot = currentRoomSnapshot;
       const roomCode = currentRoomCode;
-
+      if (!roomCode || !currentRoomSnapshot || !currentRoomSnapshot.localSide) {
+        stopRoomListener();
+        roomEpoch += 1;
+        currentRoomCode = null;
+        currentRoomSnapshot = null;
+        canonicalBundle = null;
+        syncInFlight = null;
+        if (roomCode) clearRememberedOnlineRoomCode(roomCode);
+        emitSnapshot();
+        return null;
+      }
+      const result = await runAction("leave");
+      if (!result.ok) throw new Error(result.reason || "leave-failed");
       stopRoomListener();
+      roomEpoch += 1;
       currentRoomCode = null;
       currentRoomSnapshot = null;
-      emitSnapshot();
-
-      if (!roomCode) {
-        return null;
-      }
-
-      let latestRoom = null;
-      try {
-        latestRoom = await fetchRoom(roomCode);
-      } catch (error) {
-        console.warn("Supabase room leave refresh failed:", error);
-      }
-
-      const latestSnapshot = latestRoom ? getRoomSnapshotFromRow(latestRoom, clientId) : snapshot;
-      const leavingSide = latestRoom && latestRoom.white_client_id === clientId ? "white" :
-        latestRoom && latestRoom.black_client_id === clientId ? "black" :
-        latestSnapshot && latestSnapshot.localSide ? latestSnapshot.localSide : null;
-
-      if (!latestSnapshot || !leavingSide) {
-        return null;
-      }
-
-      const leavingWhite = leavingSide === "white";
-      const otherSeatOccupied = leavingWhite ? Boolean(latestSnapshot.blackClientId) : Boolean(latestSnapshot.whiteClientId);
-      const updates = {
-        rematch_offer_by_client_id: null,
-        rematch_offer_by_color: null,
-        rematch_offer_at: null,
-        rematch_offer_status: "none"
-      };
-      Object.assign(updates, buildProposalClearFields());
-      Object.assign(updates, buildClockResetFields(latestSnapshot.timeControl || {
-        type: latestSnapshot.timeControlType,
-        baseMinutes: latestSnapshot.baseMinutes,
-        incrementSeconds: latestSnapshot.incrementSeconds,
-        delaySeconds: latestSnapshot.delaySeconds
-      }));
-
-      if (leavingWhite) {
-        updates.white_client_id = null;
-        updates.white_name = WAITING_SEAT_NAME;
-        updates.white_ready = false;
-      } else {
-        updates.black_client_id = null;
-        updates.black_name = WAITING_SEAT_NAME;
-        updates.black_ready = false;
-      }
-
-      if (!otherSeatOccupied) {
-        updates.status = ROOM_STATUSES.ABANDONED;
-        updates.white_ready = false;
-        updates.black_ready = false;
-        updates.ready_deadline_at = null;
-        updates.start_countdown_at = null;
-        updates.game_started = false;
-        updates.game_started_at = null;
-        updates.draw_offer_by_client_id = null;
-        updates.draw_offer_by_color = null;
-        updates.draw_offer_at = null;
-        updates.draw_offer_status = "none";
-      } else if (latestSnapshot.status === ROOM_STATUSES.ACTIVE && latestSnapshot.gameStarted) {
-        updates.status = ROOM_STATUSES.ABANDONED;
-        updates.white_ready = false;
-        updates.black_ready = false;
-        updates.ready_deadline_at = null;
-        updates.start_countdown_at = null;
-        updates.game_started = false;
-        updates.game_started_at = null;
-        updates.draw_offer_by_client_id = null;
-        updates.draw_offer_by_color = null;
-        updates.draw_offer_at = null;
-        updates.draw_offer_status = "none";
-      } else if (latestSnapshot.status === ROOM_STATUSES.ACTIVE) {
-        updates.status = ROOM_STATUSES.WAITING;
-        updates.white_ready = false;
-        updates.black_ready = false;
-        updates.ready_deadline_at = null;
-        updates.start_countdown_at = null;
-        updates.game_started = false;
-        updates.game_started_at = null;
-        updates.draw_offer_by_client_id = null;
-        updates.draw_offer_by_color = null;
-        updates.draw_offer_at = null;
-        updates.draw_offer_status = "none";
-      } else if (latestSnapshot.status === ROOM_STATUSES.FINISHED) {
-        updates.status = ROOM_STATUSES.WAITING;
-        updates.white_ready = false;
-        updates.black_ready = false;
-        updates.ready_deadline_at = null;
-        updates.start_countdown_at = null;
-        updates.game_started = false;
-        updates.game_started_at = null;
-        updates.side_to_move = "white";
-        updates.move_count = 0;
-        updates.last_move_id = null;
-        updates.result = "none";
-        updates.result_reason = null;
-        updates.draw_offer_by_client_id = null;
-        updates.draw_offer_by_color = null;
-        updates.draw_offer_at = null;
-        updates.draw_offer_status = "none";
-        updates.game_number = (Number(latestSnapshot.gameNumber) || 1) + 1;
-      } else {
-        updates.status = latestSnapshot.status;
-      }
-
-      const response = await client
-        .from("online_rooms")
-        .update(updates)
-        .eq("room_code", roomCode)
-        .eq(leavingWhite ? "white_client_id" : "black_client_id", clientId)
-        .select("room_code")
-        .maybeSingle();
-
-      if (response.error) {
-        console.warn("Supabase room leave failed:", response.error);
-      } else if (!response.data) {
-        console.warn("Supabase room leave skipped: seat was already empty.");
-      }
-
+      canonicalBundle = null;
+      syncInFlight = null;
       clearRememberedOnlineRoomCode(roomCode);
+      emitSnapshot();
       return null;
     }
 
-    async function finishGame(resultPayload) {
-      if (!currentRoomCode || !currentRoomSnapshot || !resultPayload) {
-        return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
-      }
-      if (currentRoomSnapshot.status === ROOM_STATUSES.FINISHED) {
-        return { ok: true, backend: BACKEND_PROVIDER, skipped: true, reason: "already-finished" };
-      }
-      if (pendingGameFinish) {
-        return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "pending-finish" };
-      }
-
-      pendingGameFinish = true;
-      try {
-        const nowIso = new Date().toISOString();
-        const nowMs = Date.parse(nowIso);
-        const response = await client
-          .from("online_rooms")
-          .update(Object.assign({
-            status: ROOM_STATUSES.FINISHED,
-            result: resultPayload.result || "draw",
-            result_reason: resultPayload.resultReason || null,
-            white_time_ms: getPersistedClockTimeMs(currentRoomSnapshot, "white", nowMs),
-            black_time_ms: getPersistedClockTimeMs(currentRoomSnapshot, "black", nowMs),
-            clock_running_side: null,
-            clock_started_at: null,
-            last_clock_update_at: nowIso,
-            draw_offer_status: resultPayload.drawOfferStatus || currentRoomSnapshot.drawOfferStatus || "none",
-            rematch_offer_by_client_id: null,
-            rematch_offer_by_color: null,
-            rematch_offer_at: null,
-            rematch_offer_status: "none"
-          }, buildProposalClearFields()))
-          .eq("room_code", currentRoomCode)
-          .neq("status", ROOM_STATUSES.FINISHED)
-          .select("*")
-          .maybeSingle();
-
-        if (response.error) {
-          console.warn("Supabase game finish update failed:", response.error);
-          return { ok: false, backend: BACKEND_PROVIDER, error: response.error };
-        }
-        if (response.data) {
-          setCurrentRoomFromRow(response.data);
-        } else {
-          refreshCurrentRoomSnapshot().catch(function (error) {
-            console.warn("Supabase room snapshot refresh failed:", error);
-          });
-        }
-
-        return { ok: true, backend: BACKEND_PROVIDER };
-      } finally {
-        pendingGameFinish = false;
-      }
+    async function finishGame() {
+      // Move commit also checks terminal state atomically; this is a verified retry.
+      if (pendingMoveSubmit) return { ok: false, reason: "pending-submit" };
+      return runAction("finish");
     }
 
-    async function flagTimeout(flaggedSide) {
-      const side = flaggedSide === "black" ? "black" : flaggedSide === "white" ? "white" : null;
-      if (!side || !currentRoomCode || !currentRoomSnapshot || currentRoomSnapshot.status === ROOM_STATUSES.FINISHED) {
-        return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
-      }
-
-      const nowIso = new Date().toISOString();
-      const nowMs = Date.parse(nowIso);
-      const updateFields = Object.assign({
-        status: ROOM_STATUSES.FINISHED,
-        result: side === "white" ? "black-win" : "white-win",
-        result_reason: "timeout",
-        flagged_side: side,
-        clock_running_side: null,
-        clock_started_at: null,
-        last_clock_update_at: nowIso,
-        white_time_ms: getPersistedClockTimeMs(currentRoomSnapshot, "white", nowMs),
-        black_time_ms: getPersistedClockTimeMs(currentRoomSnapshot, "black", nowMs),
-        rematch_offer_by_client_id: null,
-        rematch_offer_by_color: null,
-        rematch_offer_at: null,
-        rematch_offer_status: "none"
-      }, buildProposalClearFields());
-
-      const response = await client
-        .from("online_rooms")
-        .update(updateFields)
-        .eq("room_code", currentRoomCode)
-        .eq("status", ROOM_STATUSES.ACTIVE)
-        .eq("game_started", true)
-        .is("flagged_side", null)
-        .select("*")
-        .maybeSingle();
-
-      if (response.error) {
-        console.warn("Supabase timeout update failed:", response.error);
-        return { ok: false, backend: BACKEND_PROVIDER, error: response.error };
-      }
-      if (response.data) {
-        setCurrentRoomFromRow(response.data);
-        return { ok: true, backend: BACKEND_PROVIDER };
-      }
-
-      refreshCurrentRoomSnapshot().catch(function (error) {
-        console.warn("Supabase room snapshot refresh failed:", error);
-      });
-      return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
-    }
+    async function flagTimeout() { return runAction("flag"); }
 
     async function offerRematch() {
-      if (!currentRoomCode || !currentRoomSnapshot) {
-        return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
-      }
-      if (currentRoomSnapshot.status !== ROOM_STATUSES.FINISHED) {
-        return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "not-finished" };
-      }
-      if (!currentRoomSnapshot.localSide) {
-        return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "not-seated" };
-      }
-      if (currentRoomSnapshot.hasPendingRematchOffer && currentRoomSnapshot.isRematchOfferFromOpponent) {
-        return acceptRematch();
-      }
-      if (currentRoomSnapshot.hasPendingRematchOffer) {
-        return { ok: true, backend: BACKEND_PROVIDER, skipped: true, reason: "already-pending" };
-      }
-
-      const response = await client
-        .from("online_rooms")
-        .update({
-          rematch_offer_by_client_id: clientId,
-          rematch_offer_by_color: currentRoomSnapshot.localSide,
-          rematch_offer_at: new Date().toISOString(),
-          rematch_offer_status: "pending"
-        })
-        .eq("room_code", currentRoomCode)
-        .eq("status", ROOM_STATUSES.FINISHED)
-        .select("*")
-        .maybeSingle();
-
-      if (response.error) {
-        console.warn("Supabase rematch offer failed:", response.error);
-        return { ok: false, backend: BACKEND_PROVIDER, error: response.error };
-      }
-      if (response.data) {
-        setCurrentRoomFromRow(response.data);
-      }
-
-      return { ok: true, backend: BACKEND_PROVIDER };
+      if (currentRoomSnapshot && currentRoomSnapshot.isRematchOfferFromOpponent) return acceptRematch();
+      return runAction("rematch-offer");
     }
 
     async function acceptRematch() {
-      if (!currentRoomCode || !currentRoomSnapshot || !currentRoomSnapshot.isRematchOfferFromOpponent) {
-        return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
-      }
-      if (!currentRoomSnapshot.whiteClientId || !currentRoomSnapshot.blackClientId) {
-        return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "missing-seat" };
-      }
-
-      const nextGameNumber = (Number(currentRoomSnapshot.gameNumber) || 1) + 1;
-      const rematchClockFields = buildClockResetFields(currentRoomSnapshot.timeControl || {
-        type: currentRoomSnapshot.timeControlType,
-        baseMinutes: currentRoomSnapshot.baseMinutes,
-        incrementSeconds: currentRoomSnapshot.incrementSeconds,
-        delaySeconds: currentRoomSnapshot.delaySeconds
-      });
-      const response = await client
-        .from("online_rooms")
-        .update(Object.assign({
-          status: ROOM_STATUSES.ACTIVE,
-          white_client_id: currentRoomSnapshot.blackClientId,
-          black_client_id: currentRoomSnapshot.whiteClientId,
-          white_name: currentRoomSnapshot.blackName || ANONYMOUS_NAME,
-          black_name: currentRoomSnapshot.whiteName || ANONYMOUS_NAME,
-          white_ready: false,
-          black_ready: false,
-          ready_deadline_at: new Date(Date.now() + READY_SECONDS * 1000).toISOString(),
-          start_countdown_at: null,
-          game_started_at: null,
-          game_started: false,
-          side_to_move: "white",
-          move_count: 0,
-          last_move_id: null,
-          result: "none",
-          result_reason: null,
-          draw_offer_by_client_id: null,
-          draw_offer_by_color: null,
-          draw_offer_at: null,
-          draw_offer_status: "none",
-          rematch_offer_by_client_id: null,
-          rematch_offer_by_color: null,
-          rematch_offer_at: null,
-          rematch_offer_status: "none",
-          game_number: nextGameNumber
-        }, rematchClockFields, buildProposalClearFields()))
-        .eq("room_code", currentRoomCode)
-        .eq("status", ROOM_STATUSES.FINISHED)
-        .eq("rematch_offer_status", "pending")
-        .select("*")
-        .maybeSingle();
-
-      if (response.error) {
-        console.warn("Supabase rematch accept failed:", response.error);
-        return { ok: false, backend: BACKEND_PROVIDER, error: response.error };
-      }
-      if (!response.data) {
-        refreshCurrentRoomSnapshot().catch(function (error) {
-          console.warn("Supabase room snapshot refresh failed:", error);
-        });
-        return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
-      }
-
-      return { ok: true, backend: BACKEND_PROVIDER, snapshot: setCurrentRoomFromRow(response.data) };
+      const result = await runAction("rematch-accept", { offerAt: currentRoomSnapshot && currentRoomSnapshot.rematchOfferAt });
+      return Object.assign({}, result, { snapshot: currentRoomSnapshot });
     }
 
     async function declineRematch() {
-      if (!currentRoomCode || !currentRoomSnapshot || !currentRoomSnapshot.isRematchOfferFromOpponent) {
-        return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
-      }
-
-      const response = await client
-        .from("online_rooms")
-        .update({
-          rematch_offer_status: "declined"
-        })
-        .eq("room_code", currentRoomCode)
-        .eq("rematch_offer_status", "pending")
-        .select("*")
-        .maybeSingle();
-
-      if (response.error) {
-        console.warn("Supabase rematch decline failed:", response.error);
-        return { ok: false, backend: BACKEND_PROVIDER, error: response.error };
-      }
-      if (response.data) {
-        setCurrentRoomFromRow(response.data);
-      }
-
-      return { ok: true, backend: BACKEND_PROVIDER };
+      return runAction("rematch-decline", { offerAt: currentRoomSnapshot && currentRoomSnapshot.rematchOfferAt });
     }
 
     async function updateTimeControl(timeControl) {
+      requireReady();
       if (!currentRoomCode || !currentRoomSnapshot || !isRoomBeforeStart(currentRoomSnapshot)) {
         return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "not-changeable" };
       }
@@ -1719,6 +1409,7 @@
           .in("status", [ROOM_STATUSES.WAITING, ROOM_STATUSES.ACTIVE])
           .eq("game_started", false)
           .is("clock_running_side", null)
+          .is(currentRoomSnapshot.whiteClientId ? "black_client_id" : "white_client_id", null)
           .select("*")
           .maybeSingle();
 
@@ -1768,6 +1459,7 @@
     }
 
     async function acceptTimeControlProposal() {
+      requireReady();
       if (!currentRoomCode || !currentRoomSnapshot || !isRoomBeforeStart(currentRoomSnapshot) ||
           !currentRoomSnapshot.isTimeControlProposalFromOpponent) {
         return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
@@ -1810,6 +1502,7 @@
     }
 
     async function declineTimeControlProposal() {
+      requireReady();
       if (!currentRoomCode || !currentRoomSnapshot || !currentRoomSnapshot.isTimeControlProposalFromOpponent) {
         return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
       }
@@ -1835,6 +1528,7 @@
     }
 
     async function clearExpiredTimeControlProposal() {
+      requireReady();
       if (!currentRoomCode || !currentRoomSnapshot || !currentRoomSnapshot.hasTimeControlProposal) {
         return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
       }
@@ -1864,12 +1558,19 @@
     }
 
     return {
+      getConnectionStatus: function () { return Object.assign({ backend: BACKEND_PROVIDER }, connection); },
+      retryConnection: retryConnection,
+      onConnectionStatus: function (callback) {
+        connectionListeners.push(callback);
+        callback(Object.assign({}, connection));
+        return function () { const i = connectionListeners.indexOf(callback); if (i >= 0) connectionListeners.splice(i, 1); };
+      },
       createRoom: createRoom,
       joinRoom: joinRoom,
       leaveRoom: leaveRoom,
       getSnapshot: function () {
         currentRoomSnapshot = updateSnapshotStatusLabel(currentRoomSnapshot);
-        return currentRoomSnapshot ? Object.assign({}, currentRoomSnapshot) : null;
+        return cloneCurrentSnapshot();
       },
       refreshSnapshot: function () {
         return refreshCurrentRoomSnapshot();
@@ -1878,7 +1579,7 @@
         return restoreRoom(roomCode);
       },
       getMoves: function () {
-        return fetchMovesForRoom(currentRoomCode, currentMoveGameNumber);
+        return syncCanonical().then(function () { return canonicalBundle ? canonicalBundle.moves.slice() : []; });
       },
       markReady: function () {
         return markReady();
@@ -1906,7 +1607,7 @@
 
         listeners.push(callback);
         currentRoomSnapshot = updateSnapshotStatusLabel(currentRoomSnapshot);
-        callback(currentRoomSnapshot ? Object.assign({}, currentRoomSnapshot) : null);
+        callback(cloneCurrentSnapshot());
         return function () {
           const index = listeners.indexOf(callback);
           if (index >= 0) {
@@ -1914,166 +1615,30 @@
           }
         };
       },
-      sendMove: async function (movePayload) {
-        if (!currentRoomCode || !currentRoomSnapshot || !movePayload || !movePayload.move) {
-          return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
-        }
-        if (!currentRoomSnapshot.gameStarted) {
-          return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "not-started" };
-        }
-        if (currentRoomSnapshot.status !== ROOM_STATUSES.ACTIVE) {
-          return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "not-active" };
-        }
-        if (!currentRoomSnapshot.localSide) {
-          return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "not-seated" };
-        }
-        if (pendingMoveSubmit) {
-          return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "pending-submit" };
-        }
-        if (currentRoomSnapshot.sideToMove !== currentRoomSnapshot.localSide) {
-          return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "not-your-turn" };
-        }
-
-        const move = movePayload.move;
-        const moveColor = move.color === "b" || move.color === "black" ? "black" : "white";
-        if (moveColor !== currentRoomSnapshot.localSide) {
-          return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "wrong-color" };
-        }
-
-        const expectedPly = currentRoomSnapshot.moveCount + 1;
-        const requestedPly = Number(movePayload.ply) || expectedPly;
-        const ply = requestedPly === expectedPly ? requestedPly : expectedPly;
-        const moveRow = {
-          room_code: currentRoomCode,
-          game_number: currentRoomSnapshot.gameNumber || 1,
-          ply: ply,
-          from_square: move.from,
-          to_square: move.to,
-          promotion: move.promotion || null,
-          notation: move.san || null,
-          fen_before: movePayload.fenBefore || null,
-          fen_after: movePayload.fenAfter || null,
-          by_client_id: clientId,
-          by_color: move.color === "b" || move.color === "black" ? "black" : "white",
-          source: "local-human"
-        };
-
+      onCanonical: function (callback) {
+        canonicalListeners.push(callback);
+        if (canonicalBundle) callback(canonicalBundle);
+        return function () { const i = canonicalListeners.indexOf(callback); if (i >= 0) canonicalListeners.splice(i, 1); };
+      },
+      sendMove: async function (payload) {
+        if (pendingMoveSubmit || !payload || !payload.move) return { ok: false, reason: "pending-submit" };
         pendingMoveSubmit = true;
-        try {
-          const insertResponse = await client
-            .from("online_moves")
-            .insert(moveRow)
-            .select("id, ply")
-            .single();
-
-          if (insertResponse.error) {
-            console.warn("Supabase move insert failed:", insertResponse.error);
-            return { ok: false, backend: BACKEND_PROVIDER, error: insertResponse.error };
-          }
-
-          const insertedMove = insertResponse.data || {};
-          seenMoveIds[insertedMove.id || currentRoomCode + "-" + ply] = true;
-          lastSeenMovePly = Math.max(lastSeenMovePly, ply);
-
-          const nextSide = moveColor === "black" ? "white" : "black";
-          const moveClockFields = buildMoveClockFields(currentRoomSnapshot, moveColor, nextSide, new Date().toISOString());
-          const updateResponse = await client
-            .from("online_rooms")
-            .update(Object.assign({
-              move_count: ply,
-              side_to_move: nextSide,
-              last_move_id: insertedMove.id || null
-            }, moveClockFields))
-            .eq("room_code", currentRoomCode)
-            .eq("game_number", currentRoomSnapshot.gameNumber || 1)
-            .eq("move_count", currentRoomSnapshot.moveCount)
-            .eq("side_to_move", currentRoomSnapshot.localSide)
-            .eq("status", ROOM_STATUSES.ACTIVE)
-            .select("*")
-            .maybeSingle();
-
-          if (updateResponse.error) {
-            console.warn("Supabase room move_count update failed:", updateResponse.error);
-          } else if (updateResponse.data) {
-            setCurrentRoomFromRow(updateResponse.data);
-          } else {
-            console.warn("Supabase room move_count update skipped by turn guard.");
-            refreshCurrentRoomSnapshot().catch(function (error) {
-              console.warn("Supabase room snapshot refresh failed:", error);
-            });
-          }
-
-          return {
-            ok: true,
-            backend: BACKEND_PROVIDER,
-            moveId: insertedMove.id || null
-          };
-        } finally {
-          pendingMoveSubmit = false;
-        }
+        try { return await runAction("move", { from: payload.move.from, to: payload.move.to, promotion: payload.move.promotion || null }); }
+        finally { pendingMoveSubmit = false; }
       },
       finishGame: finishGame,
-      flagTimeout: function (flaggedSide) {
-        return flagTimeout(flaggedSide);
+      flagTimeout: flagTimeout,
+      requestUndo: function (id) { return offerAction("takeback", "create", id); },
+      acceptUndo: function (id) { return offerAction("takeback", "accept", id); },
+      declineUndo: function (id) { return offerAction("takeback", "decline", id); },
+      cancelUndo: function (id) { return offerAction("takeback", "cancel", id); },
+      offerDraw: function () {
+        if (currentRoomSnapshot && currentRoomSnapshot.pendingOffer && currentRoomSnapshot.pendingOffer.kind === "draw" &&
+            currentRoomSnapshot.pendingOffer.by_client_id !== clientId) return offerAction("draw", "accept");
+        return offerAction("draw", "create");
       },
-      requestUndo: function () {
-        return { ok: true, backend: BACKEND_PROVIDER, skipped: true };
-      },
-      offerDraw: async function () {
-        if (!currentRoomCode || !currentRoomSnapshot) {
-          return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
-        }
-        if (currentRoomSnapshot.status === ROOM_STATUSES.FINISHED) {
-          return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "already-finished" };
-        }
-        if (!currentRoomSnapshot.gameStarted) {
-          return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "not-started" };
-        }
-        if (!currentRoomSnapshot.localSide) {
-          return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "not-seated" };
-        }
-        if (currentRoomSnapshot.hasPendingDrawOffer && currentRoomSnapshot.isDrawOfferFromOpponent) {
-          return acceptDrawOffer();
-        }
-        if (currentRoomSnapshot.hasPendingDrawOffer) {
-          return { ok: true, backend: BACKEND_PROVIDER, skipped: true, reason: "already-pending" };
-        }
-
-        const response = await client
-          .from("online_rooms")
-          .update({
-            draw_offer_by_client_id: clientId,
-            draw_offer_by_color: currentRoomSnapshot.localSide,
-            draw_offer_at: new Date().toISOString(),
-            draw_offer_status: "pending"
-          })
-          .eq("room_code", currentRoomCode)
-          .eq("status", ROOM_STATUSES.ACTIVE)
-          .eq("game_started", true)
-          .select("*")
-          .maybeSingle();
-
-        if (response.error) {
-          console.warn("Supabase draw offer failed:", response.error);
-          return { ok: false, backend: BACKEND_PROVIDER, error: response.error };
-        }
-        if (response.data) {
-          setCurrentRoomFromRow(response.data);
-        }
-
-        return { ok: true, backend: BACKEND_PROVIDER };
-      },
-      acceptDrawOffer: function () {
-        if (!currentRoomSnapshot || !currentRoomSnapshot.isDrawOfferFromOpponent) {
-          return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
-        }
-
-        return finishGame({
-          result: "draw",
-          resultReason: "draw-agreement",
-          drawOfferStatus: "accepted"
-        });
-      },
+      acceptDrawOffer: function () { return offerAction("draw", "accept"); },
+      cancelDrawOffer: function () { return offerAction("draw", "cancel"); },
       offerRematch: function () {
         return offerRematch();
       },
@@ -2095,31 +1660,7 @@
       clearExpiredTimeControlProposal: function () {
         return clearExpiredTimeControlProposal();
       },
-      declineDrawOffer: async function () {
-        if (!currentRoomCode || !currentRoomSnapshot || !currentRoomSnapshot.isDrawOfferFromOpponent) {
-          return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
-        }
-
-        const response = await client
-          .from("online_rooms")
-          .update({
-            draw_offer_status: "declined"
-          })
-          .eq("room_code", currentRoomCode)
-          .eq("draw_offer_status", "pending")
-          .select("*")
-          .maybeSingle();
-
-        if (response.error) {
-          console.warn("Supabase draw decline failed:", response.error);
-          return { ok: false, backend: BACKEND_PROVIDER, error: response.error };
-        }
-        if (response.data) {
-          setCurrentRoomFromRow(response.data);
-        }
-
-        return { ok: true, backend: BACKEND_PROVIDER };
-      },
+      declineDrawOffer: function () { return offerAction("draw", "decline"); },
       resign: function () {
         if (!currentRoomSnapshot) {
           return { ok: false, backend: BACKEND_PROVIDER, skipped: true };
@@ -2134,10 +1675,7 @@
           return { ok: false, backend: BACKEND_PROVIDER, skipped: true, reason: "not-seated" };
         }
 
-        return finishGame({
-          result: currentRoomSnapshot.localSide === "white" ? "black-win" : "white-win",
-          resultReason: "resign"
-        });
+        return runAction("resign");
       }
     };
   }

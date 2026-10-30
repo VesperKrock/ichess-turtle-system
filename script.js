@@ -307,6 +307,8 @@ document.addEventListener("DOMContentLoaded", function () {
   let lastOnlineGameStartedState = null;
   let onlineRoomAutoClosedForStarted = false;
   let onlineMoveSubmitLocked = false;
+  let onlineMoveNotice = null;
+  window.addEventListener("pagehide", function () { resetOnlineMoveNotice(); });
   let onlineBoardAutoFlipKey = null;
   let onlineFinishedOverlayKey = null;
   let onlineResignConfirmPending = false;
@@ -315,6 +317,21 @@ document.addEventListener("DOMContentLoaded", function () {
   let onlineLeaveConfirmPending = false;
   let onlineLeaveConfirmTimer = null;
   let onlineDrawDeclinedNoticeKey = null;
+  let onlineOfferBusy = false;
+  const onlineBackendPanel = document.getElementById("onlineBackendStatusPanel");
+  const onlineBackendText = document.getElementById("onlineBackendStatusText");
+  const onlineBackendHint = document.getElementById("onlineBackendStatusHint");
+  const onlineBackendRetry = document.getElementById("onlineBackendRetryButton");
+  let onlineOfferRenderTimer = null;
+  let onlineCanonicalGameKey = null;
+  const onlineOfferNoticeKeys = new Set();
+  const onlineTakebackPanel = document.getElementById("onlineTakebackOfferPanel");
+  const onlineTakebackText = document.getElementById("onlineTakebackOfferText");
+  const onlineTakebackHint = document.getElementById("onlineTakebackOfferHint");
+  const onlineTakebackAccept = document.getElementById("onlineTakebackAcceptButton");
+  const onlineTakebackDecline = document.getElementById("onlineTakebackDeclineButton");
+  const onlineTakebackCancel = document.getElementById("onlineTakebackCancelButton");
+  const onlineDrawCancel = document.getElementById("onlineDrawCancelButton");
   let onlineRematchDeclinedNoticeKey = null;
   let onlineRoomGameKey = null;
   let onlineRoomInfoAttention = false;
@@ -739,6 +756,8 @@ document.addEventListener("DOMContentLoaded", function () {
       onlineWaitingOpponent: "Đang chờ đối thủ.",
       onlineYourTurn: "Tới lượt bạn.",
       onlineMovePending: "Đang gửi nước đi...",
+      onlineMoveSlow: "Kết nối chậm, vẫn đang xác nhận nước đi...",
+      onlineMoveFailed: "Có lỗi khi gửi nước đi. Kiểm tra kết nối và trạng thái bàn cờ trước khi thử lại.",
       onlinePremoveSet: "Đã đặt nước đi trước",
       onlineNotSeated: "Bạn chưa ngồi vào ghế trong bàn này.",
       onlineGameFinished: "Ván đã kết thúc.",
@@ -751,7 +770,30 @@ document.addEventListener("DOMContentLoaded", function () {
       onlineDraw: "Cầu hòa",
       onlineDrawOfferReceived: "Đối thủ đề nghị hòa",
       onlineDrawOfferSent: "Đã gửi đề nghị hòa.",
-      onlineDrawOfferDeclined: "Đối thủ đã từ chối hòa.",
+      onlineBackendSchema: "Online chưa sẵn sàng: cơ sở dữ liệu chưa cập nhật. Vui lòng thử lại sau khi quản trị viên hoàn tất cập nhật.",
+      onlineBackendOffline: "Mất kết nối Online. Vị trí và đồng hồ chưa được xác nhận; vui lòng thử lại.",
+      onlineBackendChecking: "Đang kiểm tra kết nối Online…",
+      onlineBackendSyncing: "Đang tải vị trí đã được máy chủ xác nhận…",
+      onlineBackendUnverified: "Bàn cờ đang hiển thị chưa được xác nhận. Không gửi nước đi hoặc thay đổi ván trong lúc này.",
+      onlineBackendRetry: "Thử lại kết nối",
+      onlineTakeback: "Xin đi lại",
+      onlineTakebackSent: "Đã gửi yêu cầu xin đi lại {plies} lượt · còn {seconds}s",
+      onlineTakebackReceived: "Đối thủ xin đi lại {plies} lượt · còn {seconds}s",
+      onlineTakebackHint: "Bạn có thể tiếp tục đánh cờ để từ chối khi tới lượt.",
+      onlineOfferCancel: "Hủy yêu cầu",
+      onlineOfferDeclined: "Đối thủ đã từ chối cho đi lại",
+      onlineOfferCancelled: "Yêu cầu đã được hủy.",
+      onlineOfferExpired: "Yêu cầu đã hết hạn.",
+      onlineOfferAccepted: "Đã đồng ý cho đi lại.",
+      onlineOfferRetry: "Chưa thể thực hiện yêu cầu. Hãy chờ đồng bộ rồi thử lại.",
+      onlineOfferLimit: "Bạn đã dùng hết 2 lần xin đi lại trong ván này.",
+      onlineOfferCooldown: "Cần chờ đủ 60 giây giữa hai lần xin đi lại.",
+      onlineOfferConflict: "Hãy xử lý yêu cầu đang chờ trước.",
+      onlineTakebackAvailability: "Xin đi lại · còn {count}/2 lần · chờ {seconds}s",
+      onlineOfferUnsupported: "Backend này chưa hỗ trợ xin đi lại với đối thủ.",
+      onlineDrawPending: "Đã gửi cầu hòa · còn {seconds}s",
+      onlineDrawReceivedTimer: "Đối thủ cầu hòa · còn {seconds}s. Có thể đánh tiếp để từ chối.",
+      onlineDrawOfferDeclined: "Đối thủ đã từ chối cầu hòa",
       onlineDrawAccept: "Chấp nhận",
       onlineDrawDecline: "Từ chối",
       onlineRematch: "Tái đấu",
@@ -950,6 +992,8 @@ document.addEventListener("DOMContentLoaded", function () {
       onlineWaitingOpponent: "Waiting for opponent.",
       onlineYourTurn: "Your turn.",
       onlineMovePending: "Sending move...",
+      onlineMoveSlow: "Slow connection, still confirming your move...",
+      onlineMoveFailed: "There was a problem sending your move. Check the connection and board before trying again.",
       onlinePremoveSet: "Premove set",
       onlineNotSeated: "You are not seated at this table.",
       onlineGameFinished: "Game finished.",
@@ -962,6 +1006,29 @@ document.addEventListener("DOMContentLoaded", function () {
       onlineDraw: "Offer draw",
       onlineDrawOfferReceived: "Opponent offered a draw",
       onlineDrawOfferSent: "Draw offer sent.",
+      onlineBackendSchema: "Online is not ready: the database has not been updated. Please retry after the administrator finishes the update.",
+      onlineBackendOffline: "Online connection lost. Position and clocks are unverified; please retry.",
+      onlineBackendChecking: "Checking the Online connection…",
+      onlineBackendSyncing: "Loading the server-confirmed position…",
+      onlineBackendUnverified: "The displayed position is unverified. Moves and game changes are unavailable until sync completes.",
+      onlineBackendRetry: "Retry connection",
+      onlineTakeback: "Request takeback",
+      onlineTakebackSent: "Takeback requested: {plies} ply · {seconds}s left",
+      onlineTakebackReceived: "Opponent requests {plies} ply back · {seconds}s left",
+      onlineTakebackHint: "You can play a legal move on your turn to decline.",
+      onlineOfferCancel: "Cancel request",
+      onlineOfferDeclined: "Opponent declined the takeback",
+      onlineOfferCancelled: "Request cancelled.",
+      onlineOfferExpired: "Request expired.",
+      onlineOfferAccepted: "Takeback accepted.",
+      onlineOfferRetry: "Request could not be completed. Wait for sync and try again.",
+      onlineOfferLimit: "You have used both takeback requests for this game.",
+      onlineOfferCooldown: "Wait 60 seconds between takeback requests.",
+      onlineOfferConflict: "Resolve the pending offer first.",
+      onlineTakebackAvailability: "Request takeback · {count}/2 left · wait {seconds}s",
+      onlineOfferUnsupported: "This backend does not support takeback requests with an opponent.",
+      onlineDrawPending: "Draw offered · {seconds}s left",
+      onlineDrawReceivedTimer: "Opponent offers a draw · {seconds}s left. You can play on to decline.",
       onlineDrawOfferDeclined: "Opponent declined the draw.",
       onlineDrawAccept: "Accept",
       onlineDrawDecline: "Decline",
@@ -1388,7 +1455,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function updateIconControls() {
-    setIconControlButton(undoButton, "↶", t("undoShort"), undoDebtCount > 0 ? String(undoDebtCount) : "");
+    setIconControlButton(undoButton, "↶", getUndoControlLabel(), undoDebtCount > 0 ? String(undoDebtCount) : "");
     setIconControlButton(redoButton, "↷", t("redoShort"));
     updateFlipButtonText();
     setIconControlButton(soundButton, soundEnabled ? "🔊" : "🔇", t("soundShort"), soundEnabled ? t("onShort") : t("offShort"));
@@ -1471,7 +1538,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function updateIconControls() {
-    setIconControlButton(undoButton, "↶", t("undoShort"), undoDebtCount > 0 ? String(undoDebtCount) : "");
+    setIconControlButton(undoButton, "↶", getUndoControlLabel(), undoDebtCount > 0 ? String(undoDebtCount) : "");
     setIconControlButton(redoButton, "↷", t("redoShort"));
     updateFlipButtonText();
     setToolbarIconButton(soundButton, soundEnabled ? "🔊" : "🔇", t("soundShort"), soundEnabled ? t("onShort") : t("offShort"));
@@ -1505,7 +1572,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function updateIconControls() {
-    setIconControlButton(undoButton, "\u21b6", t("undoShort"), undoDebtCount > 0 ? String(undoDebtCount) : "");
+    setIconControlButton(undoButton, "\u21b6", getUndoControlLabel(), undoDebtCount > 0 ? String(undoDebtCount) : "");
     setIconControlButton(redoButton, "\u21b7", t("redoShort"));
     updateFlipButtonText();
     setToolbarIconButton(soundButton, soundEnabled ? "\ud83d\udd0a" : "\ud83d\udd07", t("soundShort"), soundEnabled ? t("onShort") : t("offShort"), false, soundEnabled);
@@ -1815,12 +1882,12 @@ document.addEventListener("DOMContentLoaded", function () {
       return baseMs;
     }
 
-    const elapsedMs = Math.max(0, (nowMs || Date.now()) - getOnlineClockAnchorMs(room));
+    const elapsedMs = Math.max(0, (nowMs || onlineServerNow(room)) - getOnlineClockAnchorMs(room));
     if (room.timeControlType === "delay") {
-      if (baseMs <= 0) {
-        return Math.max(0, (Number(room.delaySeconds) || 0) * 1000 - elapsedMs);
+      if (Number(room.baseMinutes) === 0) {
+        return Math.max(0, Math.max(0, (Number(room.delaySeconds) || 0) * 1000 - (Number(room.delayConsumedMs) || 0)) - elapsedMs);
       }
-      const spentMs = Math.max(0, elapsedMs - (Number(room.delaySeconds) || 0) * 1000);
+      const spentMs = Math.max(0, elapsedMs - Math.max(0, (Number(room.delaySeconds) || 0) * 1000 - (Number(room.delayConsumedMs) || 0)));
       return Math.max(0, baseMs - spentMs);
     }
 
@@ -1848,21 +1915,21 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     if (room.timeControlType === "delay") {
-      const elapsedMs = Math.max(0, (nowMs || Date.now()) - getOnlineClockAnchorMs(room));
-      const delayMs = (Number(room.delaySeconds) || 0) * 1000;
+      const elapsedMs = Math.max(0, (nowMs || onlineServerNow(room)) - getOnlineClockAnchorMs(room));
+      const delayMs = Math.max(0, (Number(room.delaySeconds) || 0) * 1000 - (Number(room.delayConsumedMs) || 0));
       const mainMs = getOnlineSnapshotTimeMs(room, room.clockRunningSide);
       const spentMs = Math.max(0, elapsedMs - delayMs);
-      return mainMs <= 0 ? elapsedMs >= delayMs ? room.clockRunningSide : null : spentMs >= mainMs ? room.clockRunningSide : null;
+      return Number(room.baseMinutes) === 0 ? elapsedMs >= delayMs ? room.clockRunningSide : null : spentMs >= mainMs ? room.clockRunningSide : null;
     }
 
-    return getOnlineClockDisplayMs(room, room.clockRunningSide, nowMs || Date.now()) <= 0 ? room.clockRunningSide : null;
+    return getOnlineClockDisplayMs(room, room.clockRunningSide, nowMs || onlineServerNow(room)) <= 0 ? room.clockRunningSide : null;
   }
 
   function maybeSubmitOnlineTimeout() {
     const room = getOnlineRoomSnapshot();
     const flaggedSide = getOnlineClockTimeoutSide(room);
 
-    if (!flaggedSide || onlineTimeoutSubmitting) {
+    if (!flaggedSide || onlineTimeoutSubmitting || room && room.positionVerified === false) {
       return;
     }
 
@@ -2061,14 +2128,15 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function updateOnlineRoomModal() {
+    updateOnlineBackendPanel();
     updateOnlineRoomModalText();
     updateOnlineRoomModalValues();
     updateOnlineRoomTimeControlPanel();
     ensureOnlineTimeProposalTimer();
     updateOnlineBoardPlayerLabels();
+    updateOnlineTakebackPanel();
     updateOnlineDrawOfferPanel();
     updateOnlineRematchOfferPanel();
-    handleOnlineDrawOfferStatusNotice();
     handleOnlineRematchOfferStatusNotice();
     handleOnlineGameStartedModalAutoClose();
     ensureOnlineClockRenderTimer();
@@ -2164,8 +2232,8 @@ document.addEventListener("DOMContentLoaded", function () {
     const label = formatOnlineBoardPlayerLabel(colorKey, name);
     const clockMs = getOnlineClockDisplayMs(room, colorKey, nowMs || Date.now());
 
-    panel.classList.toggle("online-board-player--active", Boolean(room && room.clockRunningSide === colorKey && room.status === "active" && room.gameStarted));
-    panel.classList.toggle("online-board-player--low-time", clockMs !== null && clockMs <= 30000 && room && room.clockRunningSide === colorKey);
+    panel.classList.toggle("online-board-player--active", Boolean(room && room.positionVerified !== false && room.clockRunningSide === colorKey && room.status === "active" && room.gameStarted));
+    panel.classList.toggle("online-board-player--low-time", clockMs !== null && clockMs <= 30000 && room && room.positionVerified !== false && room.clockRunningSide === colorKey);
 
     panel.innerHTML = "";
     const nameNode = document.createElement("span");
@@ -2183,7 +2251,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (clockMs !== null) {
       const clockNode = document.createElement("strong");
       clockNode.className = "online-board-player__clock";
-      clockNode.textContent = formatOnlineClockTime(clockMs);
+      clockNode.textContent = room.positionVerified === false ? "—" : formatOnlineClockTime(clockMs);
       metaNode.appendChild(clockNode);
     }
 
@@ -2216,51 +2284,251 @@ document.addEventListener("DOMContentLoaded", function () {
     const whiteName = room.whiteName || t("onlineAnonymous");
     const blackName = room.blackName || t("onlineAnonymous");
 
-    const nowMs = Date.now();
+    const nowMs = onlineServerNow(room);
     renderOnlineBoardPlayer(onlineBoardTopPlayer, topColor, topColor === "white" ? whiteName : blackName, room, nowMs);
     renderOnlineBoardPlayer(onlineBoardBottomPlayer, bottomColor, bottomColor === "white" ? whiteName : blackName, room, nowMs);
     maybeSubmitOnlineTimeout();
   }
 
-  function updateOnlineDrawOfferPanel() {
-    if (!onlineDrawOfferPanel || !onlineDrawOfferText || !onlineDrawAcceptButton || !onlineDrawDeclineButton) {
-      return;
-    }
+  function getOnlineBackendState() {
+    return isOnlineMode() && currentOnlineRoomAdapter && typeof currentOnlineRoomAdapter.getConnectionStatus === "function" ?
+      currentOnlineRoomAdapter.getConnectionStatus() : null;
+  }
 
+  function getOnlineBackendStatusKey() {
+    const state = getOnlineBackendState();
+    if (!state) return null;
+    if (state.phase === "schema-mismatch") return "onlineBackendSchema";
+    if (state.phase === "offline") return "onlineBackendOffline";
+    if (state.phase === "checking") return "onlineBackendChecking";
     const room = getOnlineRoomSnapshot();
-    const shouldShow = isOnlineMode() && room && room.backend === "supabase" &&
-      room.status === "active" && room.gameStarted && room.isDrawOfferFromOpponent;
+    if (room && !room.positionVerified) return "onlineBackendSyncing";
+    return null;
+  }
 
-    onlineDrawOfferPanel.classList.toggle("hidden", !shouldShow);
-    onlineDrawOfferText.textContent = t("onlineDrawOfferReceived");
+  function resetOnlineMoveNotice(expected) {
+    if (arguments.length && onlineMoveNotice !== expected) return;
+    if (onlineMoveNotice) onlineMoveNotice.timers.forEach(clearTimeout);
+    onlineMoveNotice = null;
+  }
+
+  function startOnlineMoveNotice() {
+    resetOnlineMoveNotice();
+    if (temporaryStatusMessage && temporaryStatusMessage.key === "onlineMoveFailed") clearTemporaryStatus();
+    const room = getOnlineRoomSnapshot();
+    if (!room || room.backend !== "supabase") return null;
+    const notice = {
+      adapter: currentOnlineRoomAdapter,
+      roomKey: room.roomCode + ":" + room.gameNumber,
+      revision: room.historyRevision,
+      startedAt: performance.now(),
+      timers: []
+    };
+    onlineMoveNotice = notice;
+    [1000, 3000].forEach(function (delay) {
+      notice.timers.push(setTimeout(function () {
+        if (onlineMoveNotice === notice) updateOnlineBackendPanel();
+      }, delay + 1));
+    });
+    return notice;
+  }
+
+  function getOnlineMoveNoticeKey() {
+    const notice = onlineMoveNotice;
+    if (!notice) return null;
+    const room = isOnlineMode() && getOnlineRoomSnapshot();
+    if (!room || currentOnlineRoomAdapter !== notice.adapter ||
+        room.roomCode + ":" + room.gameNumber !== notice.roomKey || room.historyRevision !== notice.revision ||
+        !(onlineMoveSubmitLocked || room.moveSubmitPending)) {
+      resetOnlineMoveNotice(notice);
+      return null;
+    }
+    const elapsed = performance.now() - notice.startedAt;
+    return elapsed > 3000 ? "onlineMoveSlow" : elapsed > 1000 ? "onlineMovePending" : null;
+  }
+
+  function updateOnlineBackendPanel() {
+    const state = getOnlineBackendState();
+    const room = state && getOnlineRoomSnapshot();
+    const key = getOnlineBackendStatusKey();
+    const pending = Boolean(room && room.moveSubmitPending || state && onlineMoveSubmitLocked);
+    const moveNoticeKey = getOnlineMoveNoticeKey();
+    onlineBackendPanel.classList.toggle("hidden", !key && !moveNoticeKey);
+    onlineBackendText.textContent = key ? t(key) : moveNoticeKey ? t(moveNoticeKey) : "";
+    onlineBackendHint.textContent = key ? t("onlineBackendUnverified") : "";
+    onlineBackendRetry.textContent = t("onlineBackendRetry");
+    onlineBackendRetry.disabled = !state || state.phase === "checking" || pending;
+    onlineBackendRetry.style.display = key ? "" : "none";
+    const unverified = Boolean(state && (!room || !room.positionVerified));
+    if (state) {
+      onlineResignButton.disabled = unverified || !room || !room.gameStarted || room.status !== "active";
+      if (unverified) { undoButton.disabled = true; onlineDrawButton.disabled = true; }
+    }
+    board.inert = unverified;
+    board.setAttribute("aria-disabled", unverified ? "true" : "false");
+    if (key) {
+      clearOnlinePremove();
+      hidePromotionPicker();
+      cancelActiveDrag();
+      if (onlineEntryPanel) onlineEntryPanel.classList.add("hidden");
+      if (onlineRoomModal) onlineRoomModal.classList.add("hidden");
+      if (onlineTimeEditModal) onlineTimeEditModal.classList.add("hidden");
+      onlineRoomTimeEditorOpen = false;
+    }
+  }
+
+  async function retryOnlineBackendConnection() {
+    const adapter = getOnlineRoomAdapter();
+    if (!adapter || typeof adapter.retryConnection !== "function") return;
+    onlineBackendRetry.disabled = true;
+    try {
+      await adapter.retryConnection();
+      if (adapter.getSnapshot()) await restoreOnlineBoardFromAdapter(adapter);
+    } catch (_) { /* persistent diagnostic is rendered from adapter connection state */ }
+    updateOnlineBackendPanel();
+    updateOnlineEntryPanel();
+    updateOnlineRoomModal();
+    updateStatus();
+  }
+
+  function onlineServerNow(room) {
+    return Date.now() + (Number(room && room.serverTimeOffsetMs) || 0);
+  }
+
+  function getUndoControlLabel() {
+    const room = isOnlineMode() && currentOnlineRoomAdapter && currentOnlineRoomAdapter.getSnapshot();
+    return room && room.backend === "supabase" ? t("onlineTakeback") : t("undoShort");
+  }
+
+  function getLiveOnlineOffer(room, kind) {
+    const offer = room && room.pendingOffer;
+    return offer && offer.kind === kind && offer.status === "pending" &&
+      offer.game_number === room.gameNumber && offer.history_revision === room.historyRevision &&
+      Date.parse(offer.expires_at) > onlineServerNow(room) ? offer : null;
+  }
+
+  function updateOnlineTakebackPanel() {
+    const room = isOnlineMode() && getOnlineRoomSnapshot();
+    const supported = room && room.backend === "supabase";
+    const offer = supported && getLiveOnlineOffer(room, "takeback");
+    onlineTakebackPanel.classList.toggle("hidden", !offer);
+    if (offer) {
+      const mine = offer.by_client_id === room.clientId;
+      const seconds = Math.max(0, Math.ceil((Date.parse(offer.expires_at) - onlineServerNow(room)) / 1000));
+      onlineTakebackText.textContent = t(mine ? "onlineTakebackSent" : "onlineTakebackReceived", { plies: offer.rollback_plies, seconds: seconds });
+      onlineTakebackHint.textContent = mine ? "" : t("onlineTakebackHint");
+      onlineTakebackAccept.textContent = t("onlineDrawAccept");
+      onlineTakebackDecline.textContent = t("onlineDrawDecline");
+      onlineTakebackCancel.textContent = t("onlineOfferCancel");
+      onlineTakebackAccept.classList.toggle("hidden", mine);
+      onlineTakebackDecline.classList.toggle("hidden", mine);
+      onlineTakebackCancel.classList.toggle("hidden", !mine);
+      [onlineTakebackAccept, onlineTakebackDecline, onlineTakebackCancel].forEach(function (button) { button.disabled = onlineOfferBusy || !room.positionVerified; });
+    }
+    if (supported) {
+      const previous = (room.offers || []).filter(function (item) { return item.kind === "takeback" && item.by_client_id === room.clientId; });
+      const lastCreated = previous.reduce(function (time, item) { return Math.max(time, Date.parse(item.created_at)); }, 0);
+      const cooldown = Math.max(0, Math.ceil((lastCreated + 60000 - onlineServerNow(room)) / 1000));
+      const remaining = Math.max(0, 2 - previous.length);
+      const activeOffer = room.pendingOffer && Date.parse(room.pendingOffer.expires_at) > onlineServerNow(room);
+      const hasOwnMove = room.moveCount >= (room.sideToMove === room.localSide ? 2 : 1);
+      undoButton.disabled = onlineOfferBusy || !room.positionVerified || !room.localSide || room.status !== "active" || !room.gameStarted || !hasOwnMove ||
+        !remaining || cooldown > 0 || Boolean(activeOffer);
+      undoButton.title = t("onlineTakebackAvailability", { count: remaining, seconds: cooldown });
+      undoButton.setAttribute("aria-label", t("onlineTakeback"));
+      onlineDrawButton.disabled = onlineOfferBusy || !room.positionVerified || !room.localSide || room.status !== "active" || !room.gameStarted || Boolean(activeOffer);
+    } else { undoButton.disabled = Boolean(getOnlineBackendState()); }
+    const needsTimer = supported && room.status === "active" && room.gameStarted;
+    if (needsTimer && !onlineOfferRenderTimer) onlineOfferRenderTimer = setInterval(function () {
+      updateOnlineTakebackPanel(); updateOnlineDrawOfferPanel(); handleOnlineDrawOfferStatusNotice();
+    }, 1000);
+    if (!needsTimer && onlineOfferRenderTimer) { clearInterval(onlineOfferRenderTimer); onlineOfferRenderTimer = null; }
+  }
+
+  function updateOnlineDrawOfferPanel() {
+    const room = isOnlineMode() && getOnlineRoomSnapshot();
+    const offer = room && room.backend === "supabase" && getLiveOnlineOffer(room, "draw");
+    onlineDrawOfferPanel.classList.toggle("hidden", !offer);
+    if (!offer) return;
+    const mine = offer.by_client_id === room.clientId;
+    const seconds = Math.max(0, Math.ceil((Date.parse(offer.expires_at) - onlineServerNow(room)) / 1000));
+    onlineDrawOfferText.textContent = t(mine ? "onlineDrawPending" : "onlineDrawReceivedTimer", { seconds: seconds });
     onlineDrawAcceptButton.textContent = t("onlineDrawAccept");
     onlineDrawDeclineButton.textContent = t("onlineDrawDecline");
+    onlineDrawCancel.textContent = t("onlineOfferCancel");
+    onlineDrawAcceptButton.classList.toggle("hidden", mine);
+    onlineDrawDeclineButton.classList.toggle("hidden", mine);
+    onlineDrawCancel.classList.toggle("hidden", !mine);
+    [onlineDrawAcceptButton, onlineDrawDeclineButton, onlineDrawCancel].forEach(function (button) { button.disabled = onlineOfferBusy; });
   }
 
   function handleOnlineDrawOfferStatusNotice() {
-    const room = getOnlineRoomSnapshot();
-
-    if (!isOnlineMode() || !room || room.backend !== "supabase") {
-      onlineDrawDeclinedNoticeKey = null;
-      return;
-    }
-    if (room.drawOfferStatus !== "declined") {
-      if (room.drawOfferStatus !== "pending") {
-        onlineDrawDeclinedNoticeKey = null;
+    const room = isOnlineMode() && getOnlineRoomSnapshot();
+    if (!room || room.backend !== "supabase") return;
+    (room.offers || []).forEach(function (offer) {
+      let status = offer.status;
+      if (status === "pending" && Date.parse(offer.expires_at) <= onlineServerNow(room)) status = "expired";
+      if (status === "pending") return;
+      const key = offer.id + ":" + (status === "expired" ? "expired" : offer.resolution_revision);
+      if (onlineOfferNoticeKeys.has(key)) return;
+      onlineOfferNoticeKeys.add(key);
+      try {
+        if (sessionStorage.getItem("ichessOfferNotice:" + key)) return;
+        sessionStorage.setItem("ichessOfferNotice:" + key, "1");
+      } catch (_) { /* in-memory dedup still applies */ }
+      if (offer.by_client_id === room.clientId && status === "declined") {
+        showTemporaryStatus(offer.kind === "takeback" ? "onlineOfferDeclined" : "onlineDrawOfferDeclined", null, 2600);
+      } else if (status === "accepted" && offer.kind === "takeback") {
+        showTemporaryStatus("onlineOfferAccepted", null, 1800);
+      } else if (status === "cancelled" || status === "expired") {
+        showTemporaryStatus(status === "expired" ? "onlineOfferExpired" : "onlineOfferCancelled", null, 1600);
       }
-      return;
-    }
-    if (!room.localSide || room.drawOfferByColor !== room.localSide) {
-      return;
-    }
+    });
+  }
 
-    const noticeKey = [room.roomCode, room.drawOfferAt || "no-time", room.drawOfferByColor].join(":");
-    if (onlineDrawDeclinedNoticeKey === noticeKey) {
-      return;
+  async function submitOnlineOfferAction(action) {
+    if (onlineOfferBusy) return;
+    onlineOfferBusy = true;
+    updateOnlineTakebackPanel(); updateOnlineDrawOfferPanel();
+    try {
+      const result = await action();
+      if (!result || !result.ok) {
+        const key = { "request-limit": "onlineOfferLimit", cooldown: "onlineOfferCooldown", "offer-pending": "onlineOfferConflict", expired: "onlineOfferExpired" }[result && result.reason] || "onlineOfferRetry";
+        showTemporaryStatus(key, null, 2600);
+      }
+    } catch (_) {
+      showTemporaryStatus("onlineOfferRetry", null, 2600);
+    } finally {
+      onlineOfferBusy = false;
+      updateOnlineTakebackPanel(); updateOnlineDrawOfferPanel();
     }
+  }
 
-    onlineDrawDeclinedNoticeKey = noticeKey;
-    showTemporaryStatus("onlineDrawOfferDeclined", null, 1600);
+  function applyOnlineCanonicalHistory(bundle) {
+    if (!isOnlineMode() || !bundle || !bundle.room) return;
+    const rows = bundle.moves || [];
+    const key = bundle.room.room_code + ":" + bundle.room.game_number;
+    const history = game.history({ verbose: true });
+    const samePrefix = rows.slice(0, history.length).every(function (row, index) {
+      const move = history[index];
+      return move && move.from === row.from_square && move.to === row.to_square && (move.promotion || null) === (row.promotion || null);
+    });
+    if (onlineCanonicalGameKey === key && samePrefix && rows.length === history.length && game.fen() === bundle.room.canonical_fen) return;
+    const extension = onlineCanonicalGameKey === key && samePrefix && rows.length === history.length + 1;
+    onlineCanonicalGameKey = key;
+    if (extension) {
+      const row = rows[rows.length - 1];
+      const applied = commitMoveFromSource({ from: row.from_square, to: row.to_square, promotion: row.promotion || "q" }, MOVE_SOURCES.REMOTE_OPPONENT, { skipPremove: true });
+      if (applied && game.fen() === bundle.room.canonical_fen) { renderBoard(); return; }
+    }
+    // Rollback, divergent optimistic move, reconnect gap or a new game: rebuild from legal move rows.
+    restoreOnlineBoardFromMoveRows(rows);
+    const restoredRoom = getOnlineRoomSnapshot();
+    onlineMoveSubmitLocked = Boolean(restoredRoom && (restoredRoom.moveSubmitPending || restoredRoom.syncRequired));
+    if (game.fen() !== bundle.room.canonical_fen) {
+      console.error("Online canonical position mismatch; refusing further submissions.");
+      onlineMoveSubmitLocked = true;
+    }
   }
 
   function updateOnlineRematchOfferPanel() {
@@ -2328,6 +2596,8 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function resetOnlineGameStartedModalAutoClose() {
+    resetOnlineMoveNotice();
+    if (temporaryStatusMessage && temporaryStatusMessage.key === "onlineMoveFailed") clearTemporaryStatus();
     lastOnlineGameStartedState = null;
     onlineRoomAutoClosedForStarted = false;
     onlineMoveSubmitLocked = false;
@@ -2336,6 +2606,8 @@ document.addEventListener("DOMContentLoaded", function () {
     onlineDrawDeclinedNoticeKey = null;
     onlineRematchDeclinedNoticeKey = null;
     onlineRoomGameKey = null;
+    onlineCanonicalGameKey = null;
+    if (onlineTakebackPanel) onlineTakebackPanel.classList.add("hidden");
     resetOnlineResignConfirmation();
     if (onlineDrawOfferPanel) {
       onlineDrawOfferPanel.classList.add("hidden");
@@ -2414,7 +2686,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!onlineMoveSubmitLocked || !room || room.backend !== "supabase") {
       return;
     }
-    if (room.status === "finished" || !room.localSide || !room.gameStarted || room.sideToMove !== room.localSide) {
+    if (!room.moveSubmitPending && !room.syncRequired && (room.status === "finished" || !room.localSide || !room.gameStarted || room.sideToMove !== room.localSide)) {
       onlineMoveSubmitLocked = false;
     }
   }
@@ -2541,7 +2813,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function updateOnlineEntryPanel() {
-    const shouldShow = currentMode === "online" && !getOnlineRoomSnapshot();
+    const shouldShow = currentMode === "online" && !getOnlineRoomSnapshot() && !getOnlineBackendStatusKey();
 
     if (onlineEntryPanel) {
       onlineEntryPanel.classList.toggle("hidden", !shouldShow);
@@ -3886,6 +4158,10 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function saveMainGameSession() {
+    if (isOnlineMode() && getOnlineBackendState()) {
+      const room = getOnlineRoomSnapshot();
+      if (!room || !room.positionVerified || room.moveSubmitPending) return;
+    }
     if (isRestoringMainGameSession) {
       return;
     }
@@ -3898,6 +4174,10 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function scheduleSaveMainGameSession(delay) {
+    if (isOnlineMode() && getOnlineBackendState()) {
+      const room = getOnlineRoomSnapshot();
+      if (!room || !room.positionVerified || room.moveSubmitPending) return;
+    }
     if (isRestoringMainGameSession) {
       return;
     }
@@ -4947,6 +5227,13 @@ document.addEventListener("DOMContentLoaded", function () {
   function updateStatus() {
     status.className = "";
 
+    const backendStatusKey = getOnlineBackendStatusKey();
+    if (backendStatusKey) {
+      status.textContent = t(backendStatusKey);
+      status.classList.add("warning");
+      return;
+    }
+
     if (temporaryStatusMessage) {
       status.textContent = t(temporaryStatusMessage.key, temporaryStatusMessage.params);
       status.classList.add("warning");
@@ -5002,8 +5289,6 @@ document.addEventListener("DOMContentLoaded", function () {
       } else if (onlineRoom.backend === "supabase" && onlineRoom.gameStarted) {
         if (!onlineRoom.localSide) {
           status.textContent = t("onlineNotSeated");
-        } else if (onlineMoveSubmitLocked) {
-          status.textContent = t("onlineMovePending");
         } else {
           status.textContent = onlineRoom.sideToMove === onlineRoom.localSide ? t("onlineYourTurn") : t("onlineWaitingOpponent");
         }
@@ -5039,6 +5324,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function showTemporaryStatus(key, params, duration) {
+    if (key === "onlineMovePending") { updateOnlineBackendPanel(); return; }
     temporaryStatusMessage = {
       key: key,
       params: params || {}
@@ -5236,6 +5522,12 @@ document.addEventListener("DOMContentLoaded", function () {
 
       currentOnlineRoomAdapter = supabaseAdapter || firebaseAdapter || createMockOnlineRoomAdapter();
 
+      if (typeof currentOnlineRoomAdapter.onConnectionStatus === "function") {
+        currentOnlineRoomAdapter.onConnectionStatus(function () {
+          updateOnlineBackendPanel();
+          updateStatus();
+        });
+      }
       if (typeof currentOnlineRoomAdapter.onSnapshot === "function") {
         currentOnlineRoomAdapter.onSnapshot(function () {
           updateOnlineMoveSubmitLockFromSnapshot();
@@ -5248,8 +5540,12 @@ document.addEventListener("DOMContentLoaded", function () {
           handleOnlineRoomInfoAttention();
           handleOnlineFinishedSnapshot();
           tryExecuteOnlinePremove();
+          handleOnlineDrawOfferStatusNotice();
           updateStatus();
         });
+      }
+      if (typeof currentOnlineRoomAdapter.onCanonical === "function") {
+        currentOnlineRoomAdapter.onCanonical(applyOnlineCanonicalHistory);
       }
       if (typeof currentOnlineRoomAdapter.onMove === "function") {
         currentOnlineRoomAdapter.onMove(handleOnlineRemoteMove);
@@ -5300,6 +5596,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function openOnlineRoomModal() {
+    if (getOnlineBackendStatusKey()) { updateStatus(); return; }
     if (!getOnlineRoomSnapshot()) {
       showTemporaryStatus("onlineEntryStatus", null, 1400);
       return;
@@ -5455,6 +5752,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function resetBoardForOnlineRestore() {
+    cancelActiveDrag();
     cancelPendingBee3Move();
     game.reset();
     exitReplayMode(true);
@@ -5833,7 +6131,7 @@ document.addEventListener("DOMContentLoaded", function () {
       scheduleSaveMainGameSession();
     }).catch(function (error) {
       console.warn("Online room restore failed:", error);
-      clearSavedOnlineRestoreRoomCode(roomCode);
+      if (["not-found", "abandoned", "not-seated", "full"].indexOf(error && error.reason) >= 0) clearSavedOnlineRestoreRoomCode(roomCode);
       showOnlineJoinPanel();
       setOnlineEntryMessage(getOnlineJoinErrorKey(error), "error");
       updateOnlineEntryPanel();
@@ -5845,6 +6143,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function leaveOnlineMockRoom() {
+    if (getOnlineBackendStatusKey()) { updateStatus(); return; }
     const room = getOnlineRoomSnapshot();
     const isActiveSupabaseGame = room && room.backend === "supabase" &&
       room.status === "active" && room.gameStarted;
@@ -5868,9 +6167,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     resetOnlineLeaveConfirmation();
     const leavingRoomCode = room && room.roomCode ? room.roomCode : "";
-    Promise.resolve(getOnlineRoomAdapter().leaveRoom()).catch(function (error) {
-      console.warn("Online leave failed:", error);
-    }).finally(function () {
+    Promise.resolve(getOnlineRoomAdapter().leaveRoom()).then(function () {
       clearSavedOnlineRestoreRoomCode(leavingRoomCode);
       resetOnlineGameStartedModalAutoClose();
       closeOnlineRoomModal();
@@ -5886,15 +6183,21 @@ document.addEventListener("DOMContentLoaded", function () {
       setApplySettingsPending(false);
       showTemporaryStatus("onlineLeftTable", null, 1400);
       scheduleSaveMainGameSession();
+    }).catch(function (error) {
+      console.warn("Online leave failed:", error);
+      showTemporaryStatus("onlineOfferRetry", null, 2600);
     });
   }
 
   function handleOnlineUndoMock() {
-    getOnlineRoomAdapter().requestUndo();
-    showTemporaryStatus("onlineUndoMock", null, 1400);
+    if (getOnlineBackendStatusKey()) { updateStatus(); return; }
+    const room = getOnlineRoomSnapshot();
+    if (!room || room.backend !== "supabase") { showTemporaryStatus("onlineOfferUnsupported", null, 1800); return; }
+    submitOnlineOfferAction(function () { return getOnlineRoomAdapter().requestUndo(); });
   }
 
   function handleOnlineResignMock() {
+    if (getOnlineBackendStatusKey()) { updateStatus(); return; }
     const room = getOnlineRoomSnapshot();
     const adapter = getOnlineRoomAdapter();
 
@@ -5947,39 +6250,15 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function handleOnlineDrawMock() {
+    if (getOnlineBackendStatusKey()) { updateStatus(); return; }
     const room = getOnlineRoomSnapshot();
     const adapter = getOnlineRoomAdapter();
-
     if (!room || room.backend !== "supabase") {
       adapter.offerDraw();
       showTemporaryStatus("onlineDrawMock", null, 1400);
       return;
     }
-    if (room.status === "finished") {
-      showTemporaryStatus("onlineGameFinished", null, 1400);
-      return;
-    }
-    if (!room.gameStarted) {
-      showTemporaryStatus("onlineNotStarted", null, 1400);
-      return;
-    }
-    if (!room.localSide) {
-      showTemporaryStatus("onlineNotSeated", null, 1400);
-      return;
-    }
-
-    Promise.resolve(adapter.offerDraw()).then(function (result) {
-      if (result && result.ok && result.reason !== "already-pending") {
-        showTemporaryStatus(room.isDrawOfferFromOpponent ? "drawAgreement" : "onlineDrawOfferSent", null, 1400);
-      } else if (result && result.reason === "already-pending") {
-        showTemporaryStatus("onlineDrawOfferSent", null, 1400);
-      } else if (!result || !result.ok) {
-        showTemporaryStatus(result && result.reason === "not-started" ? "onlineNotStarted" : "onlineDrawMock", null, 1400);
-      }
-    }).catch(function (error) {
-      console.warn("Online draw offer failed:", error);
-      showTemporaryStatus("onlineDrawMock", null, 1400);
-    });
+    submitOnlineOfferAction(function () { return adapter.offerDraw(); });
   }
 
   function acceptOnlineDrawOffer() {
@@ -5989,21 +6268,12 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
-    Promise.resolve(adapter.acceptDrawOffer()).catch(function (error) {
-      console.warn("Online draw accept failed:", error);
-    });
+    submitOnlineOfferAction(function () { return adapter.acceptDrawOffer(); });
   }
 
   function declineOnlineDrawOffer() {
     const adapter = getOnlineRoomAdapter();
-
-    if (!adapter || typeof adapter.declineDrawOffer !== "function") {
-      return;
-    }
-
-    Promise.resolve(adapter.declineDrawOffer()).catch(function (error) {
-      console.warn("Online draw decline failed:", error);
-    });
+    if (adapter && typeof adapter.declineDrawOffer === "function") submitOnlineOfferAction(function () { return adapter.declineDrawOffer(); });
   }
 
   function requestOnlineRematch() {
@@ -6152,7 +6422,10 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function getOnlineLocalMoveBlockReason() {
+    const backendKey = getOnlineBackendStatusKey();
+    if (backendKey) return backendKey;
     const room = getOnlineRoomSnapshot();
+    if (isOnlineMode() && getOnlineBackendState() && !room) return "onlineNotStarted";
 
     if (!isOnlineMode() || !room || room.backend !== "supabase") {
       return null;
@@ -6166,7 +6439,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!room.localSide) {
       return "onlineNotSeated";
     }
-    if (onlineMoveSubmitLocked) {
+    if (onlineMoveSubmitLocked || room.syncRequired || room.moveSubmitPending || room.positionVerified === false) {
       return "onlineMovePending";
     }
     if (room.sideToMove && room.sideToMove !== room.localSide) {
@@ -7879,6 +8152,7 @@ document.addEventListener("DOMContentLoaded", function () {
     return Boolean(isOnlineMode() &&
       snapshot &&
       snapshot.backend === "supabase" &&
+      snapshot.positionVerified &&
       snapshot.status === "active" &&
       snapshot.gameStarted &&
       snapshot.localSide &&
@@ -8909,6 +9183,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     onlineMoveSubmitLocked = true;
+    const moveNotice = startOnlineMoveNotice();
     updateStatus();
     Promise.resolve(getOnlineRoomAdapter().sendMove({
       move: cloneForMainGameStorage(moveResult, null),
@@ -8916,13 +9191,20 @@ document.addEventListener("DOMContentLoaded", function () {
       ply: getMainGameHistoryLength(),
       fenAfter: typeof game.fen === "function" ? game.fen() : null
     })).then(function (result) {
-      if (!result || !result.ok) {
-        onlineMoveSubmitLocked = false;
-        updateStatus();
-      }
-    }).catch(function (error) {
+      const showFailure = moveNotice && onlineMoveNotice === moveNotice;
+      resetOnlineMoveNotice(moveNotice);
       onlineMoveSubmitLocked = false;
+      updateOnlineBackendPanel();
       updateStatus();
+      if (showFailure && (!result || !result.ok)) showTemporaryStatus("onlineMoveFailed", null, 3000);
+      if (result && result.ok) tryExecuteOnlinePremove();
+    }).catch(function (error) {
+      const showFailure = moveNotice && onlineMoveNotice === moveNotice;
+      resetOnlineMoveNotice(moveNotice);
+      onlineMoveSubmitLocked = false;
+      updateOnlineBackendPanel();
+      updateStatus();
+      if (showFailure) showTemporaryStatus("onlineMoveFailed", null, 3000);
       console.warn("Online move sync failed:", error);
     });
   }
@@ -9050,6 +9332,21 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!moveData.promotion && isPromotionMove(moveData.from, moveData.to)) {
       showPromotionPicker(moveData.from, moveData.to, promotionOptions);
       return false;
+    }
+
+    const onlineRoom = isOnlineMode() && getOnlineRoomSnapshot();
+    if (onlineRoom && onlineRoom.backend === "supabase" && moveSource === MOVE_SOURCES.LOCAL_HUMAN) {
+      const candidate = game.moves({ verbose: true }).find(function (legal) {
+        return legal.from === moveData.from && legal.to === moveData.to && (legal.promotion || "q") === (moveData.promotion || "q");
+      });
+      if (!candidate) return false;
+      clearSelection();
+      clearOnlinePremove();
+      hidePromotionPicker();
+      notifyOnlineMoveCommitted(candidate, { source: moveSource });
+      renderBoard();
+      updateOnlineBackendPanel();
+      return true; // Board and PGN change only when the canonical server response arrives.
     }
 
     const move = game.move({
@@ -10537,6 +10834,13 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 
   document.addEventListener("click", handleUiButtonClickSound, true);
+
+  onlineTakebackAccept.addEventListener("click", function () { const o = getLiveOnlineOffer(getOnlineRoomSnapshot(), "takeback"); if (o) submitOnlineOfferAction(function () { return getOnlineRoomAdapter().acceptUndo(o.id); }); });
+  onlineTakebackDecline.addEventListener("click", function () { const o = getLiveOnlineOffer(getOnlineRoomSnapshot(), "takeback"); if (o) submitOnlineOfferAction(function () { return getOnlineRoomAdapter().declineUndo(o.id); }); });
+  onlineTakebackCancel.addEventListener("click", function () { const o = getLiveOnlineOffer(getOnlineRoomSnapshot(), "takeback"); if (o) submitOnlineOfferAction(function () { return getOnlineRoomAdapter().cancelUndo(o.id); }); });
+  onlineDrawCancel.addEventListener("click", function () { submitOnlineOfferAction(function () { return getOnlineRoomAdapter().cancelDrawOffer(); }); });
+
+  onlineBackendRetry.addEventListener("click", retryOnlineBackendConnection);
 
   undoButton.addEventListener("click", function () {
     if (isOnlineMode()) {
