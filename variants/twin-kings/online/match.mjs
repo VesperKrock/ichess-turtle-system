@@ -1,0 +1,195 @@
+import { TwinKings, RULES_VERSION, VARIANT_ID } from "../engine.mjs";
+import { clockAt, resetClock, rollbackClock } from "./clock.mjs";
+
+export const OTHER = { w: "b", b: "w" };
+export const OFFER_MS = 30_000;
+export const COOLDOWN_MS = 60_000;
+const START_MS = 3000;
+
+export function makeRoom(roomCode, owner, control, seat) {
+  return {
+    variantId: VARIANT_ID, rulesVersion: RULES_VERSION, roomCode, roomId: crypto.randomUUID(),
+    gameNumber: 1, revision: 0, phase: "lobby", engine: new TwinKings().exportState(),
+    seats: { w: null, b: null, [seat]: owner }, ready: { w: false, b: false },
+    departed: { w: false, b: false }, startAt: null, control, clockState: resetClock(control),
+    result: null, finishedAt: null, offer: null, notice: null, limits: { w: [], b: [] }, delayHistory: [], carry: {},
+    receipts: [], completed: []
+  };
+}
+
+export function seatOf(state, digest) {
+  if (state.seats.w === digest) return "w";
+  if (state.seats.b === digest) return "b";
+  return null;
+}
+
+function resolve(state, reason) {
+  if (state.offer) state.notice = { kind: state.offer.kind, reason, id: state.offer.id };
+  state.offer = null;
+}
+
+function finish(state, result, estimate, now) {
+  state.phase = "finished";
+  state.result = result;
+  state.finishedAt = now;
+  state.clockState = resetClock(state.control, null, null, estimate.balance);
+  resolve(state, result.reason);
+}
+
+export function progress(state, now) {
+  let changed = false;
+  if (state.phase === "lobby" && state.startAt !== null && now >= state.startAt) {
+    state.phase = "playing";
+    state.clockState = resetClock(state.control, state.engine.fen.split(" ")[1], state.startAt);
+    state.startAt = null;
+    changed = true;
+  }
+  if (state.phase === "playing") {
+    const estimate = clockAt(state.control, state.clockState, now);
+    if (estimate.flagged) {
+      finish(state, { state: "win", winner: OTHER[estimate.side], reason: "timeout" }, estimate, now);
+      return true;
+    }
+  }
+  if (state.offer && now >= state.offer.expiresAt) {
+    resolve(state, "expired");
+    changed = true;
+  }
+  return changed;
+}
+
+export function snapshot(state, seat, now) {
+  const {
+    variantId, rulesVersion, roomId, roomCode, gameNumber, revision, phase, engine,
+    ready, departed, startAt, clockState, control, result, finishedAt, offer, notice, completed
+  } = state;
+  return {
+    variantId, rulesVersion, roomId, roomCode, gameNumber, revision, phase, engine,
+    sideToMove: engine.fen.split(" ")[1], seat, occupied: { w: Boolean(state.seats.w), b: Boolean(state.seats.b) },
+    ready, departed, startAt, clockState, control, result, finishedAt,
+    offer: offer && { id: offer.id, kind: offer.kind, by: offer.by, expiresAt: offer.expiresAt,
+      plies: offer.plies, swap: offer.swap },
+    notice, completed, serverTime: now
+  };
+}
+
+function resetForRematch(state, swap) {
+  state.completed.push({ gameNumber: state.gameNumber, engine: state.engine, result: state.result, finishedAt: state.finishedAt });
+  state.completed = state.completed.slice(-4);
+  if (swap) [state.seats.w, state.seats.b] = [state.seats.b, state.seats.w];
+  state.gameNumber++;
+  state.phase = "lobby";
+  state.ready = { w: false, b: false };
+  state.startAt = null;
+  state.engine = new TwinKings().exportState();
+  state.result = null;
+  state.finishedAt = null;
+  state.delayHistory = [];
+  state.carry = {};
+  state.limits = { w: [], b: [] };
+  state.clockState = resetClock(state.control);
+  resolve(state, "accepted");
+}
+
+export function action(state, side, input, now) {
+  const { kind, id } = input;
+  if (state.departed[side]) return "left";
+  if (kind === "leave" && state.phase === "lobby") {
+    state.seats[side] = null;
+    state.ready = { w: false, b: false };
+    state.startAt = null;
+    if (!state.seats[OTHER[side]]) state.phase = "closed";
+    return null;
+  }
+  if (state.phase === "lobby") {
+    if (kind === "seat" && input.seat === OTHER[side] && !state.seats[input.seat]) {
+      state.seats[input.seat] = state.seats[side];
+      state.seats[side] = null;
+      state.ready = { w: false, b: false };
+      return null;
+    }
+    if (kind !== "ready" || !state.seats[OTHER[side]] || state.startAt !== null) return "lobby";
+    state.ready[side] = true;
+    if (state.ready[OTHER[side]]) state.startAt = now + START_MS;
+    return null;
+  }
+  if (state.phase === "closed") return "closed";
+
+  if (state.phase === "finished") {
+    if (kind === "leave") {
+      state.departed[side] = true;
+      resolve(state, "left");
+      return null;
+    }
+    if (state.departed[OTHER[side]]) return "left";
+    if (kind === "rematch") {
+      if (state.offer) return "offer-pending";
+      state.offer = { kind, id, by: side, swap: input.swap === true, expiresAt: now + OFFER_MS };
+      return null;
+    }
+    if (!["accept", "decline", "cancel"].includes(kind) || state.offer?.id !== input.offerId) return "stale-offer";
+    if ((kind === "cancel") !== (state.offer.by === side)) return "wrong-seat";
+    if (kind === "accept") resetForRematch(state, state.offer.swap);
+    else resolve(state, kind === "cancel" ? "cancelled" : "declined");
+    return null;
+  }
+
+  const estimate = clockAt(state.control, state.clockState, now);
+  if (kind === "leave" || kind === "resign") {
+    if (input.confirm !== true) return "confirm";
+    if (kind === "leave") state.departed[side] = true;
+    finish(state, { state: "win", winner: OTHER[side], reason: kind === "leave" ? "leave-forfeit" : "resign" }, estimate, now);
+    return null;
+  }
+  if (kind === "move") {
+    if (estimate.side !== side) return "not-your-turn";
+    if (!["r", "b", "n", undefined].includes(input.promotion)) return "illegal-move";
+    const game = TwinKings.fromState(state.engine);
+    const move = game.makeMove({ from: input.from, to: input.to, promotion: input.promotion });
+    if (!move) return "illegal-move";
+    state.engine = game.exportState();
+    state.delayHistory.push(estimate.used);
+    estimate.balance[side] += state.control.incrementMs;
+    const nextPly = state.engine.moves.length + 1;
+    state.clockState = resetClock(state.control, OTHER[side], now, estimate.balance, state.carry[nextPly] ?? 0);
+    resolve(state, state.offer?.by === side ? "cancelled" : "declined");
+    const result = game.status();
+    if (result.state !== "ongoing") finish(state, result, { balance: state.clockState.balance }, now);
+    return null;
+  }
+  if (kind === "draw" || kind === "takeback") {
+    if (state.offer) return "offer-pending";
+    const offer = { kind, id, by: side, expiresAt: now + OFFER_MS };
+    if (kind === "takeback") {
+      const prior = state.limits[side];
+      if (prior.length >= 2) return "quota";
+      if (prior.length && now - prior.at(-1) < COOLDOWN_MS) return "cooldown";
+      offer.plies = estimate.side === side ? 2 : 1;
+      if (state.engine.moves.at(-offer.plies)?.color !== side) return "no-own-move";
+      offer.clock = estimate;
+      prior.push(now);
+    }
+    state.offer = offer;
+    return null;
+  }
+  if (!["accept", "decline", "cancel"].includes(kind) || !state.offer || state.offer.id !== input.offerId) return "stale-offer";
+  if ((kind === "cancel") !== (state.offer.by === side)) return "wrong-seat";
+  if (kind !== "accept") {
+    resolve(state, kind === "cancel" ? "cancelled" : "declined");
+    return null;
+  }
+  if (state.offer.kind === "draw") {
+    finish(state, { state: "draw", winner: null, reason: "draw-agreement" }, estimate, now);
+    return null;
+  }
+
+  const rewind = rollbackClock(state, estimate, side, now);
+  if (!rewind) return "clock-rewind";
+  const game = TwinKings.fromState(state.engine);
+  for (let count = 0; count < state.offer.plies; count++) game.undoMove();
+  state.engine = { ...game.exportState(), redo: [] };
+  state.delayHistory.length = state.engine.moves.length;
+  Object.assign(state, rewind);
+  resolve(state, "accepted");
+  return null;
+}

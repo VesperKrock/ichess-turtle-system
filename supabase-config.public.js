@@ -15,4 +15,9 @@
   };
 
   window.ICHESS_SUPABASE_CONFIG = window.IChessSupabaseConfig;
+  window.IChessTwinOnlineConfig = {
+    enabled: true,
+    url: window.IChessSupabaseConfig.url + "/functions/v1/tk-online",
+    publishableKey: window.IChessSupabaseConfig.anonKey
+  };
 })();

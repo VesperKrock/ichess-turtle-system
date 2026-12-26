@@ -50,12 +50,44 @@
           <span id="replayLabel">Đang xem lại</span>
           <button id="returnToCurrentButton" type="button">Trở về hiện tại</button>
         </section>
+        <section id="twinKingsHistoryPanel" class="history-panel match-record-card" hidden>
+          <h2 data-twin-label="moves">Biên bản Song Vương</h2>
+          <div id="twinKingsMoves" class="move-history-scroll"></div>
+          <button id="twinKingsHistoryButton" type="button" data-twin-label="history">Lịch sử Song Vương</button>
+          <p id="twinKingsReplayInfo" hidden></p>
+          <div id="twinKingsReplayControls" hidden>
+            <button type="button" data-twin-replay="first" data-twin-label="first">Đầu</button>
+            <button type="button" data-twin-replay="previous" data-twin-label="previous">Lùi</button>
+            <button type="button" data-twin-replay="next" data-twin-label="next">Tiến</button>
+            <button type="button" data-twin-replay="last" data-twin-label="last">Cuối</button>
+            <button type="button" data-twin-replay="live" data-twin-label="live">Về ván hiện tại</button>
+          </div>
+          <section id="twinKingsManualReview" aria-labelledby="twinKingsManualRating" hidden>
+            <h3 id="twinKingsManualRating" data-twin-label="manualRating">Chấm nước thủ công</h3>
+            <p id="twinKingsManualHint" data-twin-label="selectMove">Chọn một nước để chấm hoặc ghi nhận xét.</p>
+            <div id="twinKingsGrades">
+              <button type="button" data-twin-grade="!!">!!</button>
+              <button type="button" data-twin-grade="!">!</button>
+              <button type="button" data-twin-grade="!?">!?</button>
+              <button type="button" data-twin-grade="?!">?!</button>
+              <button type="button" data-twin-grade="?">?</button>
+              <button type="button" data-twin-grade="??">??</button>
+              <button type="button" data-twin-grade="" data-twin-label="clearRating">Xóa đánh giá</button>
+            </div>
+            <label for="twinKingsComment" data-twin-label="comment">Nhận xét nước đi</label>
+            <textarea id="twinKingsComment" rows="3" maxlength="2000"></textarea>
+            <button id="twinKingsCopyReview" type="button" data-twin-label="copyReview">Sao chép biên bản và nhận xét</button>
+            <p id="twinKingsCopyStatus" role="status" hidden></p>
+            <textarea id="twinKingsCopyOutput" aria-labelledby="twinKingsCopyReview" rows="4" readonly hidden></textarea>
+          </section>
+        </section>
       </aside>
       <div class="board-area">
         <div id="onlineBoardTopPlayer" class="online-board-player online-board-player--top hidden"></div>
         <div class="board-frame">
           <div id="rankCoordinates" class="rank-coordinates"></div>
           <div id="board"></div>
+          <div id="twinKingsBoard" role="group" aria-label="Bàn Song Vương" hidden></div>
           <div id="fileCoordinates" class="file-coordinates"></div>
         </div>
         <div id="onlineBoardBottomPlayer" class="online-board-player online-board-player--bottom hidden"></div>
@@ -72,10 +104,37 @@
         <div id="promotionModal" class="promotion-modal hidden">
           <div id="promotionPicker" class="promotion-picker"></div>
         </div>
+        <dialog id="twinKingsPromotion" class="twin-kings-dialog" aria-labelledby="twinKingsPromotionTitle">
+          <h2 id="twinKingsPromotionTitle" data-twin-label="promotion">Phong cấp</h2>
+          <div id="twinKingsPromotionChoices" class="promotion-picker"></div>
+          <form method="dialog">
+            <button data-twin-label="cancel">Hủy</button>
+          </form>
+        </dialog>
+        <dialog id="twinKingsHistoryDialog" class="twin-kings-dialog" aria-labelledby="twinKingsHistoryHeading">
+          <h2 id="twinKingsHistoryHeading" data-twin-label="history">Lịch sử Song Vương</h2>
+          <div id="twinKingsSavedGames"></div>
+          <form method="dialog">
+            <button data-twin-label="close">Đóng</button>
+          </form>
+        </dialog>
       </div>
       <aside class="side-panel">
         <div class="mode-panel">
           <label>
+            <span id="chessTypeLabel">Loại cờ</span>
+            <select id="chessTypeSelect">
+              <option value="standard">Cờ tiêu chuẩn</option>
+              <option value="variants">Cờ biến thể</option>
+            </select>
+          </label>
+          <label id="variantField" hidden>
+            <span id="variantLabel">Biến thể</span>
+            <select id="variantSelect">
+              <option value="twin-kings">Song Vương</option>
+            </select>
+          </label>
+          <label id="standardModeField">
             <span id="modeLabel">Chế độ</span>
             <select id="modeSelect">
               <option value="local">2 người cùng máy</option>
@@ -89,6 +148,25 @@
               <option value="bee-2">Bee 2 - Thi lên lớp</option>
               <option value="bee-3">Bee 3 - Boss cuối</option>
             </select>
+          </label>
+          <label id="twinKingsModeField" hidden>
+            <span id="twinKingsModeLabel">Chế độ</span>
+            <select id="twinKingsModeSelect">
+              <option value="local">2 người cùng máy</option>
+              <option value="bot">Người chơi vs Bot</option>
+            </select>
+          </label>
+          <label id="twinKingsColorField" hidden>
+            <span id="twinKingsColorLabel">Người chơi</span>
+            <select id="twinKingsColorSelect">
+              <option value="w">Trắng</option>
+              <option value="b">Đen</option>
+              <option value="random">Ngẫu nhiên</option>
+            </select>
+          </label>
+          <label id="twinKingsPlayersField" hidden>
+            <span id="twinKingsPlayersLabel">Người chơi</span>
+            <output id="twinKingsPlayers">Trắng và Đen</output>
           </label>
           <label>
             <span id="playerLabel">Người chơi</span>
@@ -106,7 +184,10 @@
             </select>
           </label>
           <button id="applySettingsButton" type="button">Bắt đầu / Áp dụng</button>
+          <p id="variantNotice" aria-live="polite" hidden></p>
+          <button id="twinKingsQuickJoin" type="button" hidden></button>
         </div>
+        <section id="twinKingsOnlinePanel" aria-label="Twin Kings Online" hidden></section>
         <div id="onlineEntryPanel" class="online-entry-panel hidden">
           <div class="online-entry-card" role="dialog" aria-modal="true" aria-labelledby="onlineEntryTitle">
             <div class="online-entry-header">
@@ -231,6 +312,7 @@
       </aside>
     </section>
     <p id="authorCredit" class="author-credit">Phát triển bởi Phạm Đức Thắng · Vesper Krock</p>
+    <p id="appVersion" class="app-version">Phiên bản V3</p>
     <div id="gameHistoryModal" class="game-history-modal hidden" aria-live="polite">
       <div class="game-history-modal__card" role="dialog" aria-modal="true" aria-labelledby="gameHistoryModalTitle">
         <div class="game-history-modal__header">
