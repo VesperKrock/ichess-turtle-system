@@ -7,6 +7,7 @@ import { after, before, test } from "node:test";
 import { execFileSync } from "node:child_process";
 import { START_FEN, TwinKings } from "../twin-kings/engine.mjs";
 import { HISTORY_PREFIX, SESSION_KEY } from "../twin-kings/offline-session.mjs";
+import { decodeReview, NOTES_PREFIX } from "../twin-kings/manual-review.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const siteRoot = process.env.ICHESS_V3_DEPLOY_ROOT ?? ROOT;
@@ -153,6 +154,20 @@ async function screenshot(page, name) {
   if (EVIDENCE) await page.screenshot({ path: path.join(EVIDENCE, name), fullPage: true, animations: "disabled" });
 }
 
+async function openReview(page, selector = "#reviewToolLink") {
+  const popup = page.waitForEvent("popup");
+  await page.locator(selector).click();
+  const review = await popup;
+  await visible(review, "#replayBoard .square");
+  await review.locator("#replayStatus").getByText(/Song Vương|Twin Kings/).waitFor();
+  return review;
+}
+
+function reviewSquare(page, square, pieceFile) {
+  const cell = page.locator('#replayBoard [data-square="' + square + '"]');
+  return pieceFile ? cell.locator('img[src$="' + pieceFile + '.png"]') : cell.locator("img");
+}
+
 async function verifyLayout(page, mobile = false) {
   const layout = await page.evaluate(() => {
     const board = document.querySelector("#twinKingsBoard").getBoundingClientRect();
@@ -238,13 +253,20 @@ scenario("click, drag, highlights, flip, undo, redo, replay and Chơi lại", as
   assert.equal(await page.locator("#twinKingsBoard .square").first().getAttribute("data-square"), "h1");
   await setting(page, "#themeButton");
   await screenshot(page, "desktop-1440-dark-vi.png");
-  await page.locator('#twinKingsMoves [data-ply="1"]').click();
-  await piece(page, "c1", "N");
-  await page.locator('[data-twin-replay="first"]').click();
-  await piece(page, "e2", "P");
-  await page.locator('[data-twin-replay="last"]').click();
+  const rows = page.locator("#twinKingsMoves .history-row");
+  assert.equal(await rows.count(), 2);
+  assert.deepEqual(await rows.first().locator("[data-ply]").evaluateAll(nodes => nodes.map(node => node.dataset.color)), ["w", "b"]);
+  assert.equal(await rows.last().locator("[aria-current=step]").getAttribute("data-ply"), "3");
+  assert.equal(await page.locator("#twinKingsManualReview, #twinKingsReplayControls, #twinKingsComment").count(), 0);
+  const review = await openReview(page);
+  assert.match(await review.inputValue("#notationInput"), /1\. e2–e4 e7–e5\n2\. Mc1–d3/);
+  assert.ok(await reviewSquare(review, "e2", "white-pawn").isVisible());
+  await review.click("#lastMoveButton");
+  assert.ok(await reviewSquare(review, "d3", "white-knight").isVisible());
+  await review.click("#firstMoveButton");
+  assert.ok(await reviewSquare(review, "c1", "white-knight").isVisible());
+  await review.close();
   await piece(page, "d3", "N");
-  await page.locator('[data-twin-replay="live"]').click();
   await page.locator("#resetButton").click();
   await piece(page, "c1", "N");
   assert.equal((await snapshot(page)).engine.fen, START_FEN);
@@ -252,7 +274,7 @@ scenario("click, drag, highlights, flip, undo, redo, replay and Chơi lại", as
 
 scenario("module failure preserves the active standard board", async page => {
   await play(page, "e2", "e4", false);
-  await page.route("**/offline-controller.mjs", route => route.abort());
+  await page.route("**/offline-controller.mjs*", route => route.abort());
   await page.selectOption("#chessTypeSelect", "variants");
   await page.locator("#applySettingsButton").click();
   await visible(page, "#variantNotice");
@@ -265,17 +287,17 @@ scenario("module failure preserves the active standard board", async page => {
 scenario("cancel a slow module request by changing the draft", async page => {
   let release;
   const blocked = new Promise(resolve => { release = resolve; });
-  await page.route("**/offline-controller.mjs", async route => {
+  await page.route("**/offline-controller.mjs*", async route => {
     await blocked;
     await route.continue();
   });
   await play(page, "e2", "e4", false);
   await page.selectOption("#chessTypeSelect", "variants");
-  const start = page.waitForRequest("**/offline-controller.mjs");
+  const start = page.waitForRequest("**/offline-controller.mjs*");
   await page.locator("#applySettingsButton").click();
   await start;
   await page.selectOption("#chessTypeSelect", "standard");
-  const end = page.waitForResponse("**/offline-controller.mjs");
+  const end = page.waitForResponse("**/offline-controller.mjs*");
   release();
   await end;
   await play(page, "e7", "e5", false);
@@ -305,7 +327,7 @@ scenario("F5 and context restart retain en passant, counters, redo and preferenc
   await page.locator("#redoButton").click();
   await piece(page, "g6", "P");
   await piece(page, "g5", null);
-  assert.match(await page.locator("#twinKingsMoves").innerText(), /en passant/);
+  assert.match(await page.locator("#twinKingsMoves [data-ply]").last().getAttribute("title"), /en passant/);
   const restarted = await browser.newContext({ storageState: profile });
   try {
     await restarted.route("**/*", route => route.request().url().startsWith(origin + "/") ? route.continue() : route.abort());
@@ -349,7 +371,7 @@ for (const [promotion, expected] of [["r", "R"], ["b", "B"], ["n", "N"]]) {
     await page.locator('[data-promotion="' + promotion + '"]').click();
     await piece(page, "e8", expected);
     await hidden(page, "#twinKingsPromotion");
-    assert.match(await page.locator("#twinKingsMoves").innerText(), /phong|promotes/);
+    assert.match(await page.locator("#twinKingsMoves").innerText(), /=[RXBNTM]/);
   }, { viewport: { width: 1280, height: 720 } });
 }
 
@@ -414,13 +436,12 @@ scenario("terminal F5 defaults to Standard and completed games replay without du
   assert.equal(await getItem(page, STANDARD_HISTORY), "[]");
   await startTwin(page);
   await page.locator("#twinKingsHistoryButton").click();
-  await page.locator("#twinKingsSavedGames button").click();
-  await statusMatches(page, /chỉ còn bốn Vua/);
-  await page.locator('[data-twin-replay="first"]').click();
-  await piece(page, "d3", "b");
-  await page.locator('[data-twin-replay="last"]').click();
-  await piece(page, "d3", "K");
-  await page.locator('[data-twin-replay="live"]').click();
+  const review = await openReview(page, "#twinKingsSavedGames button");
+  assert.ok(await reviewSquare(review, "d3", "black-bishop").isVisible());
+  await review.click("#lastMoveButton");
+  assert.ok(await reviewSquare(review, "d3", "white-king").isVisible());
+  assert.match(await review.locator("#replayStatus").innerText(), /chỉ còn bốn Vua/);
+  await review.close();
   await page.locator("#resetButton").click();
   assert.equal((await snapshot(page)).engine.fen, START_FEN);
   assert.deepEqual(await page.evaluate(prefix => Object.keys(localStorage).filter(key => key.startsWith(prefix)), HISTORY_PREFIX),
@@ -490,6 +511,7 @@ scenario("legacy mock Online room retains its Start guard when variant selection
 });
 
 scenario("legacy history and replay remain available", async page => {
+  await page.route("**/manual-review.mjs*", route => route.abort());
   await play(page, "f2", "f3", false);
   await play(page, "e7", "e5", false);
   await play(page, "g2", "g4", false);
@@ -503,7 +525,7 @@ scenario("legacy history and replay remain available", async page => {
   assert.ok(actions.some(text => /phân tích|xem lại/i.test(text)), actions.join(" / "));
   await page.locator("#gameHistoryList button").filter({ hasText: /phân tích|xem lại/i }).first().click();
   await page.waitForURL("**/replay/**");
-  assert.match(await page.locator("body").innerText(), /Qh4|Hh4|h4/i);
+  await page.locator("#moveList").getByText(/Qh4|Hh4|h4/i).waitFor();
   assert.equal(await getItem(page, STANDARD_HISTORY), old);
 });
 
@@ -685,85 +707,178 @@ scenario("random resolves once and F5 on the Bot turn schedules one request", as
   assert.deepEqual(await workers(page), [true]);
 });
 
-scenario("replay pauses match search and manual grading never starts a Worker", async page => {
+scenario("replay grading uses the standard page without running or interrupting the match Bot", async (page, context) => {
+  await context.addInitScript(interceptWorkers);
   await page.evaluate(interceptWorkers);
   await chooseBotMode(page, "w");
-  await page.locator("#applySettingsButton").click();
+  await page.click("#applySettingsButton");
   await visible(page, "#twinKingsBoard .square");
   await play(page, "e2", "e4");
   assert.deepEqual(await workers(page), [false]);
   const before = await snapshot(page);
-  await page.locator('#twinKingsMoves [data-ply="1"]').click();
-  assert.deepEqual(await workers(page), [true]);
-  await finishWorker(page, 0, "e7", "e5");
+  const review = await openReview(page);
+  assert.deepEqual(await workers(page), [false]);
+  assert.deepEqual(await workers(review), []);
+  await review.click("#nextMoveButton");
   for (const grade of ["!!", "!", "!?", "?!", "?", "??"]) {
-    const button = page.locator('#twinKingsGrades [data-twin-grade="' + grade + '"]');
+    const button = review.locator('[data-annotation="' + grade + '"]');
     await button.click();
-    assert.equal(await button.getAttribute("aria-pressed"), "true");
-    assert.ok((await page.locator('#twinKingsMoves [data-ply="1"]').innerText()).endsWith(grade));
+    assert.ok(await button.evaluate(node => node.classList.contains("active")));
+    assert.ok((await review.locator(".move-chip.active").innerText()).includes(grade));
   }
-  await page.locator('#twinKingsGrades [data-twin-grade=""]').click();
-  assert.equal(await page.locator('#twinKingsGrades [aria-pressed="true"]').count(), 0);
-  await page.locator("#twinKingsComment").fill("Control the centre.");
-  await page.locator('[data-twin-replay="first"]').click();
-  assert.ok(await page.locator("#twinKingsComment").isDisabled());
-  await page.locator('[data-twin-replay="next"]').click();
-  assert.equal(await page.locator("#twinKingsComment").inputValue(), "Control the centre.");
-  await page.locator("#twinKingsComment").fill("");
-  await page.locator('[data-twin-replay="previous"]').click();
-  await page.locator('[data-twin-replay="last"]').click();
-  assert.equal(await page.locator("#twinKingsComment").inputValue(), "");
+  await review.click('[data-annotation=""]');
+  await review.fill("#moveCommentInput", "Control the centre.");
+  await review.click("#firstMoveButton");
+  assert.ok(await review.locator("#moveCommentInput").isDisabled());
+  await review.click("#nextMoveButton");
+  assert.equal(await review.inputValue("#moveCommentInput"), "Control the centre.");
+  await review.fill("#moveCommentInput", "");
+  await review.click("#prevMoveButton");
+  await review.click("#lastMoveButton");
+  assert.equal(await review.inputValue("#moveCommentInput"), "");
   assert.deepEqual(await snapshot(page), before);
-  assert.deepEqual(await workers(page), [true]);
-  await page.locator('[data-twin-replay="live"]').click();
-  assert.deepEqual(await workers(page), [true, false]);
+  await finishWorker(page, 0, "e7", "e5");
+  await awaitPlies(page, 2);
+  assert.equal(await review.locator(".move-chip.active").count(), 1);
+  assert.equal(await reviewSquare(review, "e5").count(), 0);
+  assert.deepEqual(await workers(review), []);
+  await review.close();
 });
 
-scenario("saved comments survive terminal F5 and clipboard export in both languages", async (page, context) => {
+scenario("legacy notes and Standard review survive terminal F5 and Twin Kings import/export", async (page, context) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await loadTwin(page, new TwinKings("k6k/8/8/8/8/3b4/2K5/7K w - - 0 1"));
+  const standardKey = "ichessReplayReview.v1";
+  const standard = await context.newPage();
+  await standard.goto(origin + mount + "replay/");
+  await visible(standard, "#replayBoard .square");
+  await standard.fill("#notationInput", "1. e4 e5 2. Nf3 Nc6");
+  await standard.click("#loadGameButton");
+  await standard.click("#lastMoveButton");
+  await standard.click('[data-annotation="!"]');
+  await standard.fill("#moveCommentInput", "Standard note");
+  assert.ok(await standard.locator("#copyTwinJsonButton").isHidden());
+  await standard.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.parsedMoves?.[3]?.comment === "Standard note", standardKey);
+  const standardSaved = await getItem(standard, standardKey);
+  await screenshot(standard, "r2-replay-standard-1280.png");
+  await standard.close();
+
+  const game = new TwinKings("k6k/8/8/8/8/3b4/2K5/7K w - - 0 1");
+  await loadTwin(page, game);
   await play(page, "c2", "d3");
   const done = await snapshot(page);
   const archive = await getItem(page, HISTORY_PREFIX + done.gameId);
-  await page.locator('#twinKingsMoves [data-ply="1"]').click();
-  await page.locator('[data-twin-grade="!?"]').click();
-  await page.locator("#twinKingsComment").fill("Tượng cuối cùng.\nThế hòa.");
-  await page.locator("#twinKingsComment").fill("Nhận xét đã sửa.");
+  const noteKey = "1|" + game.fen() + "|c2d3";
+  const old = { [noteKey]: { grade: "!?", comment: "Ghi chú từ V3." }, ["9|other-branch"]: { grade: "!", comment: "Keep" } };
+  await setItem(page, NOTES_PREFIX + done.gameId, JSON.stringify(old));
+  let review = await openReview(page);
+  await review.click("#lastMoveButton");
+  assert.equal(await review.inputValue("#moveCommentInput"), old[noteKey].comment);
+  assert.ok(await review.locator('[data-annotation="!?"]').evaluate(node => node.classList.contains("active")));
+  const comment = 'Nhận xét có {ngoặc} và "trích dẫn".\nDòng thứ hai.';
+  await review.fill("#moveCommentInput", comment);
   assert.equal(await getItem(page, HISTORY_PREFIX + done.gameId), archive);
+  await review.reload();
+  await review.locator("#replayStatus").getByText(/Song Vương/).waitFor();
+  assert.equal(await review.inputValue("#moveCommentInput"), comment);
+  await review.close();
   await page.reload();
   await visible(page, "#board .square");
   await startTwin(page);
-  await page.locator("#twinKingsHistoryButton").click();
-  await page.locator("#twinKingsSavedGames button").click();
-  assert.equal(await page.locator("#twinKingsComment").inputValue(), "Nhận xét đã sửa.");
-  assert.equal(await page.locator('[data-twin-grade="!?"]').getAttribute("aria-pressed"), "true");
-  await setting(page, "#languageButton");
-  assert.match(await page.locator("#twinKingsManualRating").innerText(), /Manual rating/);
-  await page.locator("#twinKingsCopyReview").click();
-  await visible(page, "#twinKingsCopyStatus");
-  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  await page.click("#twinKingsHistoryButton");
+  review = await openReview(page, "#twinKingsSavedGames button");
+  await review.click("#lastMoveButton");
+  assert.equal(await review.inputValue("#moveCommentInput"), comment);
+  await review.click("#replayLanguageButton");
+  await review.selectOption("#outputNotationSelect", "EN");
+  assert.match(await review.locator("#moveList .move-chip.active").innerText(), /Kc2xd3/);
+  assert.match(await review.inputValue("#notationInput"), /1\. Kc2xd3!\?/);
+  await review.click("#loadGameButton");
+  await review.locator("#parseStatus").getByText(/game loaded/).waitFor();
+  await review.click("#lastMoveButton");
+  assert.equal(await review.inputValue("#moveCommentInput"), comment);
+  await review.click("#copyWithCommentsButton");
+  await review.locator("#parseStatus").getByText(/Copied/).waitFor();
+  const copied = await review.evaluate(() => navigator.clipboard.readText());
   assert.match(copied, /\[Variant "Twin Kings"\]/);
-  assert.match(copied, /King c2 × d3/);
-  assert.match(copied, /!\? \{"Nhận xét đã sửa\."\}/);
-  await screenshot(page, "manual-review-en-1280.png");
+  assert.match(copied, /1\. Kc2xd3!\?/);
+  assert.ok(!copied.includes(done.gameId));
+  await screenshot(review, "r2-replay-twin-en-1280.png");
+  await review.click("#copyTwinJsonButton");
+  await review.waitForFunction(async () => (await navigator.clipboard.readText()).includes('"initialFen"'));
+  const json = await review.evaluate(() => navigator.clipboard.readText());
+  assert.deepEqual(decodeReview(copied), decodeReview(json));
+  assert.equal(decodeReview(json).data.initialFen, game.fen());
+  await review.fill("#notationInput", json.replace('"rulesVersion": 1', '"rulesVersion": 9'));
+  await review.click("#loadGameButton");
+  await review.locator("#parseStatus").getByText(/unsupported/).waitFor();
+  assert.ok(await reviewSquare(review, "d3", "white-king").isVisible());
+  await review.fill("#notationInput", copied);
+  await review.click("#loadGameButton");
+  await review.locator("#parseStatus").getByText(/game loaded/).waitFor();
+  await review.click("#lastMoveButton");
+  assert.equal(await review.inputValue("#moveCommentInput"), comment);
+  await review.fill("#notationInput", json);
+  await review.click("#loadGameButton");
+  await review.waitForFunction(() => !document.getElementById("nextMoveButton").disabled);
+  await review.click("#lastMoveButton");
+  assert.equal(await review.inputValue("#moveCommentInput"), comment);
+  assert.deepEqual(JSON.parse(await getItem(page, NOTES_PREFIX + done.gameId))["9|other-branch"], old["9|other-branch"]);
+  assert.equal(await getItem(page, standardKey), standardSaved);
+
+  await review.fill("#notationInput", '[Variant "Twin Kings"]\n[FEN "' + game.fen() +
+    '"]\n\n1. Vua c2 × d3 (bắt Tượng) !? {"V3 copy"}');
+  await review.click("#loadGameButton");
+  await review.waitForFunction(() => !document.getElementById("nextMoveButton").disabled);
+  await review.click("#lastMoveButton");
+  assert.equal(await review.inputValue("#moveCommentInput"), "V3 copy");
+  await review.close();
+  const standardAgain = await context.newPage();
+  await standardAgain.goto(origin + mount + "replay/");
+  await standardAgain.locator("#replayStatus").getByText(/Nc6|Mc6/).waitFor();
+  assert.equal(await standardAgain.inputValue("#moveCommentInput"), "Standard note");
+  assert.ok(await reviewSquare(standardAgain, "d1", "white-queen").isVisible());
 }, { viewport: { width: 1280, height: 720 } });
 
-scenario("manual replay reconstructs en passant and promotion on mobile without changing the live game", async page => {
+scenario("mobile replay reconstructs en passant and promotion without changing the live game", async page => {
   const game = new TwinKings("k6k/4P3/8/4KPp1/8/8/8/K7 w - g6 0 2");
   for (const [from, to, promotion] of [["f5", "g6"], ["a8", "b8"], ["e7", "e8", "n"]]) {
     assert.ok(game.makeMove({ from, to, promotion }));
   }
   await loadTwin(page, game);
   const before = await snapshot(page);
-  await page.locator('#twinKingsMoves [data-ply="1"]').tap();
-  await piece(page, "g5", null);
-  await piece(page, "g6", "P");
-  await page.locator('[data-twin-replay="first"]').tap();
-  await piece(page, "g5", "p");
-  await page.locator('[data-twin-replay="last"]').tap();
-  await piece(page, "e8", "N");
-  await page.locator('[data-twin-grade="!"]').tap();
+  const review = await openReview(page);
+  const readable = await review.inputValue("#notationInput");
+  assert.match(readable, /2\. f5xg6 Va8–b8\n3\. e7–e8=M/);
+  const decoded = decodeReview(readable);
+  assert.equal(decoded.data.initialFen, game.exportState().initialFen);
+  assert.deepEqual(decoded.frames.at(-1).board, game.board());
+  await review.tap("#nextMoveButton");
+  assert.equal(await reviewSquare(review, "g5").count(), 0);
+  assert.ok(await reviewSquare(review, "g6", "white-pawn").isVisible());
+  await review.tap("#firstMoveButton");
+  assert.ok(await reviewSquare(review, "g5", "black-pawn").isVisible());
+  await review.tap("#lastMoveButton");
+  assert.ok(await reviewSquare(review, "e8", "white-knight").isVisible());
+  await review.tap('[data-annotation="!"]');
+  assert.ok(await review.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await verifyLayout(page, true);
-  await screenshot(page, "manual-review-vi-390.png");
+  await screenshot(review, "r2-replay-twin-vi-390.png");
   assert.deepEqual(await snapshot(page), before);
 }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+scenario("a long Twin Kings scoresheet scrolls inside its card on a 360px mobile viewport", async page => {
+  const game = new TwinKings();
+  let state = 2026;
+  for (let ply = 0; ply < 70; ply++) {
+    const moves = game.legalMoves();
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    assert.ok(game.makeMove(moves[state % moves.length]));
+  }
+  await loadTwin(page, game);
+  const scoresheet = page.locator("#twinKingsMoves");
+  assert.equal(await scoresheet.locator(".history-row").count(), 35);
+  assert.ok(await scoresheet.evaluate(node => node.scrollHeight > node.clientHeight && node.scrollTop > 0));
+  assert.equal(await scoresheet.locator(".active").getAttribute("data-ply"), "70");
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  await screenshot(page, "r2-scoresheet-twin-360.png");
+}, { viewport: { width: 360, height: 640 }, isMobile: true, hasTouch: true });

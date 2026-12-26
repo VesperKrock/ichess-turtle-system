@@ -305,6 +305,7 @@
 
   const state = {
     replayGame: null,
+    twin: null,
     parsedMoves: [],
     currentPlyIndex: 0,
     outputLocale: "EN",
@@ -316,6 +317,8 @@
 
   let preventAccidentalZoomInstalled = false;
   let replaySaveTimer = null;
+  let twinReview;
+  let twinInputPreview;
   let isRestoringReplaySession = false;
   let replayAnnotationStartSquare = null;
   const replayBoardAnnotations = {
@@ -422,6 +425,17 @@
       return;
     }
     try {
+      if (state.twin) {
+        const snapshot = {
+          text: twinReview.encodeReview(state.twin.data, state.parsedMoves),
+          gameId: state.twin.gameId, ply: state.currentPlyIndex, language: state.language,
+          outputLocale: state.outputLocale, boardTheme: state.boardTheme, isInputCollapsed: state.isInputCollapsed
+        };
+        const raw = JSON.stringify(snapshot);
+        root.sessionStorage.setItem(twinReview.REVIEW_KEY, raw);
+        root.localStorage.setItem(twinReview.REVIEW_KEY, raw);
+        return;
+      }
       root.localStorage.setItem(REPLAY_STORAGE_KEY, JSON.stringify(createReplaySessionSnapshot()));
     } catch (error) {
       // Ignore storage quota/private-mode errors; the replay page should keep working.
@@ -1146,6 +1160,7 @@
   }
 
   function buildGameToPly(ply) {
+    if (state.twin) return twinReview.replayPosition(state.twin, ply, state.language);
     const game = new root.Chess();
     const safePly = Math.max(0, Math.min(ply, state.parsedMoves.length));
 
@@ -1531,6 +1546,7 @@
       if (lastMove && (lastMove.from === square || lastMove.to === square)) {
         squareEl.classList.add("last-move");
       }
+      if (game.isChecked?.(square)) squareEl.classList.add("replay-checked-king");
 
       const piece = game.get(square);
       if (piece) {
@@ -1553,11 +1569,15 @@
     renderReplayBoardAnnotations();
   }
 
+  function formatReviewMove(move) {
+    return state.twin && state.outputLocale === "VI" ? move.sanVi : formatSan(move.sanEn, state.outputLocale);
+  }
+
   function formatMoveWithAnnotation(move) {
     if (!move) {
       return "";
     }
-    return formatSan(move.sanEn, state.outputLocale) + (move.annotation || "");
+    return formatReviewMove(move) + (move.annotation || "");
   }
 
   function buildMoveChip(move, ply) {
@@ -1574,7 +1594,7 @@
 
     const san = document.createElement("span");
     san.className = "move-chip__san";
-    san.textContent = formatSan(move.sanEn, state.outputLocale);
+    san.textContent = formatReviewMove(move);
     chip.appendChild(san);
 
     if (move.annotation) {
@@ -1613,7 +1633,8 @@
     }
 
     list.innerHTML = "";
-    for (let index = 0; index < state.parsedMoves.length; index += 2) {
+    const start = state.twin && state.parsedMoves[0]?.color === "b" ? -1 : 0;
+    for (let index = start; index < state.parsedMoves.length; index += 2) {
       const row = document.createElement("div");
       const number = document.createElement("span");
       const whiteMove = state.parsedMoves[index];
@@ -1623,7 +1644,7 @@
 
       row.className = "move-row";
       number.className = "move-number";
-      number.textContent = Math.floor(index / 2) + 1 + ".";
+      number.textContent = (state.twin ? (whiteMove || blackMove).moveNumber : Math.floor(index / 2) + 1) + ".";
 
       row.appendChild(number);
       row.appendChild(white);
@@ -1664,8 +1685,12 @@
       const statusLabel = document.createElement("span");
       statusLabel.className = "replay-status__text";
       statusLabel.textContent = statusText;
+      if (state.twin) {
+        statusLabel.textContent = twinText("Song Vương", "Twin Kings") + " · " + statusText +
+          (currentGame.result ? " · " + currentGame.result : "");
+      }
       replayStatus.appendChild(statusLabel);
-      replayStatus.appendChild(createReplayMaterialNode(currentGame));
+      if (!state.twin) replayStatus.appendChild(createReplayMaterialNode(currentGame));
     }
 
     if (annotationStatus) {
@@ -1721,7 +1746,9 @@
       return;
     }
     const move = state.parsedMoves[state.currentPlyIndex - 1];
+    if (!saveTwinNote(move, { comment })) return;
     move.comment = comment || "";
+    refreshTwinInput();
     renderMoveList();
     scrollCurrentMoveIntoView();
 
@@ -1733,6 +1760,11 @@
   }
 
   function renderAll() {
+    const jsonButton = document.getElementById("copyTwinJsonButton");
+    if (jsonButton) {
+      jsonButton.hidden = !state.twin;
+      jsonButton.title = twinText("Copy JSON (nâng cao)", "Copy JSON (advanced)");
+    }
     renderBoard();
     renderMoveList();
     renderStatus();
@@ -1769,6 +1801,96 @@
     status.textContent = message || "";
   }
 
+  function twinText(vi, en) {
+    return state.language === "en" ? en : vi;
+  }
+
+  function setTwinLocation(active) {
+    const url = new URL(root.location.href);
+    if (active) url.searchParams.set("variant", "twin-kings");
+    else url.searchParams.delete("variant");
+    url.hash = "";
+    root.history.replaceState(null, "", url);
+  }
+
+  function formatTwinInput(comments = true) {
+    return twinReview.formatReviewText(state.twin.data, state.parsedMoves, state.outputLocale, comments);
+  }
+
+  function refreshTwinInput(force = false) {
+    if (!state.twin) return;
+    const input = document.getElementById("notationInput");
+    if (!force && input.value !== twinInputPreview) return;
+    twinInputPreview = formatTwinInput();
+    if (input.value !== twinInputPreview) input.value = twinInputPreview;
+  }
+
+  function installTwinReview(text, options = {}) {
+    const review = twinReview.decodeReview(text, root.localStorage, options.gameId);
+    clearReplayBoardAnnotations();
+    state.twin = review;
+    state.parsedMoves = review.moves;
+    state.currentPlyIndex = Math.max(0, Math.min(review.moves.length, Math.trunc(Number(options.ply)) || 0));
+    state.language = options.language === "vi" || options.language === "en" ? options.language : state.language;
+    state.outputLocale = options.outputLocale || (state.language === "vi" ? "VI" : "EN");
+    if (BOARD_THEMES[options.boardTheme]) state.boardTheme = options.boardTheme;
+    refreshTwinInput(true);
+    document.getElementById("inputNotationSelect").value = "AUTO";
+    document.getElementById("outputNotationSelect").value = state.outputLocale;
+    updateReplayLanguageUI();
+    applyBoardTheme();
+    setInputCollapsed(options.isInputCollapsed ?? isMobileReplayLayout());
+    setTwinLocation(true);
+    renderAll();
+    if (review.notesUnavailable) {
+      setParseStatus(twinText("Không đọc được ghi chú đã lưu. Dữ liệu cũ vẫn còn.", "Saved notes could not be read. The original data is still available."), "error");
+    } else {
+      setParseStatus(twinText("Đã tải ván Song Vương.", "Twin Kings game loaded."), "success");
+    }
+    saveReplaySession();
+  }
+
+  function restoreTwinReview() {
+    const id = root.location.hash.slice(1);
+    try {
+      if (!twinReview) throw new Error("Unavailable Twin Kings module");
+      if (id) {
+        if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error("Invalid review link");
+        const key = twinReview.HANDOFF_PREFIX + id;
+        const handoff = JSON.parse(root.localStorage.getItem(key));
+        if (!handoff || Math.abs(Date.now() - handoff.createdAt) > 600000) throw new Error("Expired review link");
+        installTwinReview(handoff.text, handoff);
+        root.localStorage.removeItem(key);
+        return;
+      }
+      const saved = JSON.parse(root.sessionStorage.getItem(twinReview.REVIEW_KEY) ??
+        root.localStorage.getItem(twinReview.REVIEW_KEY));
+      if (!saved) throw new Error("Missing replay");
+      installTwinReview(saved.text, saved);
+    } catch {
+      setParseStatus(twinText("Chưa mở được ván Song Vương.", "The Twin Kings game could not be opened."), "error");
+    }
+  }
+
+  function saveTwinNote(move, change) {
+    if (!state.twin) return true;
+    try {
+      twinReview.saveNote(root.localStorage, state.twin.gameId, move, change);
+      return true;
+    } catch {
+      setParseStatus(twinText("Chưa lưu được ghi chú Song Vương.", "The Twin Kings note could not be saved."), "error");
+      updateCommentEditor(move);
+      return false;
+    }
+  }
+
+  function exitTwinReview() {
+    if (!state.twin) return;
+    state.twin = null;
+    twinInputPreview = undefined;
+    setTwinLocation(false);
+  }
+
   function loadGameFromInput() {
     const input = document.getElementById("notationInput");
     const inputSelect = document.getElementById("inputNotationSelect");
@@ -1776,6 +1898,18 @@
     const text = input ? input.value : "";
     const selectedLocale = inputSelect ? inputSelect.value : "AUTO";
 
+    if (/^\s*\[Variant\s+"Twin Kings"\]/i.test(text)) {
+      import("../variants/twin-kings/manual-review.mjs?v=r2").then(function (module) {
+        if (input.value !== text) return;
+        twinReview = module;
+        installTwinReview(text, text === twinInputPreview ? { gameId: state.twin.gameId, outputLocale: state.outputLocale } : {});
+      }).catch(function () {
+        setParseStatus(twinText("Biên bản Song Vương không hợp lệ hoặc phiên bản luật không được hỗ trợ.",
+          "Invalid Twin Kings game or unsupported rules version."), "error");
+      });
+      return true;
+    }
+    exitTwinReview();
     try {
       const parsed = parseMoveText(text, selectedLocale);
       clearReplayBoardAnnotations();
@@ -1809,6 +1943,10 @@
   }
 
   function clearInputAndGame() {
+    if (state.twin) {
+      clearSavedReplaySession();
+      return;
+    }
     const input = document.getElementById("notationInput");
     if (input) {
       input.value = "";
@@ -1828,7 +1966,10 @@
       setParseStatus(t("noMoveToAnnotate"), "error");
       return;
     }
-    state.parsedMoves[state.currentPlyIndex - 1].annotation = annotation || "";
+    const move = state.parsedMoves[state.currentPlyIndex - 1];
+    if (!saveTwinNote(move, { grade: annotation || "" })) return;
+    move.annotation = annotation || "";
+    refreshTwinInput();
     setParseStatus(annotation ? t("annotationSet", { annotation: annotation }) : t("annotationCleared"), "success");
     renderAll();
     scheduleSaveReplaySession();
@@ -1839,7 +1980,17 @@
       root.clearTimeout(replaySaveTimer);
       replaySaveTimer = null;
     }
-    removeSavedReplaySession();
+    if (state.twin) {
+      try {
+        root.sessionStorage.removeItem(twinReview.REVIEW_KEY);
+        root.localStorage.removeItem(twinReview.REVIEW_KEY);
+      } catch {
+        // Keep the current session usable if storage is blocked.
+      }
+      exitTwinReview();
+    } else {
+      removeSavedReplaySession();
+    }
 
     const input = document.getElementById("notationInput");
     const inputSelect = document.getElementById("inputNotationSelect");
@@ -1860,6 +2011,7 @@
   }
 
   function buildAnnotatedCopyText() {
+    if (state.twin) return formatTwinInput(false);
     const lines = [];
     for (let index = 0; index < state.parsedMoves.length; index += 2) {
       const white = state.parsedMoves[index] ? formatMoveWithAnnotation(state.parsedMoves[index]) : "";
@@ -1876,6 +2028,7 @@
   }
 
   function buildAnnotatedCopyTextWithComments() {
+    if (state.twin) return formatTwinInput();
     const lines = [];
     for (let index = 0; index < state.parsedMoves.length; index += 2) {
       const whiteMove = state.parsedMoves[index];
@@ -1962,6 +2115,9 @@
     if (clearButton) clearButton.addEventListener("click", clearInputAndGame);
     if (copyButton) copyButton.addEventListener("click", copyAnnotatedMoves);
     if (copyWithCommentsButton) copyWithCommentsButton.addEventListener("click", copyAnnotatedMovesWithComments);
+    document.getElementById("copyTwinJsonButton")?.addEventListener("click", function () {
+      if (state.twin) copyReplayText(twinReview.encodeReview(state.twin.data, state.parsedMoves), t("copiedWithComments"));
+    });
     if (clearSavedReviewButton) clearSavedReviewButton.addEventListener("click", clearSavedReplaySession);
     if (boardThemeButton) boardThemeButton.addEventListener("click", cycleBoardTheme);
     if (languageButton) languageButton.addEventListener("click", toggleReplayLanguage);
@@ -1974,6 +2130,7 @@
     if (outputSelect) {
       outputSelect.addEventListener("change", function () {
         state.outputLocale = outputSelect.value === "VI" ? "VI" : "EN";
+        refreshTwinInput();
         renderAll();
         scheduleSaveReplaySession();
       });
@@ -2102,10 +2259,21 @@
     renderCoordinates();
     bindEvents();
     applyBoardTheme();
-    renderAll();
-    if (!consumeReplayHistoryHandoff() && !restoreReplaySession()) {
+    if (new URL(root.location.href).searchParams.get("variant") === "twin-kings") {
+      import("../variants/twin-kings/manual-review.mjs?v=r2").then(function (module) {
+        twinReview = module;
+        restoreTwinReview();
+        if (!state.twin) renderAll();
+      }).catch(function () {
+        renderAll();
+        setParseStatus(twinText("Chưa tải được mô-đun Song Vương.", "The Twin Kings module could not be loaded."), "error");
+      });
+    } else if (!consumeReplayHistoryHandoff() && !restoreReplaySession()) {
       renderAll();
     }
+    root.addEventListener("pagehide", function () {
+      if (state.twin) saveReplaySession();
+    });
   }
 
   const api = {

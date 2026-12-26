@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Phân tích ván</title>
-  <link rel="stylesheet" href="replay.css">
+  <link rel="stylesheet" href="replay.css?v=r2">
   <script src="../chess.js" defer></script>
-  <script src="replay.js" defer></script>
+  <script src="replay.js?v=r2" defer></script>
 </head>
 <body>
   <main class="replay-shell">
@@ -58,6 +58,7 @@
         <div class="copy-actions">
           <button id="copyAnnotatedButton" type="button" class="copy-button">Copy biên bản đã chấm</button>
           <button id="copyWithCommentsButton" type="button" class="copy-button copy-comments-button">Copy kèm nhận xét</button>
+          <button id="copyTwinJsonButton" type="button" class="copy-button" hidden>Copy JSON</button>
           <button id="clearSavedReviewButton" type="button" class="copy-button clear-saved-review-button">Xóa bài chấm đã lưu</button>
         </div>
 

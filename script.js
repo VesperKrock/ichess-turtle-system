@@ -62,6 +62,8 @@ document.addEventListener("DOMContentLoaded", function () {
   const variantNotice = document.getElementById("variantNotice");
   let twinKingsUi;
   let twinOnlineUi;
+  let parseOnlineLocator;
+  let standardRouting = false;
   let twinKingsActive = false;
   let appliedTwinDraft = null;
   let variantLoading = false;
@@ -731,6 +733,8 @@ document.addEventListener("DOMContentLoaded", function () {
       onlineDeleteDigit: "Xóa",
       onlineClearCode: "Xóa hết",
       onlineJoinCodeInvalid: "Hãy nhập mã bàn gồm 6 số.",
+      onlineJoinAmbiguous: "Mã này trùng giữa hai phòng. Hãy dùng link mời hoặc thêm tiền tố STD- hay TK-.",
+      onlineJoinTwinConfirm: "Đây là phòng Song Vương. Bạn muốn mở phòng này?",
       onlinePasteCodeEmpty: "Clipboard không có mã số phù hợp.",
       onlinePasteCodeUnavailable: "Trình duyệt chưa cho phép dán mã.",
       onlineEntryStatus: "Chọn Tạo bàn hoặc Vào bàn để bắt đầu chơi online.",
@@ -967,6 +971,8 @@ document.addEventListener("DOMContentLoaded", function () {
       onlineDeleteDigit: "Delete",
       onlineClearCode: "Clear",
       onlineJoinCodeInvalid: "Enter a 6-digit room code.",
+      onlineJoinAmbiguous: "This code matches two rooms. Use the invite link or add STD- or TK-.",
+      onlineJoinTwinConfirm: "This is a Twin Kings room. Open it?",
       onlinePasteCodeEmpty: "Clipboard does not contain a usable code.",
       onlinePasteCodeUnavailable: "Browser paste permission is unavailable.",
       onlineEntryStatus: "Choose Create table or Join table to start playing online.",
@@ -2829,7 +2835,8 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function updateOnlineEntryPanel() {
-    const shouldShow = currentMode === "online" && !getOnlineRoomSnapshot() && !getOnlineBackendStatusKey();
+    const shouldShow = currentMode === "online" && !getOnlineRoomSnapshot() && !getOnlineBackendStatusKey() &&
+      !twinKingsActive && !twinOnlineUi?.entryOpen();
 
     if (onlineEntryPanel) {
       onlineEntryPanel.classList.toggle("hidden", !shouldShow);
@@ -5873,7 +5880,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function handleOnlineJoinCodeInput() {
-    setOnlineJoinCode(onlineJoinCodeInput ? onlineJoinCodeInput.value : "");
+    if (!parseOnlineLocator) setOnlineJoinCode(onlineJoinCodeInput ? onlineJoinCodeInput.value : "");
     if (!onlineJoinSubmitting) {
       setOnlineEntryMessage(null);
     }
@@ -5900,6 +5907,11 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     navigator.clipboard.readText().then(function (text) {
+      if (parseOnlineLocator?.(text)) {
+        onlineJoinCodeInput.value = text.trim();
+        setOnlineEntryMessage(null);
+        return;
+      }
       const pastedCode = getSanitizedOnlineJoinCode(text);
 
       if (!pastedCode) {
@@ -5916,6 +5928,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function createOnlineRoomFromEntry() {
+    if (standardRouting || twinOnlineUi?.entering() || twinOnlineUi?.hasSeat() || twinKingsActive) return;
     prepareOnlineModeForRoomEntry();
     setOnlineEntryMessage(null);
 
@@ -8130,8 +8143,14 @@ document.addEventListener("DOMContentLoaded", function () {
     updateModeControls();
   }
 
+  reviewToolLink?.addEventListener("click", function (event) {
+    if (!twinKingsActive) return;
+    event.preventDefault();
+    twinKingsUi.openReview();
+  });
+
   function variantBlockedByOnline() {
-    return isInOnlineRoom() || onlineJoinSubmitting || pendingOnlineEntries > 0;
+    return isInOnlineRoom() || onlineJoinSubmitting || pendingOnlineEntries > 0 || standardRouting;
   }
 
   function deactivateTwinKings() {
@@ -8146,11 +8165,14 @@ document.addEventListener("DOMContentLoaded", function () {
 
   async function loadTwinOnline() {
     const [onlineModule, controllerModule] = await Promise.all([
-      import("./variants/twin-kings/online/ui.mjs"),
-      import("./variants/twin-kings/offline-controller.mjs")
+      import("./variants/twin-kings/online/ui.mjs?v=r2"),
+      import("./variants/twin-kings/offline-controller.mjs?v=r2")
     ]);
     const config = onlineModule.getConfig(window.IChessTwinOnlineConfig);
     if (!config) { reportVariant("load"); return; }
+    parseOnlineLocator = onlineModule.parseLocator;
+    onlineJoinCodeInput.maxLength = 2048;
+    onlineJoinCodeInput.inputMode = "text";
     const option = document.createElement("option");
     option.value = "online";
     twinModeSelect.append(option);
@@ -8171,12 +8193,17 @@ document.addEventListener("DOMContentLoaded", function () {
           gameId: snapshot.roomId + ":" + snapshot.gameNumber
         }, false);
         const url = new URL(location.href);
-        if (url.searchParams.has("tk")) {
+        if (url.searchParams.has("tk") || url.searchParams.has("room")) {
           url.searchParams.delete("tk");
+          url.searchParams.delete("room");
           history.replaceState(null, "", url);
         }
       },
       onState: view => twinKingsUi?.updateOnline(view),
+      onEntryVisibility(open) {
+        if (open) onlineEntryPanel.classList.add("hidden");
+        else if (!twinKingsActive) updateOnlineEntryPanel();
+      },
       onLeave() {
         deactivateTwinKings();
         chessTypeSelect.value = "standard";
@@ -8197,19 +8224,38 @@ document.addEventListener("DOMContentLoaded", function () {
     renderVariantSettings();
   }
 
-  function routeOnlineRoomFromEntry() {
-    const value = getSanitizedOnlineJoinCode(onlineJoinCodeInput?.value);
-    if (twinOnlineUi && !variantBlockedByOnline() && value) {
-      hideOnlineJoinPanel();
-      twinOnlineUi.open(true);
-      twinOnlineUi.join(normalizeOnlineJoinRoomCode(value));
+  async function routeOnlineRoomFromEntry() {
+    if (variantBlockedByOnline() || twinOnlineUi?.hasSeat() || twinOnlineUi?.entering()) return;
+    if (!twinOnlineUi) { joinOnlineRoomFromEntry(); return; }
+    const value = onlineJoinCodeInput?.value ?? "";
+    const locator = parseOnlineLocator(value);
+    if (!locator) { setOnlineEntryMessage("onlineJoinCodeInvalid", "error"); return; }
+    const request = variantRequest;
+    standardRouting = true;
+    let route;
+    try {
+      route = locator.explicit ? { ok: true, variant: locator.variant } : await twinOnlineUi.resolve(locator.code);
+    } finally {
+      standardRouting = false;
+    }
+    if (request !== variantRequest || variantBlockedByOnline() || twinOnlineUi.hasSeat()) return;
+    if (!route.ok) {
+      setOnlineEntryMessage(route.reason === "ambiguous" ? "onlineJoinAmbiguous" :
+        route.reason === "not-found" ? "onlineJoinNotFound" : "onlineJoinFailed", "error");
       return;
     }
-    joinOnlineRoomFromEntry();
+    if (route.variant === "standard") {
+      setOnlineJoinCode(locator.code);
+      joinOnlineRoomFromEntry();
+    } else if (route.variant === "twin-kings" && window.confirm(t("onlineJoinTwinConfirm"))) {
+      twinOnlineUi.open(true);
+      await twinOnlineUi.join(value);
+    }
   }
 
   async function applySelectedGame() {
     variantMessage = null;
+    if (standardRouting) return;
     if (twinOnlineUi?.hasSeat() || twinOnlineUi?.entering()) {
       twinOnlineUi.remindLeave();
       return;
@@ -8236,7 +8282,7 @@ document.addEventListener("DOMContentLoaded", function () {
     variantLoading = true;
     updateModeControls();
     try {
-      const module = await import("./variants/twin-kings/offline-controller.mjs");
+      const module = await import("./variants/twin-kings/offline-controller.mjs?v=r2");
       if (request !== variantRequest) return;
       if (variantBlockedByOnline()) {
         reportVariant("online");
@@ -11479,8 +11525,9 @@ document.addEventListener("DOMContentLoaded", function () {
   updateLanguageUI();
   function restoreLegacyPage() {
     const restoredMainGameSession = restoreMainGameSession();
-    const handledInviteRoom = handleOnlineInviteRoomParam();
-    const handledStoredOnlineRoom = !handledInviteRoom && handleOnlineStoredRoomRestore();
+    const twinRemembered = twinOnlineUi?.remembered();
+    const handledInviteRoom = !twinRemembered && handleOnlineInviteRoomParam();
+    const handledStoredOnlineRoom = !twinRemembered && !handledInviteRoom && handleOnlineStoredRoomRestore();
     if (!handledInviteRoom && !handledStoredOnlineRoom && !restoredMainGameSession) {
       renderBoard();
       scheduleSaveMainGameSession();
@@ -11506,7 +11553,7 @@ document.addEventListener("DOMContentLoaded", function () {
     updateModeControls();
     const request = ++variantRequest;
     try {
-      const module = await import("./variants/twin-kings/offline-controller.mjs");
+      const module = await import("./variants/twin-kings/offline-controller.mjs?v=r2");
       if (request !== variantRequest) return;
       const session = module.restoreSession(localStorage);
       if (session) {
@@ -11525,13 +11572,24 @@ document.addEventListener("DOMContentLoaded", function () {
       updateModeControls();
     }
   }
-  restoreSelectedGame().then(async function () {
-    if (!window.IChessTwinOnlineConfig?.enabled) return;
+  async function restoreWithOnline() {
+    if (window.IChessTwinOnlineConfig?.enabled) {
+      try {
+        await loadTwinOnline();
+      } catch {
+        reportVariant("load");
+      }
+    }
     try {
-      await loadTwinOnline();
+      const remembered = twinOnlineUi?.remembered();
+      await restoreSelectedGame();
       await twinOnlineUi?.restore();
+      if (remembered && !twinOnlineUi.hasSeat() && !twinOnlineUi.remembered() && !twinKingsActive) {
+        restoreLegacyPage();
+      }
     } catch {
       reportVariant("load");
     }
-  });
+  }
+  restoreWithOnline();
 });

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Cờ Vua</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=r2">
   <link rel="stylesheet" href="background.css">
   <script src="chess.js" defer></script>
   <script src="bots/turtle1.js" defer></script>
@@ -19,13 +19,14 @@
   <script src="supabase-config.js" defer></script>
   <script src="online-firebase.js" defer></script>
   <script src="online-supabase.js" defer></script>
-  <script src="script.js" defer></script>
+  <script src="script.js?v=r2" defer></script>
 </head>
 <body>
   <div id="drag-layer" aria-hidden="true"></div>
   <main>
     <h1 id="appTitle">Cờ Vua</h1>
     <div id="status">Đang tải...</div>
+    <div id="tkoBoardClocks" class="tko-clocks" hidden><output></output><output></output></div>
     <section class="game-layout">
       <aside class="left-panel">
         <a id="reviewToolLink" class="review-tool-link" href="replay/">Phân tích ván</a>
@@ -54,32 +55,6 @@
           <h2 data-twin-label="moves">Biên bản Song Vương</h2>
           <div id="twinKingsMoves" class="move-history-scroll"></div>
           <button id="twinKingsHistoryButton" type="button" data-twin-label="history">Lịch sử Song Vương</button>
-          <p id="twinKingsReplayInfo" hidden></p>
-          <div id="twinKingsReplayControls" hidden>
-            <button type="button" data-twin-replay="first" data-twin-label="first">Đầu</button>
-            <button type="button" data-twin-replay="previous" data-twin-label="previous">Lùi</button>
-            <button type="button" data-twin-replay="next" data-twin-label="next">Tiến</button>
-            <button type="button" data-twin-replay="last" data-twin-label="last">Cuối</button>
-            <button type="button" data-twin-replay="live" data-twin-label="live">Về ván hiện tại</button>
-          </div>
-          <section id="twinKingsManualReview" aria-labelledby="twinKingsManualRating" hidden>
-            <h3 id="twinKingsManualRating" data-twin-label="manualRating">Chấm nước thủ công</h3>
-            <p id="twinKingsManualHint" data-twin-label="selectMove">Chọn một nước để chấm hoặc ghi nhận xét.</p>
-            <div id="twinKingsGrades">
-              <button type="button" data-twin-grade="!!">!!</button>
-              <button type="button" data-twin-grade="!">!</button>
-              <button type="button" data-twin-grade="!?">!?</button>
-              <button type="button" data-twin-grade="?!">?!</button>
-              <button type="button" data-twin-grade="?">?</button>
-              <button type="button" data-twin-grade="??">??</button>
-              <button type="button" data-twin-grade="" data-twin-label="clearRating">Xóa đánh giá</button>
-            </div>
-            <label for="twinKingsComment" data-twin-label="comment">Nhận xét nước đi</label>
-            <textarea id="twinKingsComment" rows="3" maxlength="2000"></textarea>
-            <button id="twinKingsCopyReview" type="button" data-twin-label="copyReview">Sao chép biên bản và nhận xét</button>
-            <p id="twinKingsCopyStatus" role="status" hidden></p>
-            <textarea id="twinKingsCopyOutput" aria-labelledby="twinKingsCopyReview" rows="4" readonly hidden></textarea>
-          </section>
         </section>
       </aside>
       <div class="board-area">
@@ -185,9 +160,7 @@
           </label>
           <button id="applySettingsButton" type="button">Bắt đầu / Áp dụng</button>
           <p id="variantNotice" aria-live="polite" hidden></p>
-          <button id="twinKingsQuickJoin" type="button" hidden></button>
         </div>
-        <section id="twinKingsOnlinePanel" aria-label="Twin Kings Online" hidden></section>
         <div id="onlineEntryPanel" class="online-entry-panel hidden">
           <div class="online-entry-card" role="dialog" aria-modal="true" aria-labelledby="onlineEntryTitle">
             <div class="online-entry-header">
@@ -273,6 +246,7 @@
           <button id="redoButton" type="button">Làm lại</button>
           <button id="onlineResignButton" class="online-only hidden" type="button">Chịu thua</button>
           <button id="onlineTableInfoButton" class="online-only hidden" type="button">Thông tin bàn</button>
+          <button id="tkoInfoButton" type="button" aria-haspopup="dialog" hidden>Thông tin bàn</button>
           <button id="onlineDrawButton" class="online-only hidden" type="button">Cầu hòa</button>
           <div id="onlineTakebackOfferPanel" class="online-takeback-offer-panel hidden" aria-live="polite" aria-atomic="true">
             <span id="onlineTakebackOfferText"></span>
@@ -313,6 +287,7 @@
     </section>
     <p id="authorCredit" class="author-credit">Phát triển bởi Phạm Đức Thắng · Vesper Krock</p>
     <p id="appVersion" class="app-version">Phiên bản V3</p>
+    <div id="twinKingsOnlinePanel"></div>
     <div id="gameHistoryModal" class="game-history-modal hidden" aria-live="polite">
       <div class="game-history-modal__card" role="dialog" aria-modal="true" aria-labelledby="gameHistoryModalTitle">
         <div class="game-history-modal__header">

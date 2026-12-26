@@ -4,7 +4,7 @@ import { archiveOnline } from "../offline-session.mjs";
 
 const text = {
   en: {
-    title: "Twin Kings Online", quick: "Join Online by code", create: "Create Twin Kings room", join: "Join",
+    title: "Play online", variant: "Twin Kings", info: "Table information", create: "Create room", code: "Enter code", join: "Join",
     locator: "Room code or invite link", close: "Close", preset: "Time control", custom: "Custom",
     perMove: "60 seconds per move", minutes: "Minutes", extra: "Extra seconds", increment: "Increment", delay: "Delay",
     seat: "Preferred side", w: "White", b: "Black", leave: "Leave room", ready: "Ready", switch: "Switch seat",
@@ -22,6 +22,9 @@ const text = {
     retry: "Retry", busy: "Connecting…", invalidCode: "Enter six digits, a room invite, or a TK- / STD- code.",
     ambiguous: "This code matches two rooms. Use the original invite or add TK- for Twin Kings or STD- for Standard.",
     "standard-unavailable": "Standard Online is unavailable here. Open the original Standard invite.",
+    "standard-room": "This code or invite is for Standard Chess.",
+    standard: "Join Standard Chess",
+    vacant: "Waiting for player", seated: "Player joined", you: "You",
     "admission-paused": "New room entries are paused. Saved seats can still reconnect.",
     "not-found": "Room not found.", full: "That room is full.", "not-seated": "Your seat could not be recovered.",
     stale: "The room changed. Try again.", "rate-limit": "Please wait before trying again.",
@@ -32,7 +35,7 @@ const text = {
     problem: "The room request could not be completed. Try again."
   },
   vi: {
-    title: "Song Vương Online", quick: "Vào phòng bằng mã", create: "Tạo phòng Song Vương", join: "Vào phòng",
+    title: "Chơi online", variant: "Song Vương", info: "Thông tin bàn", create: "Tạo bàn", code: "Nhập mã", join: "Vào bàn",
     locator: "Mã phòng hoặc link mời", close: "Đóng", preset: "Thời gian", custom: "Tùy chỉnh",
     perMove: "60 giây mỗi nước", minutes: "Số phút", extra: "Giây cộng thêm", increment: "Cộng giờ", delay: "Trì hoãn",
     seat: "Màu mong muốn", w: "Trắng", b: "Đen", leave: "Rời phòng", ready: "Sẵn sàng", switch: "Đổi ghế",
@@ -50,6 +53,9 @@ const text = {
     retry: "Thử lại", busy: "Đang kết nối…", invalidCode: "Nhập mã sáu số, link mời hoặc mã có tiền tố TK- / STD-.",
     ambiguous: "Mã này trùng giữa hai phòng. Dùng link mời gốc, thêm TK- cho Song Vương hoặc STD- cho cờ tiêu chuẩn.",
     "standard-unavailable": "Cờ tiêu chuẩn Online chưa khả dụng tại đây. Hãy mở link mời gốc.",
+    "standard-room": "Mã hoặc link mời này thuộc cờ tiêu chuẩn.",
+    standard: "Vào bàn cờ tiêu chuẩn",
+    vacant: "Đang chờ người chơi", seated: "Đã có người chơi", you: "Bạn",
     "admission-paused": "Đang tạm dừng nhận người chơi mới. Ghế đã lưu vẫn có thể kết nối lại.",
     "not-found": "Không tìm thấy phòng.", full: "Phòng đã đủ người.", "not-seated": "Chưa khôi phục được ghế của bạn.",
     stale: "Phòng vừa thay đổi. Hãy thử lại.", "rate-limit": "Hãy đợi một chút rồi thử lại.",
@@ -66,16 +72,27 @@ const duration = value => {
   return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 };
 
-export { getConfig };
+export { getConfig, parseLocator, savedSeat };
 
-export function createOnlineUI({ config, language, canEnter, onConnect, onState, onLeave, onStandard }) {
+export function createOnlineUI({ config, language, canEnter, onConnect, onState, onLeave, onStandard, onEntryVisibility }) {
   const root = document.getElementById("twinKingsOnlinePanel");
-  const quick = document.getElementById("twinKingsQuickJoin");
+  const info = document.getElementById("tkoInfoButton");
+  const boardClocks = document.getElementById("tkoBoardClocks");
   root.innerHTML = `
-    <strong data-tko-label="title"></strong>
-    <form id="tkoEntry">
+    <dialog id="tkoEntryDialog" class="tko-dialog online-entry-card" aria-labelledby="tkoEntryTitle">
+    <header class="online-room-modal__header">
+      <h2 id="tkoEntryTitle" data-tko-label="title"></h2>
+      <button class="online-room-modal__x" type="button" data-command="close" data-tko-aria="close">×</button>
+    </header>
+    <p class="tko-variant" data-tko-label="variant"></p>
+    <div class="online-entry-actions">
+      <button type="button" data-command="create-step" data-tko-label="create"></button>
+      <button type="button" data-command="join-step" data-tko-label="code"></button>
+    </div>
+    <form id="tkoEntry" hidden>
       <label><span data-tko-label="locator"></span><input id="tkoCode" autocomplete="off" maxlength="2048"></label>
-      <div class="tko-buttons"><button data-tko-label="join"></button><button type="button" data-command="restore" data-tko-label="retry" hidden></button></div>
+      <div class="tko-buttons"><button type="submit" data-tko-label="join"></button></div>
+    </form>
       <fieldset id="tkoCreateFields">
         <label><span data-tko-label="seat"></span><select id="tkoSeat"><option value="w" data-tko-label="w"></option><option value="b" data-tko-label="b"></option></select></label>
         <label><span data-tko-label="preset"></span><select id="tkoPreset">
@@ -90,11 +107,20 @@ export function createOnlineUI({ config, language, canEnter, onConnect, onState,
         </div>
         <button type="button" data-command="create" data-tko-label="create"></button>
       </fieldset>
-      <button type="button" data-command="close" data-tko-label="close"></button>
-    </form>
-    <div id="tkoRoom" hidden>
+      <button type="button" data-command="restore" data-tko-label="retry" hidden></button>
+      <p id="tkoEntryMessage" role="status" hidden></p>
+      <button type="button" data-command="standard" data-tko-label="standard" hidden></button>
+    </dialog>
+    <dialog id="tkoRoomDialog" class="tko-dialog online-room-modal__card" aria-labelledby="tkoRoomTitle">
+    <header class="online-room-modal__header">
+      <h2 id="tkoRoomTitle" data-tko-label="info"></h2>
+      <button class="online-room-modal__x" type="button" data-command="close-info" data-tko-aria="close">×</button>
+    </header>
+    <div id="tkoRoom">
+      <p class="tko-variant" data-tko-label="variant"></p>
       <div id="tkoHeading"></div>
       <p id="tkoPhase" role="status"></p>
+      <div class="tko-players"><span id="tkoWhitePlayer"></span><span id="tkoBlackPlayer"></span></div>
       <div class="tko-clocks">
         <output id="tkoWhite"></output><output id="tkoBlack"></output>
       </div>
@@ -119,7 +145,9 @@ export function createOnlineUI({ config, language, canEnter, onConnect, onState,
       </div>
       <button data-command="leave" data-tko-label="leave"></button>
     </div>
-    <p id="tkoMessage" role="status" hidden></p>`;
+    <p id="tkoMessage" role="status" hidden></p>
+    </dialog>
+    <p id="tkoLiveNotice" class="tko-live-notice" role="status" hidden></p>`;
   const el = id => root.querySelector("#tko" + id);
   const controls = new Map(Array.from(root.querySelectorAll("[data-command]"), node => [node.dataset.command, node]));
   const copy = () => text[language()] ?? text.vi;
@@ -128,8 +156,15 @@ export function createOnlineUI({ config, language, canEnter, onConnect, onState,
   let leaving = false;
   let message = null;
   let tick = null;
-  let preview = false;
+  let step = null;
+  let roomOpened = false;
+  let lastEntryOpen = false;
+  let standardCode = null;
+  let previousPhase;
   const transport = makeTransport(config, { onChange(view) {
+    const phase = view.snapshot?.phase;
+    if (phase === "playing" && previousPhase !== phase) roomOpened = false;
+    previousPhase = phase;
     if (view.snapshot) onState(view);
     render();
   } });
@@ -140,29 +175,40 @@ export function createOnlineUI({ config, language, canEnter, onConnect, onState,
   }
 
   function open(entryOnly = false) {
-    preview = entryOnly;
+    step = entryOnly ? "join" : null;
+    standardCode = null;
     opened = true;
     say(null);
   }
 
   function render() {
     const words = copy();
-    quick.textContent = words.quick;
-    root.setAttribute("aria-label", words.title);
-    quick.hidden = hasSeat();
-    root.hidden = !opened && !hasSeat();
-    if (root.hidden) return;
+    info.textContent = words.info;
+    info.hidden = !hasSeat();
+    boardClocks.hidden = !hasSeat();
     for (const node of root.querySelectorAll("[data-tko-label]")) node.textContent = words[node.dataset.tkoLabel];
     const { snapshot: room, busy, connected } = transport.state();
-    el("Entry").hidden = Boolean(room);
-    el("Room").hidden = !room;
+    for (const node of root.querySelectorAll("[data-tko-aria]")) node.setAttribute("aria-label", words[node.dataset.tkoAria]);
+    const entry = el("EntryDialog");
+    const table = el("RoomDialog");
+    if ((!opened || room) && entry.open) entry.close();
+    if ((!room || !roomOpened) && table.open) table.close();
+    if (opened && !room && !entry.open) entry.showModal();
+    if (room && roomOpened && !table.open) table.showModal();
+    if (entry.open !== lastEntryOpen) {
+      lastEntryOpen = entry.open;
+      onEntryVisibility?.(entry.open);
+    }
+    el("Entry").hidden = step !== "join";
     el("Code").disabled = entering;
-    el("Entry").querySelector('button:not([type])').disabled = entering;
-    el("CreateFields").hidden = preview;
+    el("Entry").querySelector('button[type="submit"]').disabled = entering;
+    el("CreateFields").hidden = step !== "create";
     el("CreateFields").disabled = entering;
     el("Custom").hidden = el("Preset").value !== "custom";
     el("CustomMode").setAttribute("aria-label", words.preset);
     controls.get("close").disabled = entering;
+    for (const command of ["create-step", "join-step"]) controls.get(command).disabled = entering;
+    controls.get("standard").hidden = !standardCode;
     controls.get("restore").hidden = !savedSeat(localStorage);
     controls.get("restore").disabled = entering;
     if (room) {
@@ -171,6 +217,10 @@ export function createOnlineUI({ config, language, canEnter, onConnect, onState,
       const finished = room.phase === "finished";
       const seat = room.seat;
       const activeOffer = room.offer;
+      info.classList.toggle("online-table-info-alert", Boolean(activeOffer && activeOffer.by !== seat));
+      for (const [side, id] of [["w", "WhitePlayer"], ["b", "BlackPlayer"]]) {
+        el(id).textContent = words[side] + " · " + words[side === seat ? "you" : room.occupied[side] ? "seated" : "vacant"];
+      }
       const hide = (key, value) => { controls.get(key).hidden = value; };
       const roomCommands = ["seat", "ready", "draw", "takeback", "resign", "rematch", "accept", "decline", "cancel", "leave"];
       for (const key of roomCommands) controls.get(key).disabled = busy || !connected || leaving;
@@ -198,8 +248,10 @@ export function createOnlineUI({ config, language, canEnter, onConnect, onState,
     const notice = entering ? "busy" : leaving ? "pendingLeave" : room && !connected ? "reconnecting" :
       message || room?.notice?.reason;
     const readable = words[notice] || (message ? words.problem : "");
-    el("Message").textContent = readable;
-    el("Message").hidden = !readable;
+    for (const [id, visible] of [["EntryMessage", !room], ["Message", Boolean(room)], ["LiveNotice", Boolean(room) && !table.open]]) {
+      el(id).textContent = visible ? readable : "";
+      el(id).hidden = !visible || !readable;
+    }
   }
 
   function drawClock() {
@@ -216,6 +268,9 @@ export function createOnlineUI({ config, language, canEnter, onConnect, onState,
       clock.textContent = words[side] + " " + duration(ms);
       clock.classList.toggle("running", active);
       clock.dataset.ms = Math.round(ms);
+      const outside = boardClocks.children[side === "w" ? 0 : 1];
+      outside.textContent = clock.textContent;
+      outside.classList.toggle("running", active);
     }
     const state = room.phase === "lobby" ?
       room.startAt ? words.countdown + " " + Math.max(0, Math.ceil((room.startAt - now) / 1000)) :
@@ -247,8 +302,8 @@ export function createOnlineUI({ config, language, canEnter, onConnect, onState,
         if (!route.ok) { say(route.reason); return; }
         if (!canEnter()) { say("onlineGuard"); return; }
         if (route.variant === "standard") {
-          if (onStandard(code)) opened = false;
-          else say("standard-unavailable");
+          standardCode = code;
+          say("standard-room");
           return;
         }
         if (route.variant !== "twin-kings") { say("problem"); return; }
@@ -266,6 +321,8 @@ export function createOnlineUI({ config, language, canEnter, onConnect, onState,
         return;
       }
       onConnect({ state: transport.state, act, say }, transport.state());
+      previousPhase = snapshot.phase;
+      roomOpened = snapshot.phase === "lobby";
       tick = setInterval(drawClock, 250);
     } catch {
       say("problem");
@@ -281,9 +338,10 @@ export function createOnlineUI({ config, language, canEnter, onConnect, onState,
       transport.stop({ forget: true });
       clearInterval(tick);
       opened = false;
+      roomOpened = false;
       leaving = false;
-      onLeave();
       render();
+      onLeave();
     } else if (!["network", "unavailable", "busy"].includes(value.reason)) {
       leaving = false;
       say(value.reason);
@@ -312,6 +370,7 @@ export function createOnlineUI({ config, language, canEnter, onConnect, onState,
   }
 
   function join(value) {
+    standardCode = null;
     const locator = parseLocator(value);
     if (!locator) { open(true); say("invalidCode"); return; }
     const prefix = locator.variant === "standard" ? "STD-" : "TK-";
@@ -319,7 +378,16 @@ export function createOnlineUI({ config, language, canEnter, onConnect, onState,
     return enter("join", locator.code, { ...locator, route: locator.explicit ? "explicit" : "directory", seat: el("Seat").value });
   }
 
-  quick.addEventListener("click", () => { open(true); el("Code").focus(); });
+  info.addEventListener("click", () => { if (hasSeat()) { roomOpened = true; render(); } });
+  el("EntryDialog").addEventListener("cancel", event => {
+    event.preventDefault();
+    if (!entering) { opened = false; render(); }
+  });
+  el("RoomDialog").addEventListener("cancel", event => {
+    event.preventDefault();
+    roomOpened = false;
+    render();
+  });
   el("Entry").addEventListener("submit", event => { event.preventDefault(); join(el("Code").value); });
   el("Preset").addEventListener("change", render);
   root.addEventListener("click", async event => {
@@ -327,6 +395,22 @@ export function createOnlineUI({ config, language, canEnter, onConnect, onState,
     if (!command) return;
     const { snapshot } = transport.state();
     if (command === "close") { opened = false; render(); return; }
+    if (command === "close-info") { roomOpened = false; render(); return; }
+    if (command === "create-step" || command === "join-step") {
+      step = command === "create-step" ? "create" : "join";
+      standardCode = null;
+      say(null);
+      if (step === "join") el("Code").focus();
+      return;
+    }
+    if (command === "standard" && standardCode && canEnter()) {
+      const code = standardCode;
+      standardCode = null;
+      opened = false;
+      render();
+      if (!onStandard(code)) { open(true); say("standard-unavailable"); }
+      return;
+    }
     if (command === "restore") { await enter("restore"); return; }
     if (command === "create") {
       const custom = { base: Number(el("Base").value), extra: Number(el("Extra").value), mode: el("CustomMode").value };
@@ -361,18 +445,20 @@ export function createOnlineUI({ config, language, canEnter, onConnect, onState,
   render();
 
   return {
-    open, render, join, hasSeat, entering: () => entering,
+    open, render, join, hasSeat, entering: () => entering, resolve: transport.resolve,
+    entryOpen: () => el("EntryDialog").open,
+    remembered: () => Boolean(savedSeat(localStorage)),
     dismiss() { if (!hasSeat() && !entering) { opened = false; render(); } },
-    remindLeave: () => say("onlineGuard"),
+    remindLeave() { if (hasSeat()) roomOpened = true; say("onlineGuard"); },
     async restore() {
       const url = new URL(location.href);
-      if (url.searchParams.has("room")) {
-        if (!parseLocator(url.href)) { open(true); say("invalidCode"); }
-        return;
-      }
+      if (!canEnter()) return;
       if (savedSeat(localStorage)) {
         open(true);
         await enter("restore");
+      } else if (url.searchParams.has("room")) {
+        if (!parseLocator(url.href)) { open(true); say("invalidCode"); }
+        return;
       } else if (CODE.test(url.searchParams.get("tk"))) {
         open(true);
         await join(url.href);

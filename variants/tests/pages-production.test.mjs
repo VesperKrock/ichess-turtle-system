@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 
 const site = "https://vesperkrock.github.io/ichess-turtle-system/";
 const enabled = process.env.ICHESS_PAGES_LIVE_QA === "1";
+const evidence = process.env.ICHESS_QA_ARTIFACTS;
 const square = (page, board, cell) => page.locator("#" + board + ' [data-square="' + cell + '"]');
 
 test("deployed Pages footer, legacy bots, Twin Kings local and Bot, F5 and replay", { skip: !enabled, timeout: 65_000 }, async t => {
@@ -39,6 +41,8 @@ test("deployed Pages footer, legacy bots, Twin Kings local and Bot, F5 and repla
     await desktop.selectOption("#modeSelect", mode);
     await desktop.selectOption("#playerColorSelect", "w");
     await desktop.click("#applySettingsButton");
+    assert.ok(await desktop.locator("#onlineEntryPanel, #tkoEntryDialog, #tkoRoomDialog, #tkoInfoButton").evaluateAll(
+      nodes => nodes.every(node => node.getClientRects().length === 0)));
     await square(desktop, "board", "e2").click();
     await square(desktop, "board", "e4").click();
     await desktop.locator("#board .last-move.black-piece").first().waitFor({ state: "visible" });
@@ -46,19 +50,37 @@ test("deployed Pages footer, legacy bots, Twin Kings local and Bot, F5 and repla
   await mobile.selectOption("#chessTypeSelect", "variants");
   await mobile.selectOption("#twinKingsModeSelect", "local");
   await mobile.click("#applySettingsButton");
+  assert.equal(await mobile.locator("#twinKingsQuickJoin").count(), 0);
+  assert.ok(await mobile.locator("#tkoInfoButton").isHidden());
   await square(mobile, "twinKingsBoard", "e2").tap();
   await square(mobile, "twinKingsBoard", "e4").tap();
   await mobile.reload();
   await mobile.locator('#twinKingsBoard [data-square="e4"][data-piece="P"]').waitFor({ state: "visible" });
   assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-  await mobile.locator("#twinKingsMoves [data-ply]").first().click();
-  await mobile.locator("#twinKingsReplayInfo").waitFor({ state: "visible" });
+  const opened = mobile.waitForEvent("popup");
+  await mobile.locator("#reviewToolLink").click();
+  const review = await opened;
+  await review.locator("#replayStatus").getByText(/Song Vương|Twin Kings/).waitFor();
+  assert.match(await review.inputValue("#notationInput"), /1\. e2–e4/);
+  assert.ok(await review.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  await review.click("#lastMoveButton");
+  assert.ok(await review.locator('#replayBoard [data-square="e4"] img[src$="white-pawn.png"]').isVisible());
+  if (evidence) {
+    await review.click("#inputCollapseButton");
+    await review.screenshot({ path: path.join(evidence, "live-twin-replay-mobile.png"), fullPage: true });
+    await review.setViewportSize({ width: 1440, height: 900 });
+    await review.screenshot({ path: path.join(evidence, "live-twin-replay-desktop.png"), fullPage: true });
+  }
+  await review.close();
   await mobile.selectOption("#twinKingsModeSelect", "bot");
   await mobile.selectOption("#twinKingsColorSelect", "b");
   const startingWorker = mobile.waitForEvent("worker");
   await mobile.click("#applySettingsButton");
   const worker = await startingWorker;
   assert.equal(worker.url(), site + "variants/twin-kings/bot-worker.mjs");
+  assert.ok(await mobile.locator("#tkoInfoButton").isHidden());
+  assert.ok(await mobile.locator("#tkoEntryDialog, #tkoRoomDialog").evaluateAll(
+    nodes => nodes.every(node => !node.open)));
   await mobile.locator("#twinKingsBoard .last-move.white-piece").first().waitFor({ state: "visible" });
   await desktop.click("#reviewToolLink");
   await desktop.waitForURL(site + "replay/");

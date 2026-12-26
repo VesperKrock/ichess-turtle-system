@@ -1,7 +1,7 @@
 import { TwinKings } from "./engine.mjs";
 import { createBotRunner } from "./bot-runner.mjs";
-import { createManualReview } from "./manual-review.mjs";
-import { labels, notation, resultText } from "./offline-text.mjs";
+import { createReview, encodeReview, HANDOFF_PREFIX } from "./manual-review.mjs?v=r2";
+import { compactNotation, labels, notation, resultText } from "./offline-text.mjs?v=r2";
 import {
   archiveOnline, decodeSession, HISTORY_PREFIX, newSession, preserveUnreadableSession,
   restoreSession, retireSession, savedGames, saveSession
@@ -43,22 +43,18 @@ export function createOfflineController({ preferences, renderPiece, playSound, r
   const redo = element("redoButton");
   const gamePanel = element("twinKingsHistoryPanel");
   const moves = element("twinKingsMoves");
-  const replayInfo = element("twinKingsReplayInfo");
-  const replayControls = element("twinKingsReplayControls");
   const historyDialog = element("twinKingsHistoryDialog");
   const savedList = element("twinKingsSavedGames");
   const promotionDialog = element("twinKingsPromotion");
   const choices = element("twinKingsPromotionChoices");
   let session = null;
   let frames = [];
-  let replay = null;
   let selected = null;
   let pendingPromotion = null;
   let pointer = null;
   let ghost = null;
   let preserveBeforeSave = false;
   const bot = createBotRunner();
-  const manual = createManualReview({ report, refreshMoves: renderMoves });
   let botTicket = null;
   let roomView = null;
   let premove = null;
@@ -94,7 +90,7 @@ export function createOfflineController({ preferences, renderPiece, playSound, r
   }
 
   function displayedFrame() {
-    return replay ? replay.frames[replay.ply] : frames.at(-1);
+    return frames.at(-1);
   }
 
   function pieceAt(square) {
@@ -106,7 +102,7 @@ export function createOfflineController({ preferences, renderPiece, playSound, r
   }
 
   function editing() {
-    return session && !replay && !pendingPromotion && !historyDialog.open && frames.at(-1).status.state === "ongoing" &&
+    return session && !pendingPromotion && !historyDialog.open && frames.at(-1).status.state === "ongoing" &&
       (!session.online || roomView.connected && !roomView.busy && roomView.snapshot.phase === "playing");
   }
 
@@ -209,7 +205,7 @@ export function createOfflineController({ preferences, renderPiece, playSound, r
           node.setAttribute("aria-label", name);
         }
         if (name === selected) node.classList.add("selected");
-        if (!replay && (name === premove?.from || name === premove?.to)) node.classList.add("twin-online-premove");
+        if (name === premove?.from || name === premove?.to) node.classList.add("twin-online-premove");
         const target = targets.get(name);
         if (target) node.classList.add(target.captured ? "legal-capture" : "legal-move");
         if (name === view.move?.from || name === view.move?.to) node.classList.add("last-move");
@@ -226,46 +222,39 @@ export function createOfflineController({ preferences, renderPiece, playSound, r
   }
 
   function renderMoves() {
-    const copy = labels(preferences().language);
-    const viewed = replay?.frames ?? frames;
-    const gameId = replay?.gameId ?? session.gameId;
+    const { language } = preferences();
+    const copy = labels(language);
+    const locale = language === "vi" ? "VI" : "EN";
     const fragment = document.createDocumentFragment();
-    for (let ply = 1; ply < viewed.length; ply++) {
-      const turn = viewed[ply];
+    for (let ply = 1; ply < frames.length;) {
+      const turn = frames[ply];
       const row = document.createElement("div");
-      row.className = "history-row";
       const number = document.createElement("span");
+      row.className = "history-row";
       number.className = "move-number";
-      number.textContent = turn.number + (turn.move.color === "w" ? "." : "…");
-      const review = manual.note(gameId, viewed, ply);
-      const action = button(notation(turn.move, turn.status, copy) + (review.grade ? " " + review.grade : ""));
-      if (review.comment) action.title = review.comment;
-      action.classList.add("move-history-item");
-      action.dataset.ply = ply;
-      if (replay?.ply === ply || (!replay && ply === viewed.length - 1)) {
-        action.classList.add("active");
-        action.setAttribute("aria-current", "step");
+      number.textContent = turn.number + ".";
+      row.append(number);
+      for (const color of ["w", "b"]) {
+        const cell = document.createElement("span");
+        cell.className = "move-history-item";
+        cell.dataset.color = color;
+        const current = frames[ply];
+        if (current?.move.color === color) {
+          cell.textContent = compactNotation(current.move, current.status, locale);
+          cell.title = notation(current.move, current.status, copy);
+          cell.dataset.ply = ply;
+          if (ply === frames.length - 1) {
+            cell.classList.add("active");
+            cell.setAttribute("aria-current", "step");
+          }
+          ply++;
+        }
+        row.append(cell);
       }
-      row.append(number, action);
       fragment.append(row);
     }
-    const scrollTop = moves.scrollTop;
     moves.replaceChildren(fragment);
-    moves.scrollTop = replay ? scrollTop : moves.scrollHeight;
-    replayInfo.hidden = !replay;
-    replayControls.hidden = !replay;
-    if (replay) {
-      const last = viewed.length - 1;
-      const outcome = viewed[last].status;
-      const result = outcome.state === "ongoing" ? "" : " · " + resultText(outcome, copy);
-      replayInfo.textContent = copy.replay + " · " + replay.ply + " / " + last + result;
-      for (const node of replayControls.querySelectorAll("button")) {
-        const command = node.dataset.twinReplay;
-        node.disabled = (["first", "previous"].includes(command) && replay.ply === 0) ||
-          (["last", "next"].includes(command) && replay.ply === last);
-      }
-    }
-    manual.render(replay, copy);
+    moves.scrollTop = moves.scrollHeight;
   }
 
   function render() {
@@ -428,46 +417,34 @@ export function createOfflineController({ preferences, renderPiece, playSound, r
     if (!gameId) return;
     try {
       const saved = decodeSession(localStorage.getItem(HISTORY_PREFIX + gameId));
-      const savedFrames = timeline(saved.game);
-      if (saved.result) Object.assign(savedFrames.at(-1).status, saved.result);
-      clearInput();
-      cancelBot();
       historyDialog.close();
-      replay = { frames: savedFrames, gameId: saved.gameId, ply: savedFrames.length - 1 };
-      render();
+      openReview(saved);
     } catch {
       historyDialog.close();
       report("restore");
     }
   });
-  moves.addEventListener("click", event => {
-    const ply = event.target.closest("[data-ply]")?.dataset.ply;
-    if (ply === undefined) return;
-    premove = null;
-    clearInput();
-    cancelBot();
-    replay = { frames: replay?.frames ?? frames, gameId: replay?.gameId ?? session.gameId, ply: Number(ply) };
-    render();
-    moves.querySelector('[data-ply="' + ply + '"]')?.focus({ preventScroll: true });
-  });
-  replayControls.addEventListener("click", event => {
-    const command = event.target.closest("[data-twin-replay]")?.dataset.twinReplay;
-    if (!replay || !command) return;
-    const last = replay.frames.length - 1;
-    if (command === "live") replay = null;
-    else if (command === "first") replay.ply = 0;
-    else if (command === "last") replay.ply = last;
-    else if (command === "next") replay.ply = Math.min(last, replay.ply + 1);
-    else replay.ply = Math.max(0, replay.ply - 1);
-    render();
-    if (command === "live") scheduleBot();
-  });
+  function openReview(saved = session) {
+    const id = crypto.randomUUID();
+    const key = HANDOFF_PREFIX + id;
+    const url = new URL("replay/", location.href);
+    url.searchParams.set("variant", "twin-kings");
+    url.hash = id;
+    try {
+      const result = saved === session && session.online ? roomView.snapshot.result : saved.result;
+      const review = createReview(saved.game, result);
+      localStorage.setItem(key, JSON.stringify({ text: encodeReview(review), gameId: saved.gameId,
+        language: preferences().language, createdAt: Date.now() }));
+      window.open(url.href, "_blank", "noopener");
+    } catch {
+      report("storage");
+    }
+  }
 
   function load(next, save) {
     const nextFrames = timeline(next.game);
     cancelBot();
     clearInput();
-    replay = null;
     premove = null;
     session = next;
     roomView = next.online?.state() ?? null;
@@ -492,7 +469,6 @@ export function createOfflineController({ preferences, renderPiece, playSound, r
       if (restarted || next.seat !== previous.snapshot.seat) session.flipped = next.seat === "b";
       if (restarted || newPly < oldPly || next.phase !== "playing") premove = null;
       if (moved || restarted || next.phase !== "playing") clearInput();
-      if (replay?.gameId === session.gameId && (restarted || newPly < oldPly)) replay = null;
       session.game = view.boardGame;
       session.gameId = next.roomId + ":" + next.gameNumber;
       frames = timeline(session.game);
@@ -551,11 +527,11 @@ export function createOfflineController({ preferences, renderPiece, playSound, r
       board.hidden = true;
       gamePanel.hidden = true;
       session = null;
-      replay = null;
       roomView = null;
       premove = null;
     },
     render,
+    openReview,
     renderStatus,
     updateOnline,
     clearInput,

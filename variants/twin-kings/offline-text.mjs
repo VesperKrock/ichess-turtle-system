@@ -7,22 +7,10 @@ const text = {
     promotion: "Choose a promotion",
     cancel: "Cancel",
     close: "Close",
-    first: "First",
-    previous: "Previous",
-    next: "Next",
-    last: "Last",
-    live: "Back to current game",
     replay: "Replay",
     botMode: "Player vs Bot",
     onlineMode: "Online",
     thinking: "The Bot is thinking…",
-    manualRating: "Manual rating",
-    clearRating: "Clear rating",
-    comment: "Move comment",
-    selectMove: "Select a move to add a rating or comment.",
-    copyReview: "Copy moves and notes",
-    copied: "Moves and notes copied.",
-    copyManually: "Copy the text below.",
     white: "White",
     black: "Black",
     turn: "to move",
@@ -52,22 +40,10 @@ const text = {
     promotion: "Chọn quân phong cấp",
     cancel: "Hủy",
     close: "Đóng",
-    first: "Đầu",
-    previous: "Lùi",
-    next: "Tiến",
-    last: "Cuối",
-    live: "Về ván hiện tại",
     replay: "Xem lại",
     botMode: "Người chơi vs Bot",
     onlineMode: "Online",
     thinking: "Bot đang suy nghĩ…",
-    manualRating: "Chấm nước thủ công",
-    clearRating: "Xóa đánh giá",
-    comment: "Nhận xét nước đi",
-    selectMove: "Chọn một nước để chấm hoặc ghi nhận xét.",
-    copyReview: "Sao chép biên bản và nhận xét",
-    copied: "Đã sao chép biên bản và nhận xét.",
-    copyManually: "Sao chép văn bản bên dưới.",
     white: "Trắng",
     black: "Đen",
     turn: "đi",
@@ -102,6 +78,15 @@ export function notation(move, status, copy) {
   const promotion = move.promotion ? " (" + copy.promotes + " " + copy[move.promotion] + ")" : "";
   const marker = ["checkmate", "double-king-checkmate"].includes(status.reason) ? " #" : "+".repeat(status.checkedKings.length);
   return copy[move.piece] + " " + move.from + capture + move.to + captured + promotion + marker;
+}
+
+export function compactNotation(move, status, locale) {
+  const symbols = locale === "VI" ? { k: "V", r: "X", b: "T", n: "M", p: "" } :
+    { k: "K", r: "R", b: "B", n: "N", p: "" };
+  const marker = status.reason === "double-king-checkmate" ? "##" :
+    status.reason === "checkmate" ? "#" : "+".repeat(status.checkedKings.length);
+  return symbols[move.piece] + move.from + (move.captured ? "x" : "–") + move.to +
+    (move.promotion ? "=" + symbols[move.promotion] : "") + marker;
 }
 
 export function resultText(status, copy) {

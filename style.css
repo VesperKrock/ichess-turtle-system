@@ -1620,12 +1620,11 @@ body.dark-theme .online-rematch-offer-panel {
 #board[hidden],
 #twinKingsBoard[hidden],
 #twinKingsHistoryPanel[hidden],
-.mode-panel label[hidden],
-#twinKingsReplayControls[hidden] {
+.mode-panel label[hidden] {
   display: none;
 }
 
-body.twin-kings-active .left-panel > :not(#twinKingsHistoryPanel),
+body.twin-kings-active .left-panel > :not(#twinKingsHistoryPanel, #reviewToolLink),
 body.twin-kings-active #gameOverOverlay,
 body.twin-kings-active #promotionModal,
 body.twin-kings-active #clearSavedMainGameButton,
@@ -1689,64 +1688,12 @@ body.twin-kings-active #premoveButton {
 }
 
 #twinKingsMoves .history-row {
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: 4ch repeat(2, minmax(0, 1fr));
 }
 
-#twinKingsMoves button {
+#twinKingsMoves .move-history-item {
+  cursor: default;
   overflow-wrap: anywhere;
-  text-align: left;
-}
-
-#twinKingsReplayControls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-#twinKingsReplayInfo {
-  margin: 0;
-  font-size: 0.875rem;
-}
-
-#twinKingsManualReview:not([hidden]) {
-  display: grid;
-  gap: 6px;
-  padding-top: 8px;
-  border-top: 1px solid var(--panel-border);
-}
-
-#twinKingsManualReview h3,
-#twinKingsManualReview p {
-  margin: 0;
-  font-size: 0.875rem;
-}
-
-#twinKingsGrades {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-#twinKingsGrades button {
-  min-width: 30px;
-  padding: 5px 8px;
-}
-
-#twinKingsGrades [aria-pressed="true"] {
-  outline: 2px solid var(--selected-square);
-  outline-offset: -2px;
-}
-
-#twinKingsManualReview textarea {
-  box-sizing: border-box;
-  width: 100%;
-  padding: 6px;
-  border: 1px solid var(--panel-border);
-  border-radius: 4px;
-  background: var(--panel-bg);
-  color: var(--text-color);
-  font: inherit;
-  resize: vertical;
 }
 
 .twin-kings-dialog {
@@ -3663,22 +3610,54 @@ body.dark-theme button:disabled {
   display: none;
 }
 
-#twinKingsOnlinePanel {
-  display: grid;
-  min-width: 0;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--panel-border);
-  border-radius: 12px;
-  background: var(--panel-bg);
+#twinKingsOnlinePanel .tko-dialog {
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
+  overscroll-behavior: contain;
   overflow-wrap: anywhere;
 }
 
+#twinKingsOnlinePanel .tko-dialog:not([open]),
 #twinKingsOnlinePanel [hidden],
-#twinKingsOnlinePanel[hidden] {
+#tkoInfoButton[hidden],
+#tkoBoardClocks[hidden] {
   display: none !important;
 }
 
+.tko-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.52);
+}
+
+#tkoEntryDialog {
+  overflow-y: auto;
+}
+
+#tkoBoardClocks {
+  max-width: var(--board-size);
+  margin: 0 auto 6px;
+  text-align: center;
+}
+
+.tko-players {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tko-players span,
+.tko-live-notice,
+.tko-variant {
+  color: var(--muted-text);
+}
+
+.tko-live-notice,
+.tko-variant {
+  text-align: center;
+}
+
+#tkoInfoButton {
+  width: 100%;
+}
 #tkoEntry,
 #tkoRoom,
 #tkoCreateFields,

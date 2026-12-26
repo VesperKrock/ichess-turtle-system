@@ -37,12 +37,26 @@ async function pickSetting(page, id) {
   if (await menu.getAttribute("aria-expanded") === "true") await menu.click();
 }
 
+async function entry(page, step) {
+  await page.selectOption("#chessTypeSelect", "variants");
+  await page.selectOption("#twinKingsModeSelect", "online");
+  await page.click("#applySettingsButton");
+  await button(page, step + "-step").click();
+}
+async function info(page) {
+  if (!(await page.locator("#tkoRoomDialog").evaluate(node => node.open))) await page.click("#tkoInfoButton");
+}
+async function command(page, name) {
+  await info(page);
+  await button(page, name).click();
+}
+
 test(production ? "Twin Kings Chrome desktop and mobile use Supabase Production (" + production + ")" :
   "Chrome desktop and mobile share a Twin Kings room backed by isolated PostgreSQL",
 { timeout: production ? 180_000 : 75_000 }, async t => {
   const pg = production ? null : await pgHarness();
   const origins = new Set();
-  const counters = { snapshot: 0, action: 0, leave: 0, serverErrors: 0 };
+  const counters = { snapshot: 0, action: 0, leave: 0, serverErrors: 0, standardCreate: 0 };
   let origin = "https://vesperkrock.github.io";
   if (pg) {
     t.after(() => pg.db.close());
@@ -67,7 +81,8 @@ test(production ? "Twin Kings Chrome desktop and mobile use Supabase Production 
         return;
       }
       if (!url.pathname.startsWith(mount)) { res.writeHead(404).end(); return; }
-      const name = url.pathname === mount ? "index.html" : decodeURIComponent(url.pathname.slice(mount.length));
+      const relative = decodeURIComponent(url.pathname.slice(mount.length));
+      const name = !relative || relative.endsWith("/") ? relative + "index.html" : relative;
       const type = mimes[path.extname(name)];
       if (!type || !/^[A-Za-z0-9_./-]+$/.test(name) || name.split("/").includes("..") ||
           (name.includes("/") && !/^(assets|bots|replay|variants\/twin-kings)\//.test(name))) {
@@ -100,6 +115,7 @@ test(production ? "Twin Kings Chrome desktop and mobile use Supabase Production 
     await context.route("**/*", async route => {
       const url = new URL(route.request().url());
       if (production && url.origin === "https://wbdegnlpcetjugkqaszn.supabase.co") {
+        if (url.pathname === "/rest/v1/online_rooms" && route.request().method() === "POST") counters.standardCreate++;
         if (url.href === edge && route.request().method() === "POST") {
           const input = route.request().postDataJSON();
           if (Object.hasOwn(counters, input.op)) counters[input.op]++;
@@ -110,7 +126,8 @@ test(production ? "Twin Kings Chrome desktop and mobile use Supabase Production 
       if (production && url.origin === "https://cdn.jsdelivr.net") return route.continue();
       if (url.origin !== origin) return route.abort();
       if (production === "preview" && url.pathname.startsWith(mount)) {
-        const name = decodeURIComponent(url.pathname.slice(mount.length)) || "index.html";
+        const relative = decodeURIComponent(url.pathname.slice(mount.length));
+        const name = !relative || relative.endsWith("/") ? relative + "index.html" : relative;
         if (name === "supabase-config.js") {
           return route.fulfill({ status: 200, contentType: "text/javascript", body: "// Public configuration is loaded separately." });
         }
@@ -127,7 +144,7 @@ test(production ? "Twin Kings Chrome desktop and mobile use Supabase Production 
       if (response.url() === edge && response.status() >= 500) counters.serverErrors++;
     });
     await page.goto(origin + mount);
-    await page.locator("#twinKingsQuickJoin").waitFor();
+    await page.waitForSelector('#twinKingsModeSelect option[value="online"]', { state: "attached" });
     return { context, page };
   }
   const { page: white } = await client({ viewport: { width: 1440, height: 900 } });
@@ -136,14 +153,54 @@ test(production ? "Twin Kings Chrome desktop and mobile use Supabase Production 
   const metrics = {};
   let code;
   await t.test("Apply keeps the old board until entry, six-digit join routes the mobile player", async () => {
+    const { page: compact } = await client({ viewport: { width: 360, height: 640 }, isMobile: true, hasTouch: true });
+    assert.equal(await compact.locator("#twinKingsQuickJoin").count(), 0);
+    assert.ok(await compact.locator("#tkoInfoButton").isHidden());
+    for (const mode of ["local", "bot"]) {
+      await compact.selectOption("#chessTypeSelect", "variants");
+      await compact.selectOption("#twinKingsModeSelect", mode);
+      await compact.click("#applySettingsButton");
+      await compact.locator("#twinKingsBoard").waitFor({ state: "visible" });
+      assert.ok(await compact.locator("#tkoEntryDialog").isHidden());
+      assert.ok(await compact.locator("#tkoRoomDialog").isHidden());
+      assert.ok(await compact.locator("#onlineEntryPanel").isHidden());
+    }
+    await entry(compact, "join");
+    await compact.setViewportSize({ width: 360, height: 360 });
+    await field(compact, "Code").focus();
+    assert.ok(await compact.locator("#tkoEntryDialog").evaluate(node => node.scrollWidth <= node.clientWidth &&
+      node.getBoundingClientRect().height < window.innerHeight));
+    await field(compact, "Code").fill("STD-000001");
+    await field(compact, "Code").press("Enter");
+    await compact.getByText(/thuộc cờ tiêu chuẩn/).waitFor();
+    assert.ok(await compact.locator("#twinKingsBoard").isVisible());
+    assert.equal(production ? counters.action + counters.leave : counters.action, 0);
+    assert.ok(await compact.locator("#onlineEntryPanel").isHidden());
+    if (evidence && !production) await compact.screenshot({ path: path.join(evidence, "twin-entry-compact.png") });
+    await button(compact, "close").click();
+    assert.ok(await compact.locator("#tkoEntryDialog").isHidden());
+    await entry(compact, "join");
+    await compact.route(api, route => route.abort());
+    await field(compact, "Code").fill("TK-000001");
+    await field(compact, "Code").press("Enter");
+    await compact.locator("#tkoEntryMessage:not([hidden])").waitFor();
+    assert.ok(await compact.locator("#tkoEntryDialog").isVisible());
+    assert.ok(await compact.locator("#onlineEntryPanel").isHidden());
+    assert.ok(await compact.locator("#twinKingsBoard").isVisible());
+    await button(compact, "close").click();
+    await compact.context().close();
     await white.selectOption("#chessTypeSelect", "variants");
     await white.selectOption("#twinKingsModeSelect", "online");
     assert.ok(await white.locator("#board").isVisible());
     await white.click("#applySettingsButton");
     assert.ok(await white.locator("#board").isVisible());
+    await button(white, "create-step").click();
     await field(white, "Preset").selectOption("10+5");
     await button(white, "create").click();
     await phase(white, "lobby");
+    assert.equal(counters.standardCreate, 0);
+    assert.ok(await white.locator("#onlineEntryPanel").isHidden());
+    assert.ok(await white.locator("#onlineRoomModal").isHidden());
     await piece(white, "a1", "K");
     await piece(white, "h8", "k");
     code = (await field(white, "Heading").textContent()).match(/[0-9]{6}/)[0];
@@ -155,18 +212,29 @@ test(production ? "Twin Kings Chrome desktop and mobile use Supabase Production 
     await pickSetting(black, "#themeButton");
     assert.equal(await black.locator("html").getAttribute("lang"), "en");
     assert.ok(await black.locator("body").evaluate(el => el.classList.contains("dark-theme")));
-    await black.click("#twinKingsQuickJoin");
+    await entry(black, "join");
     await field(black, "Code").fill(code);
     await field(black, "Code").press("Enter");
     await phase(black, "lobby");
     await match(black, panel, "data-seat", "b");
     assert.equal(await black.inputValue("#twinKingsModeSelect"), "online");
+    assert.ok(await black.locator("#onlineRoomModal").isHidden());
+    if (evidence && !production) {
+      await white.screenshot({ path: path.join(evidence, "twin-table-desktop.png") });
+      await black.screenshot({ path: path.join(evidence, "twin-table-mobile.png") });
+    }
+    if (evidence && production === "deployed") {
+      await white.screenshot({ path: path.join(evidence, "live-twin-table-desktop.png"), mask: [field(white, "Heading")] });
+      await black.screenshot({ path: path.join(evidence, "live-twin-table-mobile.png"), mask: [field(black, "Heading")] });
+    }
     await button(white, "ready").click();
     await button(black, "ready").click();
     await Promise.all([phase(white, "playing"), phase(black, "playing")]);
+    await Promise.all([white.locator("#tkoRoomDialog").waitFor({ state: "hidden" }), black.locator("#tkoRoomDialog").waitFor({ state: "hidden" })]);
     await white.selectOption("#chessTypeSelect", "standard");
     await white.click("#applySettingsButton");
     assert.ok(await white.locator("#twinKingsBoard").isVisible());
+    await button(white, "close-info").click();
     await white.selectOption("#chessTypeSelect", "variants");
   });
   if (!code) return;
@@ -184,7 +252,7 @@ test(production ? "Twin Kings Chrome desktop and mobile use Supabase Production 
     metrics.clockDeltaMs = Math.abs(Number(a) - Number(b));
     assert.ok(metrics.clockDeltaMs < 900, String(metrics.clockDeltaMs));
     assert.ok(metrics.ackMs >= 0 && metrics.ackMs < 2500);
-    const [draft, slot] = await Promise.all([white.locator("#twinKingsBoard").boundingBox(), field(white, "Room").boundingBox()]);
+    const [draft, slot] = await Promise.all([white.locator("#twinKingsBoard").boundingBox(), white.locator("#tkoInfoButton").boundingBox()]);
     assert.ok(draft.x < slot.x);
     assert.ok(await black.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     if (evidence && !production) {
@@ -211,19 +279,46 @@ test(production ? "Twin Kings Chrome desktop and mobile use Supabase Production 
     await phase(white, "playing");
     await blackContext.setOffline(false);
     await match(black, panel, "data-connected", "true");
-    await button(white, "takeback").click();
-    await button(black, "accept").click();
+    const openedReview = black.waitForEvent("popup");
+    await black.click("#reviewToolLink");
+    const review = await openedReview;
+    await review.locator("#replayStatus").getByText(/Twin Kings/).waitFor();
+    await review.click("#lastMoveButton");
+    assert.ok(await review.locator('#replayBoard [data-square="b3"] img[src$="white-knight.png"]').isVisible());
+    assert.ok(!(await review.inputValue("#notationInput")).includes(code));
+    assert.equal(new URL(review.url()).search, "?variant=twin-kings");
+    assert.equal(new URL(review.url()).hash, "");
+    await review.close();
+    await phase(black, "playing");
+    await match(black, panel, "data-seat", "b");
+    black.once("dialog", dialog => dialog.dismiss());
+    await command(black, "resign");
+    await phase(black, "playing");
+    await command(white, "draw");
+    await command(white, "cancel");
+    await field(white, "Offer").waitFor({ state: "hidden" });
+    await command(white, "draw");
+    await command(black, "decline");
+    await field(white, "Offer").waitFor({ state: "hidden" });
+    await command(white, "takeback");
+    await command(black, "accept");
     await Promise.all([piece(black, "c1", "N"), piece(white, "c1", "N")]);
-    await button(white, "draw").click();
-    await button(black, "accept").click();
+    await command(white, "draw");
+    await command(black, "accept");
     await Promise.all([phase(white, "finished"), phase(black, "finished")]);
     assert.match(await black.locator("#status").textContent(), /agreed to a draw/);
+    await button(black, "close-info").click();
     await black.click("#twinKingsHistoryButton");
     const saved = black.locator("#twinKingsSavedGames [data-game-id]");
     assert.equal(await saved.count(), 1);
+    const openedArchive = black.waitForEvent("popup");
     await saved.click();
-    assert.match(await black.locator("#twinKingsReplayInfo").textContent(), /agreed to a draw/);
-    await black.click('[data-twin-replay="live"]');
+    const archive = await openedArchive;
+    await archive.locator("#replayStatus").getByText(/Twin Kings/).waitFor();
+    await archive.click("#lastMoveButton");
+    await archive.locator("#replayStatus").getByText(/agreed to a draw/).waitFor();
+    await archive.close();
+    await info(black);
     await field(black, "Swap").check();
     await button(black, "rematch").click();
     await button(white, "accept").click();
@@ -236,6 +331,7 @@ test(production ? "Twin Kings Chrome desktop and mobile use Supabase Production 
     await Promise.all([phase(white, "playing"), phase(black, "playing")]);
   });
   await t.test("cancel leave stays seated, lost leave ACK is retried without changing the result twice", async () => {
+    await info(white);
     white.once("dialog", dialog => dialog.dismiss());
     await button(white, "leave").click();
     assert.equal(counters.leave, 0);
@@ -268,9 +364,7 @@ test(production ? "Twin Kings Chrome desktop and mobile use Supabase Production 
     assert.deepEqual(errors, []);
   });
   await t.test("a future Standard code collision is rejected and the Twin Kings invite still routes", async () => {
-    await white.selectOption("#chessTypeSelect", "variants");
-    await white.selectOption("#twinKingsModeSelect", "online");
-    await white.click("#applySettingsButton");
+    await entry(white, "create");
     await button(white, "create").click();
     await phase(white, "lobby");
     const next = (await field(white, "Heading").textContent()).match(/[0-9]{6}/)[0];
@@ -280,40 +374,69 @@ test(production ? "Twin Kings Chrome desktop and mobile use Supabase Production 
     let standard;
     if (production) {
       ({ page: standard } = await client({ viewport: { width: 1280, height: 720 } }));
-      await standard.evaluate(async roomCode => {
-        const originalRandom = Math.random;
-        try {
-          Math.random = () => (Number(roomCode) + 0.25) / 1000000;
-          window.qaCollisionRoom = window.IChessSupabaseOnline.createSupabaseOnlineRoomAdapter();
-          const room = await window.qaCollisionRoom.createRoom({ playerName: "QA release V3 collision" });
-          if (room.roomCode !== roomCode) throw new Error("Unexpected synthetic collision room");
-        } finally { Math.random = originalRandom; }
+      const twinActions = counters.action;
+      await standard.selectOption("#modeSelect", "online");
+      await standard.click("#applySettingsButton");
+      await standard.evaluate(roomCode => {
+        window.qaRandom = Math.random;
+        Math.random = () => (Number(roomCode) + 0.25) / 1000000;
       }, next);
+      try {
+        await standard.click("#onlineCreateRoomButton");
+        await standard.waitForFunction(expected => document.querySelector("#onlineRoomCodeValue")?.textContent === expected, next);
+      } finally {
+        await standard.evaluate(() => { Math.random = window.qaRandom; delete window.qaRandom; });
+      }
+      assert.equal(counters.standardCreate, 1);
+      assert.equal(counters.action, twinActions);
+      assert.ok(await standard.locator("#board").isVisible());
+      assert.ok(await standard.locator("#tkoRoomDialog").isHidden());
     } else {
       await pg.db.query("insert into public.online_rooms values ($1,'waiting')", [next]);
     }
     const { page: invited } = await client({ viewport: { width: 1280, height: 720 } });
-    await invited.click("#twinKingsQuickJoin");
+    await entry(invited, "join");
     await field(invited, "Code").fill(next);
     await field(invited, "Code").press("Enter");
     await invited.getByText(/trùng giữa hai phòng/).waitFor();
     assert.ok(await invited.locator("#board").isVisible());
     if (production) {
       const { page: standardGuest } = await client({ viewport: { width: 1280, height: 720 } });
-      await standardGuest.click("#twinKingsQuickJoin");
+      await entry(standardGuest, "join");
       await field(standardGuest, "Code").fill("STD-" + next);
       await field(standardGuest, "Code").press("Enter");
-      await standardGuest.waitForFunction(expected => document.querySelector("#onlineRoomCodeValue")?.textContent === expected, next);
+      await button(standardGuest, "standard").waitFor({ state: "visible" });
+      assert.ok(await standardGuest.locator("#onlineRoomModal").isHidden());
       assert.ok(await standardGuest.locator("#twinKingsBoard").isHidden());
-      await standardGuest.evaluate(async roomCode => {
-        const adapter = window.IChessSupabaseOnline.createSupabaseOnlineRoomAdapter();
-        await adapter.restoreRoom(roomCode);
-        await adapter.leaveRoom();
-      }, next);
-      await standard.evaluate(() => window.qaCollisionRoom.leaveRoom());
+      await button(standardGuest, "close").click();
+      assert.ok(await standardGuest.locator("#tkoEntryDialog").isHidden());
+      assert.ok(await standardGuest.locator("#tkoRoomDialog").isHidden());
+      const { page: standardEntry } = await client({ viewport: { width: 1280, height: 720 } });
+      await standardEntry.selectOption("#modeSelect", "online");
+      await standardEntry.click("#applySettingsButton");
+      await standardEntry.click("#onlineShowJoinButton");
+      await standardEntry.fill("#onlineJoinCodeInput", next);
+      await standardEntry.press("#onlineJoinCodeInput", "Enter");
+      await standardEntry.locator('#onlineEntryMessage[data-message-key="onlineJoinAmbiguous"]').waitFor();
+      assert.ok(await standardEntry.locator("#onlineRoomModal").isHidden());
+      await standardEntry.fill("#onlineJoinCodeInput", "STD-" + next);
+      await standardEntry.press("#onlineJoinCodeInput", "Enter");
+      await standardEntry.waitForFunction(expected => document.querySelector("#onlineRoomCodeValue")?.textContent === expected, next);
+      assert.ok(await standardEntry.locator("#board").isVisible());
+      assert.ok(await standardEntry.locator("#tkoRoomDialog").isHidden());
+      await standardEntry.goto(origin + mount + "?room=" + next);
+      await standardEntry.waitForFunction(expected => document.querySelector("#onlineRoomCodeValue")?.textContent === expected, next);
+      assert.ok(await standardEntry.locator("#tkoRoomDialog").isHidden());
+      for (const page of [standardEntry, standard]) {
+        const close = page.locator("#onlineRoomCloseButton");
+        if (await close.isVisible()) await close.click();
+        const leave = page.locator("#onlineLeaveButton");
+        if (await leave.isVisible()) await leave.click();
+      }
     } else {
       await field(invited, "Code").fill("STD-" + next);
       await field(invited, "Code").press("Enter");
+      await button(invited, "standard").click();
       await invited.getByText(/cờ tiêu chuẩn Online chưa khả dụng/i).waitFor();
       assert.ok(await invited.locator("#board").isVisible());
     }
@@ -340,18 +463,16 @@ test(production ? "Twin Kings Chrome desktop and mobile use Supabase Production 
     assert.deepEqual(errors, []);
   });
   if (production) await t.test("server decides the 60-second clock and keeps a finished game on reconnect", async () => {
-    if (await button(black, "leave").isVisible()) {
-      await button(black, "leave").click();
+    if (await black.locator("#tkoInfoButton").isVisible()) {
+      await command(black, "leave");
       await black.locator("#board").waitFor({ state: "visible" });
     }
-    await white.selectOption("#chessTypeSelect", "variants");
-    await white.selectOption("#twinKingsModeSelect", "online");
-    await white.click("#applySettingsButton");
+    await entry(white, "create");
     await field(white, "Preset").selectOption("60");
     await button(white, "create").click();
     await phase(white, "lobby");
     const awaiting = (await field(white, "Heading").textContent()).match(/[0-9]{6}/)[0];
-    await black.click("#twinKingsQuickJoin");
+    await entry(black, "join");
     await field(black, "Code").fill(awaiting);
     await field(black, "Code").press("Enter");
     await phase(black, "lobby");
@@ -367,8 +488,8 @@ test(production ? "Twin Kings Chrome desktop and mobile use Supabase Production 
     await black.reload();
     await phase(black, "finished");
     assert.match(await black.locator("#status").textContent(), /time ran out/i);
-    await button(black, "leave").click();
-    await button(white, "leave").click();
+    await command(black, "leave");
+    await command(white, "leave");
     await Promise.all([black.locator("#board").waitFor({ state: "visible" }), white.locator("#board").waitFor({ state: "visible" })]);
     assert.equal(counters.serverErrors, 0);
     assert.deepEqual(errors, []);

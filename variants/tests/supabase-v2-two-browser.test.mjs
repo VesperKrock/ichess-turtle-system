@@ -101,7 +101,8 @@ test("two Chrome clients run the candidate Standard adapter and SDK over isolate
         const name = url.pathname.slice("/ui/".length) || "index.html";
         const type = sdkTypes[path.extname(name)];
         if (!type || !/^[A-Za-z0-9_./-]+$/.test(name) || name.split("/").includes("..")) return res.writeHead(404).end();
-        const content = name === "supabase-config.js" ? browserOverride : await readFile(path.join(root, name));
+        const content = name === "supabase-config.js" || name === "supabase-config.public.js" ?
+          browserOverride : await readFile(path.join(root, name));
         return res.writeHead(200, { "Content-Type": type }).end(content);
       }
       if (!url.pathname.startsWith("/rest/v1/")) return res.writeHead(404).end();
@@ -196,23 +197,48 @@ test("two Chrome clients run the candidate Standard adapter and SDK over isolate
   assert.equal((await call(peer, "getSnapshot")).localSide, "white");
   assert.ok(counts.wsAttempts > 0 && counts.snapshot > 8);
   if (process.env.ICHESS_STANDARD_DEPLOY_ROOT) {
-    const context = await browser.newContext();
-    await context.route("**/*", route => {
-      const url = route.request().url();
-      if (url === sdkUrl) return route.fulfill({ status: 200, contentType: "text/javascript", body: sdk });
-      return url.startsWith(origin + "/") ? route.continue() : route.abort();
-    });
-    const page = await context.newPage();
-    page.on("pageerror", error => errors.push(error.name));
-    await page.goto(origin + "/ui/");
+    async function uiClient(viewport) {
+      const context = await browser.newContext({ viewport });
+      await context.route("**/*", route => {
+        const url = route.request().url();
+        if (url === sdkUrl) return route.fulfill({ status: 200, contentType: "text/javascript", body: sdk });
+        return url.startsWith(origin + "/") ? route.continue() : route.abort();
+      });
+      await context.addInitScript(() => localStorage.setItem("chessTheme", "dark"));
+      const page = await context.newPage();
+      page.on("pageerror", error => errors.push(error.name));
+      await page.goto(origin + "/ui/");
+      return page;
+    }
+    const page = await uiClient({ width: 1440, height: 900 });
+    await page.locator("#board .square").first().waitFor({ state: "visible" });
+    assert.ok(await page.locator("#variantNotice").isHidden());
+    const evidence = process.env.ICHESS_QA_ARTIFACTS;
+    if (evidence) await page.screenshot({ path: path.join(evidence, "r2-standard-sidebar-after.png") });
     await page.selectOption("#modeSelect", "online");
     await page.click("#applySettingsButton");
+    if (evidence) await page.locator(".online-entry-card").screenshot({ path: path.join(evidence, "r2-standard-entry-after.png") });
     await page.click("#onlineCreateRoomButton");
     await page.waitForFunction(() => /^[0-9]{6}$/.test(document.querySelector("#onlineRoomCodeValue")?.textContent));
     const code = await page.locator("#onlineRoomCodeValue").textContent();
     assert.equal((await pg.as("anon", "select status from public.online_rooms where room_code = $1", [code]))[0]?.status, "waiting");
     assert.equal(await page.getByText(/online mock/i).filter({ visible: true }).count(), 0);
-    await context.close();
+    if (evidence) {
+      await page.addStyleTag({ content: "#onlineRoomCodeValue{visibility:hidden}" });
+      await page.locator(".online-room-modal__card").screenshot({ path: path.join(evidence, "r2-standard-room-after.png") });
+    }
+    const listener = await uiClient({ width: 390, height: 844 });
+    await listener.selectOption("#modeSelect", "online");
+    await listener.click("#applySettingsButton");
+    await listener.click("#onlineShowJoinButton");
+    await listener.fill("#onlineJoinCodeInput", code);
+    await listener.press("#onlineJoinCodeInput", "Enter");
+    await listener.waitForFunction(expected => document.querySelector("#onlineRoomCodeValue")?.textContent === expected, code);
+    for (const player of [page, listener]) {
+      assert.ok(await player.locator('#board [data-square="d1"].white-piece').isVisible());
+      assert.ok(await player.locator("#twinKingsBoard").isHidden());
+      await player.context().close();
+    }
   }
   assert.equal(counts.errors, 0);
   assert.deepEqual(errors, []);
