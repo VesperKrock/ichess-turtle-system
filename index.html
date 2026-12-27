@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Cờ Vua</title>
-  <link rel="stylesheet" href="style.css?v=r2">
+  <link rel="stylesheet" href="style.css?v=r2-final">
   <link rel="stylesheet" href="background.css">
   <script src="chess.js" defer></script>
   <script src="bots/turtle1.js" defer></script>
@@ -19,14 +19,13 @@
   <script src="supabase-config.js" defer></script>
   <script src="online-firebase.js" defer></script>
   <script src="online-supabase.js" defer></script>
-  <script src="script.js?v=r2" defer></script>
+  <script src="script.js?v=r2-final" defer></script>
 </head>
 <body>
   <div id="drag-layer" aria-hidden="true"></div>
   <main>
     <h1 id="appTitle">Cờ Vua</h1>
     <div id="status">Đang tải...</div>
-    <div id="tkoBoardClocks" class="tko-clocks" hidden><output></output><output></output></div>
     <section class="game-layout">
       <aside class="left-panel">
         <a id="reviewToolLink" class="review-tool-link" href="replay/">Phân tích ván</a>
@@ -52,13 +51,27 @@
           <button id="returnToCurrentButton" type="button">Trở về hiện tại</button>
         </section>
         <section id="twinKingsHistoryPanel" class="history-panel match-record-card" hidden>
-          <h2 data-twin-label="moves">Biên bản Song Vương</h2>
+          <h2 id="twinKingsMovesTitle">Biên bản trận đấu</h2>
+          <button id="twinKingsCopyHistoryButton" class="copy-history-btn" type="button" aria-label="Copy biên bản">📋</button>
+          <div class="material-advantage" aria-live="polite">
+            <span id="twinKingsMaterialLabel" class="material-advantage__label">Chênh lệch quân</span>
+            <span id="twinKingsMaterialValue" class="material-advantage__value">Cân bằng</span>
+          </div>
           <div id="twinKingsMoves" class="move-history-scroll"></div>
-          <button id="twinKingsHistoryButton" type="button" data-twin-label="history">Lịch sử Song Vương</button>
+        </section>
+        <section id="twinKingsHistorySlot" class="history-slot-panel" hidden>
+          <button id="twinKingsHistoryButton" class="game-history-button" type="button">
+            <span data-twin-label="history">Lịch sử Song Vương</span>
+            <span data-twin-label="saved">Xem các ván đã lưu</span>
+          </button>
         </section>
       </aside>
       <div class="board-area">
         <div id="onlineBoardTopPlayer" class="online-board-player online-board-player--top hidden"></div>
+        <div id="tkoBoardTopPlayer" class="online-board-player online-board-player--top hidden">
+          <span class="online-board-player__name"></span>
+          <strong class="online-board-player__clock"></strong>
+        </div>
         <div class="board-frame">
           <div id="rankCoordinates" class="rank-coordinates"></div>
           <div id="board"></div>
@@ -66,6 +79,10 @@
           <div id="fileCoordinates" class="file-coordinates"></div>
         </div>
         <div id="onlineBoardBottomPlayer" class="online-board-player online-board-player--bottom hidden"></div>
+        <div id="tkoBoardBottomPlayer" class="online-board-player online-board-player--bottom hidden">
+          <span class="online-board-player__name"></span>
+          <strong class="online-board-player__clock"></strong>
+        </div>
         <div id="gameOverOverlay" class="game-over-overlay hidden" aria-live="polite">
           <div class="game-over-card">
             <div id="gameOverTitle" class="game-over-title"></div>
@@ -138,10 +155,6 @@
               <option value="b">Đen</option>
               <option value="random">Ngẫu nhiên</option>
             </select>
-          </label>
-          <label id="twinKingsPlayersField" hidden>
-            <span id="twinKingsPlayersLabel">Người chơi</span>
-            <output id="twinKingsPlayers">Trắng và Đen</output>
           </label>
           <label>
             <span id="playerLabel">Người chơi</span>

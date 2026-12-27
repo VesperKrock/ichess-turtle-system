@@ -1898,8 +1898,8 @@
     const text = input ? input.value : "";
     const selectedLocale = inputSelect ? inputSelect.value : "AUTO";
 
-    if (/^\s*\[Variant\s+"Twin Kings"\]/i.test(text)) {
-      import("../variants/twin-kings/manual-review.mjs?v=r2").then(function (module) {
+    if (/^\s*(?:(?:TK|SV)[ \t]*(?:\r?\n|$)|\[Variant\s+"Twin Kings"\])/i.test(text)) {
+      import("../variants/twin-kings/manual-review.mjs?v=r2-visual").then(function (module) {
         if (input.value !== text) return;
         twinReview = module;
         installTwinReview(text, text === twinInputPreview ? { gameId: state.twin.gameId, outputLocale: state.outputLocale } : {});
@@ -2260,7 +2260,7 @@
     bindEvents();
     applyBoardTheme();
     if (new URL(root.location.href).searchParams.get("variant") === "twin-kings") {
-      import("../variants/twin-kings/manual-review.mjs?v=r2").then(function (module) {
+      import("../variants/twin-kings/manual-review.mjs?v=r2-visual").then(function (module) {
         twinReview = module;
         restoreTwinReview();
         if (!state.twin) renderAll();

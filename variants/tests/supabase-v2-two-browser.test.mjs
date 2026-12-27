@@ -5,12 +5,13 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { pgHarness } from "./online-pg-harness.mjs";
+import { captureR2Comparison } from "./r2-visual-capture.mjs";
 
 const root = process.env.ICHESS_STANDARD_DEPLOY_ROOT ?? process.env.ICHESS_V2_DEPLOY_ROOT;
 const sdkUrl = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2";
 const localKey = "local-v2-browser-fixture";
 const probe = '<!doctype html><script src="/sdk.js"></script><script src="/online-supabase.js"></script>';
-const sdkTypes = { ".js": "text/javascript", ".html": "text/html", ".css": "text/css", ".svg": "image/svg+xml",
+const sdkTypes = { ".js": "text/javascript", ".mjs": "text/javascript", ".html": "text/html", ".css": "text/css", ".svg": "image/svg+xml",
   ".png": "image/png", ".mp3": "audio/mpeg" };
 
 async function requestBody(req) {
@@ -80,7 +81,7 @@ async function rest(pg, columns, req, url) {
   return rows;
 }
 
-test("two Chrome clients run the candidate Standard adapter and SDK over isolated PostgreSQL", { skip: !root, timeout: 55_000 }, async t => {
+test("two Chrome clients run the candidate Standard adapter and SDK over isolated PostgreSQL", { skip: !root, timeout: 110_000 }, async t => {
   const pg = await pgHarness({ legacy: true });
   const catalog = await pg.db.query("select column_name from information_schema.columns where table_schema='public' and table_name='online_rooms'");
   const columns = new Set(catalog.rows.map(row => row.column_name));
@@ -88,17 +89,28 @@ test("two Chrome clients run the candidate Standard adapter and SDK over isolate
   assert.equal(response.status, 200);
   const sdk = Buffer.from(await response.arrayBuffer());
   const adapter = await readFile(path.join(root, "online-supabase.js"));
-  const counts = { snapshot: 0, action: 0, tables: 0, wsAttempts: 0, errors: 0 };
+  const visual = process.env.ICHESS_R2_VISUAL === "1";
+  const counts = { snapshot: 0, action: 0, tables: 0, wsAttempts: 0, errors: 0, standardCreates: 0, twinCreates: 0 };
+  let twinHTTP;
   const browserOverride = 'window.IChessSupabaseConfig={url:location.origin,publishableKey:' +
-    JSON.stringify(localKey) + '}; window.IChessOnlineBackendMode="supabase";';
+    JSON.stringify(localKey) + '}; window.IChessOnlineBackendMode="supabase";' +
+    (visual ? 'window.IChessTwinOnlineConfig={enabled:true,url:"/ui/tk-api"};' : '');
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     try {
       if (url.pathname === "/") return res.writeHead(200, { "Content-Type": "text/html" }).end(probe);
       if (url.pathname === "/sdk.js") return res.writeHead(200, { "Content-Type": "text/javascript" }).end(sdk);
       if (url.pathname === "/online-supabase.js") return res.writeHead(200, { "Content-Type": "text/javascript" }).end(adapter);
+      if (visual && url.pathname === "/ui/tk-api") {
+        const body = req.method === "POST" ? await requestBody(req) : undefined;
+        if (body?.op === "create") counts.twinCreates++;
+        const result = await twinHTTP(new Request(url, { method: req.method, headers: req.headers,
+          body: body && JSON.stringify(body) }));
+        return res.writeHead(result.status, Object.fromEntries(result.headers)).end(Buffer.from(await result.arrayBuffer()));
+      }
       if (url.pathname.startsWith("/ui/")) {
-        const name = url.pathname.slice("/ui/".length) || "index.html";
+        const relative = url.pathname.slice("/ui/".length);
+        const name = !relative || relative.endsWith("/") ? relative + "index.html" : relative;
         const type = sdkTypes[path.extname(name)];
         if (!type || !/^[A-Za-z0-9_./-]+$/.test(name) || name.split("/").includes("..")) return res.writeHead(404).end();
         const content = name === "supabase-config.js" || name === "supabase-config.public.js" ?
@@ -107,6 +119,7 @@ test("two Chrome clients run the candidate Standard adapter and SDK over isolate
       }
       if (!url.pathname.startsWith("/rest/v1/")) return res.writeHead(404).end();
       if (req.headers.apikey !== localKey) return res.writeHead(401).end();
+      if (url.pathname === "/rest/v1/online_rooms" && req.method === "POST") counts.standardCreates++;
       if (url.pathname.endsWith("/online_snapshot")) counts.snapshot++;
       else if (url.pathname.endsWith("/online_action")) counts.action++;
       else counts.tables++;
@@ -128,6 +141,7 @@ test("two Chrome clients run the candidate Standard adapter and SDK over isolate
     await pg.db.close();
   });
   const origin = "http://127.0.0.1:" + server.address().port;
+  twinHTTP = pg.http([origin]);
   const errors = [];
 
   async function client(viewport) {
@@ -217,7 +231,7 @@ test("two Chrome clients run the candidate Standard adapter and SDK over isolate
     if (evidence) await page.screenshot({ path: path.join(evidence, "r2-standard-sidebar-after.png") });
     await page.selectOption("#modeSelect", "online");
     await page.click("#applySettingsButton");
-    if (evidence) await page.locator(".online-entry-card").screenshot({ path: path.join(evidence, "r2-standard-entry-after.png") });
+    if (evidence) await page.locator("#onlineEntryPanel .online-entry-card").screenshot({ path: path.join(evidence, "r2-standard-entry-after.png") });
     await page.click("#onlineCreateRoomButton");
     await page.waitForFunction(() => /^[0-9]{6}$/.test(document.querySelector("#onlineRoomCodeValue")?.textContent));
     const code = await page.locator("#onlineRoomCodeValue").textContent();
@@ -225,7 +239,7 @@ test("two Chrome clients run the candidate Standard adapter and SDK over isolate
     assert.equal(await page.getByText(/online mock/i).filter({ visible: true }).count(), 0);
     if (evidence) {
       await page.addStyleTag({ content: "#onlineRoomCodeValue{visibility:hidden}" });
-      await page.locator(".online-room-modal__card").screenshot({ path: path.join(evidence, "r2-standard-room-after.png") });
+      await page.locator("#onlineRoomModal .online-room-modal__card").screenshot({ path: path.join(evidence, "r2-standard-room-after.png") });
     }
     const listener = await uiClient({ width: 390, height: 844 });
     await listener.selectOption("#modeSelect", "online");
@@ -239,6 +253,7 @@ test("two Chrome clients run the candidate Standard adapter and SDK over isolate
       assert.ok(await player.locator("#twinKingsBoard").isHidden());
       await player.context().close();
     }
+    if (visual && evidence) await captureR2Comparison({ uiClient, evidence, counts });
   }
   assert.equal(counts.errors, 0);
   assert.deepEqual(errors, []);

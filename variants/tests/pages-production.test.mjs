@@ -61,7 +61,7 @@ test("deployed Pages footer, legacy bots, Twin Kings local and Bot, F5 and repla
   await mobile.locator("#reviewToolLink").click();
   const review = await opened;
   await review.locator("#replayStatus").getByText(/Song Vương|Twin Kings/).waitFor();
-  assert.match(await review.inputValue("#notationInput"), /1\. e2–e4/);
+  assert.match(await review.inputValue("#notationInput"), /^TK\n1\. e4/);
   assert.ok(await review.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await review.click("#lastMoveButton");
   assert.ok(await review.locator('#replayBoard [data-square="e4"] img[src$="white-pawn.png"]').isVisible());

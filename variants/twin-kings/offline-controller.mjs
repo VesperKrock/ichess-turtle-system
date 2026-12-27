@@ -1,7 +1,7 @@
 import { TwinKings } from "./engine.mjs";
 import { createBotRunner } from "./bot-runner.mjs";
-import { createReview, encodeReview, HANDOFF_PREFIX } from "./manual-review.mjs?v=r2";
-import { compactNotation, labels, notation, resultText } from "./offline-text.mjs?v=r2";
+import { createReview, encodeReview, formatReviewText, HANDOFF_PREFIX } from "./manual-review.mjs?v=r2-visual";
+import { compactNotation, labels, notation, resultText, sourceQualifier } from "./offline-text.mjs?v=r2-visual";
 import {
   archiveOnline, decodeSession, HISTORY_PREFIX, newSession, preserveUnreadableSession,
   restoreSession, retireSession, savedGames, saveSession
@@ -19,8 +19,9 @@ function button(text) {
   return node;
 }
 
-function frame(game, move = null, number = null) {
-  return { board: game.board(), fen: game.fen(), status: game.status(), turn: game.turn(), move, number };
+function frame(game, move = null, number = null, legal = []) {
+  return { board: game.board(), fen: game.fen(), status: game.status(), turn: game.turn(), move, number,
+    qualifier: move ? sourceQualifier(move, legal) : "" };
 }
 
 function timeline(game) {
@@ -28,13 +29,14 @@ function timeline(game) {
   const frames = [frame(replay)];
   for (const move of game.history()) {
     const number = replay.fen().split(" ")[5];
+    const legal = replay.legalMoves();
     replay.makeMove(move);
-    frames.push(frame(replay, move, number));
+    frames.push(frame(replay, move, number, legal));
   }
   return frames;
 }
 
-export function createOfflineController({ preferences, renderPiece, playSound, report }) {
+export function createOfflineController({ preferences, translate, renderMaterial, renderPiece, playSound, report }) {
   const board = element("twinKingsBoard");
   const ranks = element("rankCoordinates");
   const files = element("fileCoordinates");
@@ -42,6 +44,7 @@ export function createOfflineController({ preferences, renderPiece, playSound, r
   const undo = element("undoButton");
   const redo = element("redoButton");
   const gamePanel = element("twinKingsHistoryPanel");
+  const historySlot = element("twinKingsHistorySlot");
   const moves = element("twinKingsMoves");
   const historyDialog = element("twinKingsHistoryDialog");
   const savedList = element("twinKingsSavedGames");
@@ -151,16 +154,24 @@ export function createOfflineController({ preferences, renderPiece, playSound, r
     const view = displayedFrame();
     const copy = labels(preferences().language);
     const outcome = view.status;
+    const room = roomView?.snapshot;
     status.className = "";
     if (outcome.state !== "ongoing") {
       status.textContent = resultText(outcome, copy);
-      status.classList.add(outcome.state === "win" ? "danger" : "neutral");
+      status.classList.add(!room && outcome.state === "win" ? "danger" : "neutral");
+    } else if (room && !roomView.connected) {
+      status.textContent = translate("onlineBackendOffline");
+      status.classList.add("warning");
+    } else if (room?.phase === "lobby") {
+      status.textContent = translate(room.occupied.w && room.occupied.b ? "onlineNotStarted" : "onlineWaitingStatus");
+      status.classList.add("neutral");
     } else {
       const color = view.turn === "w" ? copy.white : copy.black;
       const checks = outcome.checkedKings.length;
-      const turn = botTurn() ? color + " · " + copy.thinking : color + " " + copy.turn;
+      const turn = room ? translate(room.seat === view.turn ? "onlineYourTurn" : "onlineWaitingOpponent") :
+        botTurn() ? color + " · " + copy.thinking : translate(view.turn === "w" ? "whiteToMove" : "blackToMove");
       status.textContent = turn + (checks ? " · " + (checks === 2 ? copy.doubleCheck : copy.check) : "");
-      status.classList.add(checks ? "danger" : view.turn === "w" ? "white-turn" : "black-turn");
+      status.classList.add(checks ? "danger" : room ? "neutral" : view.turn === "w" ? "white-turn" : "black-turn");
     }
     board.setAttribute("aria-label", copy.board);
   }
@@ -240,7 +251,7 @@ export function createOfflineController({ preferences, renderPiece, playSound, r
         cell.dataset.color = color;
         const current = frames[ply];
         if (current?.move.color === color) {
-          cell.textContent = compactNotation(current.move, current.status, locale);
+          cell.textContent = compactNotation(current.move, current.qualifier, current.status, locale);
           cell.title = notation(current.move, current.status, copy);
           cell.dataset.ply = ply;
           if (ply === frames.length - 1) {
@@ -264,6 +275,7 @@ export function createOfflineController({ preferences, renderPiece, playSound, r
     renderBoard();
     renderStatus();
     renderMoves();
+    renderMaterial(displayedFrame().board);
     undo.disabled = !canUndo();
     redo.disabled = Boolean(session.online) || !editing() || !session.game.exportState().redo.length;
   }
@@ -284,9 +296,10 @@ export function createOfflineController({ preferences, renderPiece, playSound, r
       }
       return;
     }
+    const legal = session.game.legalMoves();
     const result = session.game.makeMove(move);
     if (!result) return;
-    frames.push(frame(session.game, result, frames.at(-1).fen.split(" ")[5]));
+    frames.push(frame(session.game, result, frames.at(-1).fen.split(" ")[5], legal));
     clearInput();
     persist();
     render();
@@ -511,6 +524,7 @@ export function createOfflineController({ preferences, renderPiece, playSound, r
       }
       preserveBeforeSave = save;
       gamePanel.hidden = false;
+      historySlot.hidden = false;
       board.hidden = false;
       load(next, save);
       return true;
@@ -526,12 +540,22 @@ export function createOfflineController({ preferences, renderPiece, playSound, r
       if (historyDialog.open) historyDialog.close();
       board.hidden = true;
       gamePanel.hidden = true;
+      historySlot.hidden = true;
       session = null;
       roomView = null;
       premove = null;
     },
     render,
     openReview,
+    copyMoves() {
+      const review = createReview(session.game, session.online ? roomView.snapshot.result : null);
+      const turns = frames.slice(1).map(({ move, qualifier, status, number }) => ({
+        color: move.color, moveNumber: number, annotation: "",
+        sanVi: compactNotation(move, qualifier, status, "VI"),
+        sanEn: compactNotation(move, qualifier, status, "EN")
+      }));
+      return formatReviewText(review, turns, preferences().language === "vi" ? "VI" : "EN", false);
+    },
     renderStatus,
     updateOnline,
     clearInput,
@@ -562,15 +586,17 @@ export function createOfflineController({ preferences, renderPiece, playSound, r
     redo() {
       if (session.online || !editing()) return;
       cancelBot();
+      const legal = session.game.legalMoves();
       const move = session.game.redoMove();
       if (!move) {
         scheduleBot();
         return;
       }
-      frames.push(frame(session.game, move, frames.at(-1).fen.split(" ")[5]));
+      frames.push(frame(session.game, move, frames.at(-1).fen.split(" ")[5], legal));
       if (botTurn()) {
+        const replies = session.game.legalMoves();
         const reply = session.game.redoMove();
-        if (reply) frames.push(frame(session.game, reply, frames.at(-1).fen.split(" ")[5]));
+        if (reply) frames.push(frame(session.game, reply, frames.at(-1).fen.split(" ")[5], replies));
       }
       clearInput();
       persist();

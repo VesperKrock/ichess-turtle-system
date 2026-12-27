@@ -1620,11 +1620,12 @@ body.dark-theme .online-rematch-offer-panel {
 #board[hidden],
 #twinKingsBoard[hidden],
 #twinKingsHistoryPanel[hidden],
+#twinKingsHistorySlot[hidden],
 .mode-panel label[hidden] {
   display: none;
 }
 
-body.twin-kings-active .left-panel > :not(#twinKingsHistoryPanel, #reviewToolLink),
+body.twin-kings-active .left-panel > :not(#twinKingsHistoryPanel, #twinKingsHistorySlot, #reviewToolLink),
 body.twin-kings-active #gameOverOverlay,
 body.twin-kings-active #promotionModal,
 body.twin-kings-active #clearSavedMainGameButton,
@@ -1663,32 +1664,6 @@ body.twin-kings-active #premoveButton {
   z-index: 2;
   outline: 2px solid var(--text-color);
   outline-offset: -3px;
-}
-
-#twinKingsMoves {
-  max-height: min(38vh, 320px);
-}
-
-#twinKingsHistoryPanel {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  height: auto;
-  min-height: 0;
-  max-height: none;
-}
-
-#twinKingsHistoryPanel h2 {
-  margin: 0;
-  padding: 0;
-}
-
-#twinKingsMoves:empty {
-  display: none;
-}
-
-#twinKingsMoves .history-row {
-  grid-template-columns: 4ch repeat(2, minmax(0, 1fr));
 }
 
 #twinKingsMoves .move-history-item {
@@ -3611,16 +3586,15 @@ body.dark-theme button:disabled {
 }
 
 #twinKingsOnlinePanel .tko-dialog {
-  max-width: calc(100vw - 24px);
-  max-height: calc(100dvh - 24px);
+  max-width: calc(100vw - 20px);
+  max-height: min(82dvh, 620px);
   overscroll-behavior: contain;
-  overflow-wrap: anywhere;
+  font-family: Inter, "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Arial, sans-serif;
 }
 
 #twinKingsOnlinePanel .tko-dialog:not([open]),
 #twinKingsOnlinePanel [hidden],
-#tkoInfoButton[hidden],
-#tkoBoardClocks[hidden] {
+#tkoInfoButton[hidden] {
   display: none !important;
 }
 
@@ -3632,61 +3606,72 @@ body.dark-theme button:disabled {
   overflow-y: auto;
 }
 
-#tkoBoardClocks {
-  max-width: var(--board-size);
-  margin: 0 auto 6px;
-  text-align: center;
+@media (max-width: 680px) {
+  #twinKingsOnlinePanel #tkoRoomDialog {
+    max-height: calc(100dvh - 24px);
+  }
 }
 
-.tko-players {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+#tkoEntryDialog .online-entry-header {
+  min-height: 34px;
+  position: relative;
+  padding-inline: 36px;
 }
 
-.tko-players span,
-.tko-live-notice,
-.tko-variant {
+#tkoEntryDialog .online-room-modal__x {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 0;
+}
+
+.tko-live-notice {
   color: var(--muted-text);
-}
-
-.tko-live-notice,
-.tko-variant {
   text-align: center;
 }
 
 #tkoInfoButton {
   width: 100%;
 }
-#tkoEntry,
-#tkoRoom,
-#tkoCreateFields,
-#tkoCustom {
-  display: grid;
-  min-width: 0;
-  gap: 8px;
-}
-
 #tkoCreateFields {
   margin: 0;
+  min-width: 0;
+}
+
+.tko-seat-field {
+  grid-template-columns: minmax(0, 1fr) minmax(92px, max-content);
+  align-items: center;
+}
+
+.tko-code-label,
+.tko-player-value {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.tko-player-value output {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.tko-player-value .running {
+  font-weight: 760;
+}
+
+#tkoEntry .tko-clear-code,
+#tkoSwapLabel {
+  font-size: 13px;
+}
+
+#tkoInvite,
+#tkoCustom input {
+  width: 100%;
+  min-width: 0;
   padding: 8px;
   border: 1px solid var(--panel-border);
   border-radius: 8px;
-}
-
-#twinKingsOnlinePanel label span {
-  display: inline-block;
-  margin-inline-end: 5px;
-}
-
-#twinKingsOnlinePanel input:not([type="checkbox"]) {
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  padding: 6px;
-  border: 1px solid var(--panel-border);
-  border-radius: 6px;
-  background: var(--panel-bg);
+  background: var(--input-bg);
   color: inherit;
 }
 
@@ -3694,27 +3679,6 @@ body.dark-theme button:disabled {
   margin: 0;
 }
 
-.tko-buttons,
-.tko-clocks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-}
-
-.tko-clocks output {
-  flex: 1;
-  padding: 5px 8px;
-  border: 1px solid var(--panel-border);
-  border-radius: 6px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.tko-clocks .running {
-  border-color: currentColor;
-  font-weight: bold;
-}
 
 #twinKingsBoard .twin-online-premove {
   box-shadow: inset 0 0 0 4px #4b9aff;

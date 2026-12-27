@@ -182,7 +182,7 @@ async function verifyLayout(page, mobile = false) {
   assert.ok(Math.abs(layout.width - layout.height) <= 1);
   assert.ok(layout.x >= 0 && layout.rightEdge <= layout.viewport + 1, JSON.stringify(layout));
   assert.ok(layout.bodyWidth <= layout.viewport + 1, JSON.stringify(layout));
-  assert.ok(layout.historyButtonHeight > 0 && layout.historyButtonHeight <= 60, JSON.stringify(layout));
+  assert.equal(layout.historyButtonHeight, mobile ? 82 : 96, JSON.stringify(layout));
   if (mobile) assert.ok(layout.y < layout.sideY);
   else assert.ok(layout.left < layout.x && layout.x < layout.side, JSON.stringify(layout));
 }
@@ -196,7 +196,7 @@ scenario("draft and Bắt đầu preserve the running game and support repeated 
   assert.deepEqual(await page.locator("#twinKingsModeSelect option").evaluateAll(nodes => nodes.map(node => node.value)), ["local", "bot"]);
   assert.equal(await page.locator("#twinKingsModeSelect").inputValue(), "local");
   await hidden(page, "#twinKingsColorSelect");
-  assert.match(await page.locator("#twinKingsPlayers").innerText(), /Trắng và Đen/);
+  assert.equal(await page.locator("#twinKingsPlayersField").count(), 0);
   await hidden(page, "#modeSelect");
   await play(page, "e7", "e5", false);
   assert.equal(await sq(page, "e5", false).locator("img").count(), 1);
@@ -259,7 +259,7 @@ scenario("click, drag, highlights, flip, undo, redo, replay and Chơi lại", as
   assert.equal(await rows.last().locator("[aria-current=step]").getAttribute("data-ply"), "3");
   assert.equal(await page.locator("#twinKingsManualReview, #twinKingsReplayControls, #twinKingsComment").count(), 0);
   const review = await openReview(page);
-  assert.match(await review.inputValue("#notationInput"), /1\. e2–e4 e7–e5\n2\. Mc1–d3/);
+  assert.match(await review.inputValue("#notationInput"), /^TK\n1\. e4 e5\n2\. Md3$/);
   assert.ok(await reviewSquare(review, "e2", "white-pawn").isVisible());
   await review.click("#lastMoveButton");
   assert.ok(await reviewSquare(review, "d3", "white-knight").isVisible());
@@ -270,6 +270,37 @@ scenario("click, drag, highlights, flip, undo, redo, replay and Chơi lại", as
   await page.locator("#resetButton").click();
   await piece(page, "c1", "N");
   assert.equal((await snapshot(page)).engine.fen, START_FEN);
+});
+
+scenario("Twin Kings shares Standard material and copy UI, with capture, undo, F5 and new game", async (page, context) => {
+  const material = page.locator("#twinKingsMaterialValue");
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await startTwin(page);
+  assert.equal(await page.locator("#twinKingsMovesTitle").innerText(), await page.locator("#movesTitle").textContent());
+  assert.equal(await page.locator("#twinKingsHistoryPanel button:visible").count(), 1);
+  assert.equal(await material.innerText(), "Cân bằng");
+  await play(page, "e2", "e4");
+  await play(page, "d7", "d5");
+  await play(page, "e4", "d5");
+  assert.match(await material.innerText(), /Trắng\s*\+1/);
+  await page.click("#undoButton");
+  assert.equal(await material.innerText(), "Cân bằng");
+  await page.click("#redoButton");
+  await page.reload();
+  await visible(page, "#twinKingsBoard .square");
+  assert.match(await material.innerText(), /Trắng\s*\+1/);
+  await page.click("#twinKingsCopyHistoryButton");
+  await page.locator("#twinKingsCopyHistoryButton").getByText("✓").waitFor();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  assert.match(copied, /^TK\r?\n1\. e4 d5\r?\n2\. exd5$/);
+  assert.equal(decodeReview(copied).moves.length, 3);
+  await screenshot(page, "material-after-desktop.png");
+  await page.click("#resetButton");
+  assert.equal(await material.innerText(), "Cân bằng");
+  await loadTwin(page, new TwinKings("k6k/8/8/8/8/3n4/2K5/5R1K w - - 0 1"));
+  await setting(page, "#languageButton");
+  assert.equal(await page.locator("#twinKingsMovesTitle").innerText(), "Moves");
+  assert.match(await material.innerText(), /White\s*\+2/);
 });
 
 scenario("module failure preserves the active standard board", async page => {
@@ -790,8 +821,8 @@ scenario("legacy notes and Standard review survive terminal F5 and Twin Kings im
   assert.equal(await review.inputValue("#moveCommentInput"), comment);
   await review.click("#replayLanguageButton");
   await review.selectOption("#outputNotationSelect", "EN");
-  assert.match(await review.locator("#moveList .move-chip.active").innerText(), /Kc2xd3/);
-  assert.match(await review.inputValue("#notationInput"), /1\. Kc2xd3!\?/);
+  assert.match(await review.locator("#moveList .move-chip.active").innerText(), /Kxd3/);
+  assert.match(await review.inputValue("#notationInput"), /1\. Kxd3!\?/);
   await review.click("#loadGameButton");
   await review.locator("#parseStatus").getByText(/game loaded/).waitFor();
   await review.click("#lastMoveButton");
@@ -799,8 +830,8 @@ scenario("legacy notes and Standard review survive terminal F5 and Twin Kings im
   await review.click("#copyWithCommentsButton");
   await review.locator("#parseStatus").getByText(/Copied/).waitFor();
   const copied = await review.evaluate(() => navigator.clipboard.readText());
-  assert.match(copied, /\[Variant "Twin Kings"\]/);
-  assert.match(copied, /1\. Kc2xd3!\?/);
+  assert.match(copied, /^TK\r?\n/);
+  assert.match(copied, /1\. Kxd3!\?/);
   assert.ok(!copied.includes(done.gameId));
   await screenshot(review, "r2-replay-twin-en-1280.png");
   await review.click("#copyTwinJsonButton");
@@ -812,7 +843,7 @@ scenario("legacy notes and Standard review survive terminal F5 and Twin Kings im
   await review.click("#loadGameButton");
   await review.locator("#parseStatus").getByText(/unsupported/).waitFor();
   assert.ok(await reviewSquare(review, "d3", "white-king").isVisible());
-  await review.fill("#notationInput", copied);
+  await review.fill("#notationInput", copied.replace(/^TK/, "SV"));
   await review.click("#loadGameButton");
   await review.locator("#parseStatus").getByText(/game loaded/).waitFor();
   await review.click("#lastMoveButton");
@@ -848,7 +879,7 @@ scenario("mobile replay reconstructs en passant and promotion without changing t
   const before = await snapshot(page);
   const review = await openReview(page);
   const readable = await review.inputValue("#notationInput");
-  assert.match(readable, /2\. f5xg6 Va8–b8\n3\. e7–e8=M/);
+  assert.match(readable, /2\. fxg6 Vb8\n3\. e8=M/);
   const decoded = decodeReview(readable);
   assert.equal(decoded.data.initialFen, game.exportState().initialFen);
   assert.deepEqual(decoded.frames.at(-1).board, game.board());

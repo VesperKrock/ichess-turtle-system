@@ -112,6 +112,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const reviewToolLink = document.getElementById("reviewToolLink");
   const movesTitle = document.getElementById("movesTitle");
   const copyHistoryButton = document.getElementById("copyHistoryButton");
+  const twinKingsCopyHistoryButton = document.getElementById("twinKingsCopyHistoryButton");
   const moveHistory = document.getElementById("moveHistory");
   const moveHistoryScroll = document.getElementById("moveHistoryScroll");
   const materialAdvantage = document.getElementById("materialAdvantage");
@@ -3350,11 +3351,15 @@ document.addEventListener("DOMContentLoaded", function () {
     }
     updateGameHistoryProfileSelect();
     movesTitle.textContent = t("moves");
+    document.getElementById("twinKingsMovesTitle").textContent = t("moves");
+    document.getElementById("twinKingsMaterialLabel").textContent = t("materialTitle");
     if (copyHistoryButton) {
       copyHistoryButton.textContent = "📋";
       copyHistoryButton.title = t("copyMoves");
       copyHistoryButton.setAttribute("aria-label", t("copyMoves"));
     }
+    twinKingsCopyHistoryButton.title = t("copyMoves");
+    twinKingsCopyHistoryButton.setAttribute("aria-label", t("copyMoves"));
     if (materialAdvantageLabel) {
       materialAdvantageLabel.textContent = t("materialTitle");
     }
@@ -8056,9 +8061,7 @@ document.addEventListener("DOMContentLoaded", function () {
     document.getElementById("chessTypeLabel").textContent = vi ? "Loại cờ" : "Chess Type";
     document.getElementById("variantLabel").textContent = vi ? "Biến thể" : "Variant";
     document.getElementById("twinKingsModeLabel").textContent = t("mode");
-    document.getElementById("twinKingsPlayersLabel").textContent = t("player");
     document.getElementById("twinKingsColorLabel").textContent = t("player");
-    document.getElementById("twinKingsPlayers").textContent = vi ? "Trắng và Đen" : "White and Black";
     updateSelectOptionText(chessTypeSelect, {
       standard: vi ? "Cờ tiêu chuẩn" : "Standard Chess",
       variants: vi ? "Cờ biến thể" : "Chess Variants"
@@ -8077,7 +8080,6 @@ document.addEventListener("DOMContentLoaded", function () {
     twinColorSelect.disabled = variantRestoring;
     document.getElementById("standardModeField").hidden = draft;
     document.getElementById("twinKingsModeField").hidden = !draft;
-    document.getElementById("twinKingsPlayersField").hidden = !draft || twinModeSelect.value !== "local";
     document.getElementById("twinKingsColorField").hidden = !draft || twinModeSelect.value !== "bot";
     resetButton.textContent = twinKingsActive && !vi ? "Play again" : t("reset");
     const message = variantMessage || (draft && isInOnlineRoom() ? "online" : null);
@@ -8106,6 +8108,14 @@ document.addEventListener("DOMContentLoaded", function () {
   function activateTwinKings(module, session, fresh, draft) {
     twinKingsUi ??= module.createOfflineController({
       preferences: function () { return { language, soundEnabled, showLegalMoves: legalMovesEnabled }; },
+      translate: t,
+      renderMaterial(boardState) {
+        const pieces = boardState.map(row => row.map(symbol => {
+          const type = symbol?.toLowerCase();
+          return type && "pnbr".includes(type) ? { type, color: symbol === type ? "b" : "w" } : null;
+        }));
+        renderMaterialAdvantage(document.getElementById("twinKingsMaterialValue"), calculateMaterialAdvantage(pieces), true);
+      },
       renderPiece: setPieceContent,
       playSound: playMoveSound,
       report: reportVariant
@@ -8165,8 +8175,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
   async function loadTwinOnline() {
     const [onlineModule, controllerModule] = await Promise.all([
-      import("./variants/twin-kings/online/ui.mjs?v=r2"),
-      import("./variants/twin-kings/offline-controller.mjs?v=r2")
+      import("./variants/twin-kings/online/ui.mjs?v=r2-final"),
+      import("./variants/twin-kings/offline-controller.mjs?v=r2-final")
     ]);
     const config = onlineModule.getConfig(window.IChessTwinOnlineConfig);
     if (!config) { reportVariant("load"); return; }
@@ -8179,6 +8189,8 @@ document.addEventListener("DOMContentLoaded", function () {
     twinOnlineUi = onlineModule.createOnlineUI({
       config,
       language: () => language,
+      isFlipped: () => twinKingsActive ? twinKingsUi.isFlipped() : undefined,
+      formatClock: formatOnlineClockTime,
       canEnter: () => !variantBlockedByOnline() && !variantLoading,
       onConnect(online, { snapshot, boardGame }) {
         clearTimeout(mainGameSaveTimer);
@@ -8282,7 +8294,7 @@ document.addEventListener("DOMContentLoaded", function () {
     variantLoading = true;
     updateModeControls();
     try {
-      const module = await import("./variants/twin-kings/offline-controller.mjs?v=r2");
+      const module = await import("./variants/twin-kings/offline-controller.mjs?v=r2-final");
       if (request !== variantRequest) return;
       if (variantBlockedByOnline()) {
         reportVariant("online");
@@ -9979,14 +9991,12 @@ document.addEventListener("DOMContentLoaded", function () {
     scheduleSaveMainGameSession();
   }
 
-  function calculateMaterialAdvantage() {
+  function calculateMaterialAdvantage(boardState = game.board()) {
     const totals = { w: 0, b: 0 };
     const counts = {
       w: { p: 0, n: 0, b: 0, r: 0, q: 0 },
       b: { p: 0, n: 0, b: 0, r: 0, q: 0 }
     };
-    const boardState = game.board();
-
     boardState.forEach(function (row) {
       row.forEach(function (piece) {
         if (piece) {
@@ -10103,11 +10113,11 @@ document.addEventListener("DOMContentLoaded", function () {
     return wrapper;
   }
 
-  function appendMaterialLine(text) {
+  function appendMaterialLine(target, text) {
     const line = document.createElement("div");
     line.className = "material-advantage__line";
     line.textContent = text;
-    materialAdvantageValue.appendChild(line);
+    target.appendChild(line);
   }
 
   function appendMaterialPieceAssets(container, colorKey, pieceTypes) {
@@ -10215,7 +10225,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   }
 
-  function appendMaterialRow(sideLabel, scoreText, pieceTypes, colorKey) {
+  function appendMaterialRow(target, sideLabel, scoreText, pieceTypes, colorKey) {
     const row = document.createElement("div");
     const side = document.createElement("span");
     const score = document.createElement("span");
@@ -10233,44 +10243,46 @@ document.addEventListener("DOMContentLoaded", function () {
     row.appendChild(side);
     row.appendChild(score);
     row.appendChild(detail);
-    materialAdvantageValue.appendChild(row);
+    target.appendChild(row);
   }
 
   function updateMaterialAdvantage() {
     if (!materialAdvantageValue) {
       return;
     }
+    renderMaterialAdvantage(materialAdvantageValue, calculateMaterialAdvantage());
+    updateEmbedMaterialStrip();
+  }
 
-    const material = calculateMaterialAdvantage();
+  function renderMaterialAdvantage(target, material, showBalance = false) {
     const diff = material.diff;
     const whitePieces = material.whiteAdvantagePieces || [];
     const blackPieces = material.blackAdvantagePieces || [];
-    materialAdvantageValue.innerHTML = "";
+    target.replaceChildren();
 
     if (diff > 0) {
-      appendMaterialRow(t("white"), "+" + diff, whitePieces, "white");
+      appendMaterialRow(target, t("white"), "+" + diff, whitePieces, "white");
       if (blackPieces.length) {
-        appendMaterialRow(t("black"), "-" + diff, blackPieces, "black");
+        appendMaterialRow(target, t("black"), "-" + diff, blackPieces, "black");
       }
     } else if (diff < 0) {
-      appendMaterialRow(t("black"), "+" + Math.abs(diff), blackPieces, "black");
+      appendMaterialRow(target, t("black"), "+" + Math.abs(diff), blackPieces, "black");
       if (whitePieces.length) {
-        appendMaterialRow(t("white"), String(diff), whitePieces, "white");
+        appendMaterialRow(target, t("white"), String(diff), whitePieces, "white");
       }
     } else {
-      if (whitePieces.length || blackPieces.length) {
+      if (!showBalance && (whitePieces.length || blackPieces.length)) {
         if (whitePieces.length) {
-          appendMaterialRow(t("white"), "0", whitePieces, "white");
+          appendMaterialRow(target, t("white"), "0", whitePieces, "white");
         }
         if (blackPieces.length) {
-          appendMaterialRow(t("black"), "0", blackPieces, "black");
+          appendMaterialRow(target, t("black"), "0", blackPieces, "black");
         }
       } else {
-        appendMaterialLine(t("materialEqual"));
+        appendMaterialLine(target, t("materialEqual"));
       }
     }
 
-    updateEmbedMaterialStrip();
   }
 
   function renderMoveHistory() {
@@ -10359,12 +10371,13 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function copyMoveHistoryToClipboard() {
-    const text = buildMoveHistoryCopyText();
+    const button = twinKingsActive ? twinKingsCopyHistoryButton : copyHistoryButton;
+    const text = twinKingsActive ? twinKingsUi.copyMoves() : buildMoveHistoryCopyText();
     const onSuccess = function () {
-      if (copyHistoryButton) {
-        copyHistoryButton.textContent = "✓";
+      if (button) {
+        button.textContent = "✓";
         setTimeout(function () {
-          copyHistoryButton.textContent = "📋";
+          button.textContent = "📋";
         }, 1000);
       }
       showTemporaryStatus("copyMovesSuccess", {}, 1200);
@@ -11267,6 +11280,7 @@ document.addEventListener("DOMContentLoaded", function () {
   if (copyHistoryButton) {
     copyHistoryButton.addEventListener("click", copyMoveHistoryToClipboard);
   }
+  twinKingsCopyHistoryButton.addEventListener("click", copyMoveHistoryToClipboard);
 
   if (gameHistoryButton) {
     gameHistoryButton.addEventListener("click", openGameHistoryModal);
@@ -11553,7 +11567,7 @@ document.addEventListener("DOMContentLoaded", function () {
     updateModeControls();
     const request = ++variantRequest;
     try {
-      const module = await import("./variants/twin-kings/offline-controller.mjs?v=r2");
+      const module = await import("./variants/twin-kings/offline-controller.mjs?v=r2-final");
       if (request !== variantRequest) return;
       const session = module.restoreSession(localStorage);
       if (session) {

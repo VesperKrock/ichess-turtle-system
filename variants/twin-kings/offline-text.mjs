@@ -1,8 +1,9 @@
 const text = {
   en: {
     board: "Twin Kings board",
-    moves: "Twin Kings moves",
+    moves: "Match record",
     history: "Twin Kings history",
+    saved: "View saved games",
     empty: "No completed games yet.",
     promotion: "Choose a promotion",
     cancel: "Cancel",
@@ -34,8 +35,9 @@ const text = {
   },
   vi: {
     board: "Bàn Song Vương",
-    moves: "Biên bản Song Vương",
+    moves: "Biên bản trận đấu",
     history: "Lịch sử Song Vương",
+    saved: "Xem các ván đã lưu",
     empty: "Chưa có ván hoàn tất.",
     promotion: "Chọn quân phong cấp",
     cancel: "Hủy",
@@ -80,13 +82,33 @@ export function notation(move, status, copy) {
   return copy[move.piece] + " " + move.from + capture + move.to + captured + promotion + marker;
 }
 
-export function compactNotation(move, status, locale) {
-  const symbols = locale === "VI" ? { k: "V", r: "X", b: "T", n: "M", p: "" } :
-    { k: "K", r: "R", b: "B", n: "N", p: "" };
-  const marker = status.reason === "double-king-checkmate" ? "##" :
+const PIECE_SYMBOLS = {
+  VI: { k: "V", r: "X", b: "T", n: "M", p: "" },
+  EN: { k: "K", r: "R", b: "B", n: "N", p: "" }
+};
+
+export function sourceQualifier(move, legalMoves) {
+  if (move.piece === "p") return move.captured ? move.from[0] : "";
+  const others = legalMoves.filter(other => other.from !== move.from && other.piece === move.piece && other.to === move.to);
+  if (!others.length) return "";
+  if (others.every(other => other.from[0] !== move.from[0])) return move.from[0];
+  if (others.every(other => other.from[1] !== move.from[1])) return move.from[1];
+  return move.from;
+}
+
+export function notationStem(move, qualifier, locale) {
+  const symbols = PIECE_SYMBOLS[locale];
+  return symbols[move.piece] + qualifier + (move.captured ? "x" : "") + move.to +
+    (move.promotion ? "=" + symbols[move.promotion] : "");
+}
+
+export function checkMarker(status) {
+  return status.reason === "double-king-checkmate" ? "##" :
     status.reason === "checkmate" ? "#" : "+".repeat(status.checkedKings.length);
-  return symbols[move.piece] + move.from + (move.captured ? "x" : "–") + move.to +
-    (move.promotion ? "=" + symbols[move.promotion] : "") + marker;
+}
+
+export function compactNotation(move, qualifier, status, locale) {
+  return notationStem(move, qualifier, locale) + checkMarker(status);
 }
 
 export function resultText(status, copy) {
