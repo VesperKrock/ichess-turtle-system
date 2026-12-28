@@ -8079,7 +8079,7 @@ document.addEventListener("DOMContentLoaded", function () {
     variantLoading = true;
     updateModeControls();
     try {
-      const module = await import("./variants/four-player/live.mjs?v=4pc-layout");
+      const module = await import("./variants/four-player/live.mjs?v=4pc-timeout-label");
       if (request !== variantRequest || variantBlockedByOnline()) return false;
       if (twinKingsActive) deactivateTwinKings(true);
       else if (!resume && !isOnlineMode()) saveMainGameSession();

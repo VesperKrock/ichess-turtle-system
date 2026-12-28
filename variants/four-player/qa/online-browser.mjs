@@ -194,6 +194,8 @@ try {
     await waitText(page,"Thắng");
     assert.equal((await apiCall(await tokenFor(page),{op:"sync",code})).body.seat,index);
   }
+  assert.equal(await mount(pages[2]).locator("#fp-moves").getByText("Hết giờ",{exact:true}).count(),1);
+  assert.doesNotMatch(await mount(pages[2]).locator("#fp-moves").textContent(),/undefined/);
   await replay(pages[0],"FFA",ended);
   const stale = await apiCall(await tokenFor(pages[0]),{op:"move",code,revision:state.revision-1,matchId:match.id,
     id:crypto.randomUUID(),move:{from:"i2",to:"i3"}});

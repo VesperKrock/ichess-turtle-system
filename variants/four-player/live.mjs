@@ -160,7 +160,8 @@ export function openFourPlayer(host, callbacks, resume = false) {
         button.type = "button";
         if (slot) {
           const [from,to] = label.split("-");
-          button.append(from+"-",node("wbr"),to);
+          if (to === undefined) button.textContent = label;
+          else button.append(from+"-",node("wbr"),to);
           button.dataset.reviewPly = slot.ply;
           button.title = label;
         } else {

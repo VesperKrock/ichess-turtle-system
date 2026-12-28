@@ -4,7 +4,8 @@ import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { SESSION_KEY } from "../record.mjs";
+import { defaultPlayers, SESSION_KEY, sessionData } from "../record.mjs";
+import { FourPlayerGame } from "../engine.mjs";
 
 const site="https://vesperkrock.github.io/ichess-turtle-system/";
 const commit=process.argv[2];
@@ -132,9 +133,36 @@ try {
   await mobile.locator("#board .square").first().waitFor();
   await select(mobile,"twin-kings");
   await mobile.locator("#twinKingsBoard [data-square=e2]").waitFor();
+
+  const ffa=new FourPlayerGame("FFA");
+  const plies=[
+    "i2-i4","b9-d9","f13-f11","m6-k6",{timeout:0,from:"h1",to:"i2"},
+    "b10-d10","g13-g11","m5-k5","i2-i3",{timeout:1,from:"a8",to:"b9"},{timeout:2}
+  ];
+  for (const ply of plies) {
+    if (typeof ply!=="string") assert.ok(ffa.timeout(ply));
+    else {
+      const [from,to]=ply.split("-");
+      assert.ok(ffa.play({from,to}));
+    }
+  }
+  assert.deepEqual(ffa.state.points,[0,0,0,60]);
+  const terminal=observe(await browser.newPage({viewport:{width:1440,height:900}}));
+  await terminal.addInitScript(({key,data})=>{
+    localStorage.setItem(key,JSON.stringify(data));
+    localStorage.setItem("ichessVariants.four-player.active.v1","1");
+  },{key:SESSION_KEY,data:sessionData({id:crypto.randomUUID(),rotation:0,players:defaultPlayers(),game:ffa})});
+  await terminal.goto(site);
+  await root(terminal).locator("#fp-moves").getByText("Hết giờ",{exact:true}).waitFor();
+  assert.doesNotMatch(await root(terminal).locator("#fp-moves").textContent(),/undefined/);
+  await screenshot(terminal,"production-pages-timeout-label-fixture-1440x900");
+  await action(terminal,"language").click();
+  await root(terminal).locator("#fp-moves").getByText("Timeout",{exact:true}).waitFor();
+  await terminal.close();
   assert.deepEqual([...errors],[]);
   const result={commit,chrome:browser.version(),footer:"Phiên bản V3",assetChecks,themes,
     tabletBoardWidth:width,localBot:true,annotation:true,focusF5:true,replayF5:true,languages:["vi","en"],
+    timeoutLabelFixture:{plies:ffa.ply,noCoordinatesForLastTimeout:true,vi:"Hết giờ",en:"Timeout"},
     mobile:{fourPlayerRestricted:true,standardBoard:true,twinKingsBoard:true},
     consoleErrors:[...errors],optionalFilesFromBaseline:[...optional]};
   await writeFile(join(out,"pages-assets.json"),JSON.stringify(result,null,2)+"\n");
