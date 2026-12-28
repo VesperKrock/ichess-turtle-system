@@ -5,9 +5,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { serveGameplay } from "./serve-gameplay.mjs";
 import { historicalTeams } from "../tests/rule-fixtures.mjs";
 import { decodeRecord } from "../record.mjs";
+import { ONLINE_SEAT_KEY } from "../online/client.mjs";
 
 const mode=process.argv[2];
-if (!["staged","deployed"].includes(mode)) throw new Error("Choose staged or deployed Production QA explicitly");
+if (!["staged","deployed","deployed-final"].includes(mode)) throw new Error("Choose staged, deployed or deployed-final Production QA explicitly");
 const site="https://vesperkrock.github.io/ichess-turtle-system/";
 const edge="https://wbdegnlpcetjugkqaszn.supabase.co/functions/v1/four-player-online";
 const env=process.env.PLAYWRIGHT_MODULE;
@@ -86,10 +87,11 @@ async function start(pages,rules) {
   await Promise.all(pages.map(page=>table(page,"ready").click()));
   await Promise.all(pages.map(page=>root(page).locator(".seat-clock").first().waitFor()));
   assert.equal(await pop(owner).isVisible(),false);
+  return code;
 }
-async function play(pages,pairs) {
+async function play(pages,pairs,firstSeat = 0) {
   for (const [index,pair] of pairs.entries()) {
-    const seat=index%4;
+    const seat=(firstSeat+index)%4;
     const page=pages[seat];
     const color=["red","blue","yellow","green"][seat];
     await root(page).locator(".seat.active[data-seat="+color+"]").waitFor();
@@ -101,26 +103,109 @@ async function play(pages,pairs) {
     timings.push(performance.now()-started);
   }
 }
+async function snapshot(page,code) {
+  return page.evaluate(async ({endpoint,key,code})=>{
+    const seat=JSON.parse(localStorage.getItem(key));
+    if (seat?.code!==code) throw new Error("Lost or changed QA room");
+    const response=await fetch(endpoint,{
+      method:"POST",headers:{"Content-Type":"application/json",apikey:window.IChessFourPlayerOnlineConfig.publishableKey},
+      body:JSON.stringify({op:"sync",token:seat.token,code})
+    });
+    if (!response.ok) throw new Error("QA room sync failed "+response.status);
+    return response.json();
+  },{endpoint:edge,key:ONLINE_SEAT_KEY,code});
+}
+async function ffaFinal({contexts,pages},code) {
+  const [red,blue,yellow,green]=pages;
+  const initial=await snapshot(red,code);
+  const start=Date.now();
+  await contexts[0].setOffline(true);
+  console.log("FFA four deployed contexts have opened the QA game; waiting for Red's real 3+2 clock.");
+  await root(blue).locator(".seat[data-seat=red]").filter({hasText:"Vua tự đi"}).waitFor({timeout:215000});
+  const first=await snapshot(blue,code);
+  assert.equal(first.match.id,initial.match.id);
+  assert.equal(first.match.actions[4].timeout,0);
+  assert.ok(first.match.actions[4].from && first.match.actions[4].to);
+  assert.equal(first.match.remaining[0],0);
+  await contexts[0].setOffline(false);
+  await red.reload();
+  await root(red).locator(".seat[data-seat=red]").filter({hasText:"Vua tự đi"}).waitFor();
+  assert.equal((await snapshot(red,code)).seat,0);
+  await red.screenshot({path:join(out,"screenshots","production-deployed-ffa-walking-king-1440x900.png")});
+
+  await play(pages,["b10-d10","g13-g11","m5-k5"],1);
+  await root(green).locator(".seat.active[data-seat=blue]").waitFor();
+  const second=await snapshot(green,code);
+  assert.equal(second.match.ply,9);
+  assert.equal(second.match.actions[8].timeout,undefined);
+  assert.ok(second.match.actions[8].from && second.match.actions[8].to);
+  assert.equal(second.match.turn,1);
+  console.log("FFA Red reconnected in the same seat and its king moved again. Waiting for Blue and Yellow's clocks.");
+  await Promise.all([0,1,2].map(index=>contexts[index].setOffline(true)));
+  await root(green).locator(".seat[data-seat=blue]").filter({hasText:"Vua tự đi"}).waitFor({timeout:215000});
+  await root(green).locator("#fp-turn").filter({hasText:"Đã loại ba ghế"}).waitFor({timeout:215000});
+  const terminal=await snapshot(green,code);
+  assert.equal(terminal.match.id,initial.match.id);
+  assert.equal(terminal.match.ply,11);
+  assert.equal(terminal.match.result.reason,"lastStanding");
+  assert.deepEqual(terminal.match.result.winners,[3]);
+
+  await Promise.all([0,1,2].map(index=>contexts[index].setOffline(false)));
+  await Promise.all(pages.map(page=>page.reload()));
+  await Promise.all(pages.map(page=>root(page).locator("#fp-turn").filter({hasText:"Đã loại ba ghế"}).waitFor()));
+  const resumed=await Promise.all(pages.map(page=>snapshot(page,code)));
+  for (const [index,view] of resumed.entries()) {
+    assert.equal(view.seat,index);
+    assert.equal(view.revision,terminal.revision);
+    assert.deepEqual(view.match,terminal.match);
+  }
+  await button(yellow,"copy").click();
+  const copied=await yellow.evaluate(()=>navigator.clipboard.readText());
+  const {game}=decodeRecord(copied);
+  assert.deepEqual(game.state.result,terminal.match.result);
+  assert.deepEqual(game.state.points,[0,0,0,60]);
+  const ledger=game.state.ledger;
+  assert.equal(new Set(ledger.map(entry=>entry.id)).size,ledger.length);
+  assert.equal(new Set(ledger.map(entry=>entry.subject)).size,3);
+  assert.ok(ledger.every(entry=>entry.reason==="remainingKing" && entry.seat===3 && entry.delta===20));
+  assert.ok(game.frame(5).state.board.every(piece=>!piece || piece.seat!==0 || piece.kind==="k" || piece.dead));
+  await yellow.screenshot({path:join(out,"screenshots","production-deployed-ffa-result-1024x768.png")});
+  return {plies:game.ply,result:game.state.result.reason,points:game.state.points,
+    ledger:ledger.map(({id,seat,delta,reason})=>({id,seat,delta,reason})),
+    timeoutSeats:terminal.match.actions.filter(action=>action.timeout!==undefined).map(action=>action.timeout),
+    automaticKingMoves:2,reconnectedSeats:resumed.map(view=>view.seat),sameTerminalRevision:true,
+    wallSeconds:Math.round((Date.now()-start)/1000)};
+}
 try {
-  for (const rules of (mode==="staged" ? ["FFA","Teams"] : ["FFA"])) {
+  const variants=mode==="staged" ? ["FFA","Teams"] : mode==="deployed-final" ?
+    [process.argv[3] ?? "FFA"] : ["FFA"];
+  if (!variants.every(rules=>["FFA","Teams"].includes(rules))) throw new Error("Choose FFA or Teams");
+  for (const rules of variants) {
     const {contexts,pages}=await players();
-    await start(pages,rules);
+    const code=await start(pages,rules);
     const pairs=rules==="Teams" ? historicalTeams.flatMap(round=>round.split(" ")) : setup;
     await play(pages,pairs);
+    const terminal=mode==="deployed-final" && rules==="FFA" ? await ffaFinal({contexts,pages},code) : null;
     await pages[2].reload();
     await root(pages[2]).locator(".seat-clock").first().waitFor();
     await root(pages[2]).locator("#fp-moves").getByText(pairs.at(-1),{exact:true}).last().waitFor();
     await button(pages[2],"copy").click();
     const record=await pages[2].evaluate(()=>navigator.clipboard.readText());
     const decoded=decodeRecord(record);
-    assert.equal(decoded.game.ply,pairs.length);
+    assert.equal(decoded.game.ply,terminal?.plies ?? pairs.length);
     if (rules==="Teams") assert.equal(decoded.game.state.result.reason,"checkmate");
     await pages[2].screenshot({path:join(out,"screenshots","production-"+mode+"-"+rules.toLowerCase()+"-1024x768.png")});
     const [review]=await Promise.all([pages[0].waitForEvent("popup"),button(pages[0],"review").click()]);
     if (staging) await review.waitForLoadState();
     await review.locator(".four-player-review .replay-board .fp-tile").first().waitFor();
+    if (terminal) {
+      await review.locator(".move-row--four").getByText("Hết giờ",{exact:false}).first().waitFor();
+      await review.reload();
+      await review.locator(".move-row--four").getByText("Hết giờ",{exact:false}).first().waitFor();
+      await review.screenshot({path:join(out,"screenshots","production-deployed-ffa-replay-1440x900.png")});
+    }
     await review.close();
-    results.push({rules,contexts:4,plies:decoded.game.ply,result:decoded.game.state.result?.reason ?? "inProgress",f5:true,replay:true});
+    results.push({rules,contexts:4,plies:decoded.game.ply,result:decoded.game.state.result?.reason ?? "inProgress",f5:true,replay:true,...terminal});
     await Promise.all(contexts.map(context=>context.close()));
   }
   assert.ok(liveCalls>=16);
@@ -129,10 +214,11 @@ try {
   timings.sort((a,b)=>a-b);
   const statistics={mode,edge,chrome:browser.version(),results,liveCalls,failedCalls,
     p95ActorMs:timings[Math.ceil(timings.length*.95)-1]};
-  await writeFile(join(out,"production-"+mode+".json"),JSON.stringify(statistics,null,2)+"\n");
+  const file=mode==="deployed-final" ? mode+"-"+variants[0].toLowerCase() : mode;
+  await writeFile(join(out,"production-"+file+".json"),JSON.stringify(statistics,null,2)+"\n");
   console.log(JSON.stringify(statistics));
 } catch (error) {
-  await writeFile(join(out,"production-"+mode+"-diagnostics.json"),JSON.stringify({mode,traffic,errors,failedCalls},null,2)+"\n");
+  await writeFile(join(out,"production-"+mode+"-"+(process.argv[3] ?? "qa")+"-diagnostics.json"),JSON.stringify({mode,traffic,errors,failedCalls},null,2)+"\n");
   throw error;
 } finally {
   await browser.close();

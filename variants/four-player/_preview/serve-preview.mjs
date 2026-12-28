@@ -6,6 +6,7 @@ const artwork = new URL("../../../assets/pieces/ichess/png/", preview);
 const files = new Map([
   ["/", [new URL("index.html", preview), "text/html; charset=utf-8"]],
   ["/preview.css", [new URL("preview.css", preview), "text/css"]],
+  ["/layout.css", [new URL("../layout.css", preview), "text/css"]],
   ["/preview.js", [new URL("preview.js", preview), "text/javascript"]]
 ]);
 for (const kind of ["pawn", "knight", "bishop", "rook", "queen", "king"]) {

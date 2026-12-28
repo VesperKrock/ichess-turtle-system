@@ -73,7 +73,7 @@ const markup = '<div class="four-shell"><div class="app">' +
 export function openFourPlayer(host, callbacks, resume = false) {
   const root = host.shadowRoot ?? host.attachShadow({mode:"open"});
   root.innerHTML = markup;
-  for (const resource of ["./_preview/preview.css","./presentation.css","./live.css"]) {
+  for (const resource of ["./layout.css","./presentation.css","./live.css"]) {
     const style = node("link");
     style.rel = "stylesheet";
     style.href = new URL(resource, import.meta.url).href;
