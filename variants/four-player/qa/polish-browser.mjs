@@ -61,7 +61,9 @@ async function showReplay(page) {
 async function local() {
   const {context,page}=await open();
   await enter(page);
+  await root(page).locator("#fp-name-0").fill("QA Red");
   await root(page).locator("#fp-setup-form button[type=submit]").click();
+  assert.match(await root(page).locator("#fp-turn").textContent(),/^Lượt Đỏ · Vòng 1/);
   const start=await point(page,"h2"),end=await point(page,"h4");
   const icon=await tile(page,"h2").locator(".fp-piece").boundingBox();
   await page.mouse.move(...start);

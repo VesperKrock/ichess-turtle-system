@@ -119,7 +119,8 @@ try {
   await tile(tablet,"h4").waitFor();
   const width=(await board(tablet).boundingBox()).width;
   assert.ok(width>=500);
-  assert.ok(await tablet.evaluate(()=>document.documentElement.scrollHeight<=innerHeight+1));
+  await tablet.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth+1 &&
+    document.documentElement.scrollHeight<=innerHeight+1, null, {timeout:5000});
   await screenshot(tablet,"production-pages-local-1024x768");
   await tabletContext.close();
 

@@ -251,7 +251,7 @@ export function openFourPlayer(host, callbacks, resume = false) {
     renderSeats();
     renderRecord();
     const {result,turn,round} = state;
-    let status = copy("turn") + " " + seatName(turn) + " · " + copy("round") + " " + round;
+    let status = copy("turn") + " " + seatLabels(language)[turn] + " · " + copy("round") + " " + round;
     if (checkingPieces(state,turn).length && !result) status += " · " + copy("check");
     if (pending) status += " · " + copy("thinking");
     if (result) {
