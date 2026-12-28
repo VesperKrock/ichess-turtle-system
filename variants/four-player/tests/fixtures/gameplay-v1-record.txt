@@ -1,0 +1,9 @@
+[Variant "4PC"]
+[Format "iChess-4PC/1"]
+[Rules "FFA"]
+[RulesVersion "ichess-4pc-offline/1"]
+[Setup "modern"]
+[Players [{"name":"Người Đỏ","type":"human"},{"name":"","type":"bot"},{"name":"","type":"human"},{"name":"","type":"bot"}]]
+[Notes {"3":{"grade":"!?","comment":"Ghi chú từ Gameplay\nGiữ dòng thứ hai."}}]
+
+1. R:h2-h4 B:b7-d7 Y:h13-h11 G:m8-k8

@@ -500,6 +500,89 @@ button:disabled {
   align-items: center;
 }
 
+.four-player-review .replay-layout {
+  grid-template-columns: clamp(175px, 20vw, 290px) minmax(0, 1fr) clamp(214px, 24vw, 335px);
+}
+
+.four-player-review .board-wrap {
+  display: block;
+  width: min(100%, calc(100dvh - 165px));
+  height: auto;
+  aspect-ratio: 1;
+  flex: none;
+  container-type: inline-size;
+}
+
+.four-player-review #rankCoordinates,
+.four-player-review #fileCoordinates,
+.four-player-review .input-panel-content label:has(#inputNotationSelect),
+.four-player-review .input-panel-content label:has(#outputNotationSelect) {
+  display: none;
+}
+
+.four-player-review #inputCollapseButton {
+  display: inline-flex;
+  white-space: normal;
+}
+
+.four-player-review .input-panel-header {
+  flex-wrap: wrap;
+}
+
+.four-player-review .input-panel.input-collapsed .input-panel-content {
+  display: none;
+}
+
+.four-player-review .replay-board.fp-board {
+  width: 100%;
+  height: 100%;
+  grid-template: repeat(14, minmax(0, 1fr)) / repeat(14, minmax(0, 1fr));
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: visible;
+  --board-light: var(--replay-board-light);
+  --board-dark: var(--replay-board-dark);
+}
+
+.four-player-review .move-row--four {
+  grid-template-columns: 23px repeat(4, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.four-player-review .move-row--four:first-child {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel-bg);
+  padding-block: 4px;
+}
+
+.four-player-review .move-row--four .move-chip {
+  padding: 3px 1px;
+  font-size: clamp(9px, .89vw, 12px);
+  border-radius: 5px;
+  gap: 2px;
+  flex-wrap: wrap;
+  white-space: normal;
+}
+
+.four-player-review .move-row--four .move-chip__san {
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+
+.four-player-review .move-row--four > .move-number { font-size: 11px; }
+.four-player-review .move-row--four > [data-seat="0"] { color: #f28490; }
+.four-player-review .move-row--four > [data-seat="1"] { color: #80b3ff; }
+.four-player-review .move-row--four > [data-seat="2"] { color: #f1cc6b; }
+.four-player-review .move-row--four > [data-seat="3"] { color: #78d8a0; }
+
+@media (max-width: 860px) {
+  .four-player-review .replay-layout { grid-template-columns: minmax(0, 1fr); }
+  .four-player-review .board-wrap { width: min(100%, 680px); }
+}
+
 .move-number {
   color: var(--muted-text);
   font-weight: bold;

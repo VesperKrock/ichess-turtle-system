@@ -318,6 +318,10 @@
   let preventAccidentalZoomInstalled = false;
   let replaySaveTimer = null;
   let twinReview;
+  let fourReview;
+  let fourInputPreview;
+  const fourLocal = () => root.IChessFourPlayerRelease ||
+    ["localhost", "127.0.0.1", "[::1]"].includes(root.location.hostname);
   let twinInputPreview;
   let isRestoringReplaySession = false;
   let replayAnnotationStartSquare = null;
@@ -425,6 +429,13 @@
       return;
     }
     try {
+      if (state.four) {
+        root.sessionStorage.setItem(fourReview.REVIEW_KEY, JSON.stringify({
+          text: formatFourInput(), ply: state.currentPlyIndex, rotation: state.four.rotation,
+          language: state.language, boardTheme: state.boardTheme, isInputCollapsed: state.isInputCollapsed
+        }));
+        return;
+      }
       if (state.twin) {
         const snapshot = {
           text: twinReview.encodeReview(state.twin.data, state.parsedMoves),
@@ -691,6 +702,7 @@
   function toggleReplayLanguage() {
     state.language = state.language === "vi" ? "en" : "vi";
     updateReplayLanguageUI();
+    if (state.four) renderAll();
     scheduleSaveReplaySession();
   }
 
@@ -1256,7 +1268,8 @@
     const nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % BOARD_THEME_ORDER.length;
     state.boardTheme = BOARD_THEME_ORDER[nextIndex];
     applyBoardTheme();
-    renderReplayBoardAnnotations();
+    if (state.four) renderBoard();
+    else renderReplayBoardAnnotations();
     scheduleSaveReplaySession();
   }
 
@@ -1391,6 +1404,7 @@
   }
 
   function getReplaySquareFromPointerEvent(event) {
+    if (state.four) return null;
     const board = document.getElementById("replayBoard");
     if (!board) {
       return null;
@@ -1532,6 +1546,15 @@
       return;
     }
 
+    if (state.four) {
+      fourReview.renderReviewBoard(board, state.four, state.currentPlyIndex, state.boardTheme, state.language);
+      const last = state.parsedMoves[state.currentPlyIndex - 1];
+      const square = last && board.querySelector('[data-square="' + last.to + '"]');
+      if (square) renderBoardAnnotationBadge(square, last);
+      return;
+    }
+    board.classList.remove("fp-board");
+
     const game = buildGameToPly(state.currentPlyIndex);
     const lastMove = state.currentPlyIndex > 0 ? state.parsedMoves[state.currentPlyIndex - 1] : null;
     board.innerHTML = "";
@@ -1570,6 +1593,7 @@
   }
 
   function formatReviewMove(move) {
+    if (state.four) return state.language === "vi" ? move.sanVi : move.sanEn;
     return state.twin && state.outputLocale === "VI" ? move.sanVi : formatSan(move.sanEn, state.outputLocale);
   }
 
@@ -1595,6 +1619,7 @@
     const san = document.createElement("span");
     san.className = "move-chip__san";
     san.textContent = formatReviewMove(move);
+    if (state.four) chip.title = san.textContent;
     chip.appendChild(san);
 
     if (move.annotation) {
@@ -1633,6 +1658,30 @@
     }
 
     list.innerHTML = "";
+    if (state.four) {
+      const header = document.createElement("div");
+      header.className = "move-row move-row--four";
+      header.appendChild(document.createElement("span"));
+      fourReview.seatAbbreviations(state.language).forEach(function (label, seat) {
+        const item = document.createElement("span");
+        item.className = "move-number";
+        item.dataset.seat = seat;
+        item.textContent = label;
+        header.appendChild(item);
+      });
+      list.appendChild(header);
+      for (const [round, slots] of fourReview.moveRows(state.parsedMoves)) {
+        const row = document.createElement("div");
+        row.className = "move-row move-row--four";
+        const number = document.createElement("span");
+        number.className = "move-number";
+        number.textContent = round + ".";
+        row.appendChild(number);
+        row.append(...slots.map(slot => buildMoveChip(slot?.move, slot?.ply ?? 0)));
+        list.appendChild(row);
+      }
+      return;
+    }
     const start = state.twin && state.parsedMoves[0]?.color === "b" ? -1 : 0;
     for (let index = start; index < state.parsedMoves.length; index += 2) {
       const row = document.createElement("div");
@@ -1669,7 +1718,7 @@
     const replayStatus = document.getElementById("replayStatus");
     const annotationStatus = document.getElementById("annotationStatus");
     const currentMove = state.currentPlyIndex > 0 ? state.parsedMoves[state.currentPlyIndex - 1] : null;
-    const currentGame = buildGameToPly(state.currentPlyIndex);
+    const currentGame = state.four ? null : buildGameToPly(state.currentPlyIndex);
 
     if (replayStatus) {
       replayStatus.textContent = "";
@@ -1689,8 +1738,13 @@
         statusLabel.textContent = twinText("Song Vương", "Twin Kings") + " · " + statusText +
           (currentGame.result ? " · " + currentGame.result : "");
       }
+      if (state.four) {
+        const frame = state.four.game.frame(state.currentPlyIndex).state;
+        statusLabel.textContent = "4PC · " + frame.ruleset + " · " + statusText +
+          (frame.ruleset === "FFA" ? " · " + frame.points.join(" / ") : "");
+      }
       replayStatus.appendChild(statusLabel);
-      if (!state.twin) replayStatus.appendChild(createReplayMaterialNode(currentGame));
+      if (!state.twin && !state.four) replayStatus.appendChild(createReplayMaterialNode(currentGame));
     }
 
     if (annotationStatus) {
@@ -1818,6 +1872,14 @@
   }
 
   function refreshTwinInput(force = false) {
+    if (state.four) {
+      const input = document.getElementById("notationInput");
+      if (force || input.value === fourInputPreview) {
+        fourInputPreview = formatFourInput();
+        if (input.value !== fourInputPreview) input.value = fourInputPreview;
+      }
+      return;
+    }
     if (!state.twin) return;
     const input = document.getElementById("notationInput");
     if (!force && input.value !== twinInputPreview) return;
@@ -1827,6 +1889,7 @@
 
   function installTwinReview(text, options = {}) {
     const review = twinReview.decodeReview(text, root.localStorage, options.gameId);
+    exitFourReview();
     clearReplayBoardAnnotations();
     state.twin = review;
     state.parsedMoves = review.moves;
@@ -1891,12 +1954,80 @@
     setTwinLocation(false);
   }
 
+  function formatFourInput(comments = true) {
+    return fourReview.encodeRecord(state.four.game, state.four.players, state.parsedMoves, comments);
+  }
+
+  function exitFourReview() {
+    if (!state.four) return;
+    state.four = null;
+    fourInputPreview = undefined;
+    document.body.classList.remove("four-player-review");
+    const url = new URL(root.location.href);
+    if (url.searchParams.get("variant") === "four-player") url.searchParams.delete("variant");
+    root.history.replaceState(null, "", url);
+  }
+
+  function installFourReview(text, options = {}) {
+    const review = fourReview.decodeRecord(text);
+    exitTwinReview();
+    clearReplayBoardAnnotations();
+    state.four = { ...review, rotation: Number.isInteger(options.rotation) && options.rotation >= 0 &&
+      options.rotation < 4 ? options.rotation : 0 };
+    state.parsedMoves = review.parsed;
+    state.currentPlyIndex = Math.max(0, Math.min(review.parsed.length, Math.trunc(Number(options.ply)) || 0));
+    if (options.language === "vi" || options.language === "en") state.language = options.language;
+    if (Object.hasOwn(BOARD_THEMES, options.boardTheme)) state.boardTheme = options.boardTheme;
+    document.body.classList.add("four-player-review");
+    const url = new URL(root.location.href);
+    url.searchParams.set("variant", "four-player");
+    url.hash = "";
+    root.history.replaceState(null, "", url);
+    refreshTwinInput(true);
+    updateReplayLanguageUI();
+    setInputCollapsed(options.isInputCollapsed ?? true);
+    setParseStatus(twinText("Đã tải biên bản 4PC.", "Four-player record loaded."), "success");
+    renderAll();
+    saveReplaySession();
+  }
+
+  async function restoreFourReview() {
+    const id = root.location.hash.slice(1);
+    try {
+      fourReview = await import("../variants/four-player/replay-adapter.mjs");
+      if (id && !/^[a-f0-9-]{36}$/i.test(id)) throw new Error("Invalid 4PC handoff");
+      const options = JSON.parse(id ? root.localStorage.getItem(fourReview.HANDOFF_PREFIX + id) :
+        root.sessionStorage.getItem(fourReview.REVIEW_KEY));
+      if (!options || (id && Math.abs(Date.now() - options.createdAt) > 600000)) throw new Error("Missing 4PC review");
+      installFourReview(options.text, options);
+      if (id) root.localStorage.removeItem(fourReview.HANDOFF_PREFIX + id);
+    } catch {
+      renderAll();
+      setParseStatus(twinText("Chưa mở được biên bản 4PC.", "Four-player review could not be opened."), "error");
+    }
+  }
+
   function loadGameFromInput() {
     const input = document.getElementById("notationInput");
     const inputSelect = document.getElementById("inputNotationSelect");
     const outputSelect = document.getElementById("outputNotationSelect");
     const text = input ? input.value : "";
     const selectedLocale = inputSelect ? inputSelect.value : "AUTO";
+
+    if (/^\s*\[Variant\s+"4PC"\]/i.test(text)) {
+      if (!fourLocal()) {
+        setParseStatus(twinText("Replay 4PC chỉ có trong bản QA cục bộ.", "Four-player replay is available in local QA."), "error");
+        return false;
+      }
+      import("../variants/four-player/replay-adapter.mjs").then(function (module) {
+        if (input.value !== text) return;
+        fourReview = module;
+        installFourReview(text);
+      }).catch(function () {
+        setParseStatus(twinText("Biên bản 4PC sai hoặc khác phiên bản luật.", "Invalid four-player record or unsupported rules version."), "error");
+      });
+      return true;
+    }
 
     if (/^\s*(?:(?:TK|SV)[ \t]*(?:\r?\n|$)|\[Variant\s+"Twin Kings"\])/i.test(text)) {
       import("../variants/twin-kings/manual-review.mjs?v=r2-visual").then(function (module) {
@@ -1910,6 +2041,7 @@
       return true;
     }
     exitTwinReview();
+    exitFourReview();
     try {
       const parsed = parseMoveText(text, selectedLocale);
       clearReplayBoardAnnotations();
@@ -1943,7 +2075,7 @@
   }
 
   function clearInputAndGame() {
-    if (state.twin) {
+    if (state.twin || state.four) {
       clearSavedReplaySession();
       return;
     }
@@ -1980,7 +2112,10 @@
       root.clearTimeout(replaySaveTimer);
       replaySaveTimer = null;
     }
-    if (state.twin) {
+    if (state.four) {
+      try { root.sessionStorage.removeItem(fourReview.REVIEW_KEY); } catch {}
+      exitFourReview();
+    } else if (state.twin) {
       try {
         root.sessionStorage.removeItem(twinReview.REVIEW_KEY);
         root.localStorage.removeItem(twinReview.REVIEW_KEY);
@@ -2011,6 +2146,7 @@
   }
 
   function buildAnnotatedCopyText() {
+    if (state.four) return formatFourInput(false);
     if (state.twin) return formatTwinInput(false);
     const lines = [];
     for (let index = 0; index < state.parsedMoves.length; index += 2) {
@@ -2028,6 +2164,7 @@
   }
 
   function buildAnnotatedCopyTextWithComments() {
+    if (state.four) return formatFourInput();
     if (state.twin) return formatTwinInput();
     const lines = [];
     for (let index = 0; index < state.parsedMoves.length; index += 2) {
@@ -2259,7 +2396,10 @@
     renderCoordinates();
     bindEvents();
     applyBoardTheme();
-    if (new URL(root.location.href).searchParams.get("variant") === "twin-kings") {
+    const variant = new URL(root.location.href).searchParams.get("variant");
+    if (variant === "four-player" && fourLocal()) {
+      restoreFourReview();
+    } else if (variant === "twin-kings") {
       import("../variants/twin-kings/manual-review.mjs?v=r2-visual").then(function (module) {
         twinReview = module;
         restoreTwinReview();
@@ -2272,7 +2412,7 @@
       renderAll();
     }
     root.addEventListener("pagehide", function () {
-      if (state.twin) saveReplaySession();
+      if (state.twin || state.four) saveReplaySession();
     });
   }
 

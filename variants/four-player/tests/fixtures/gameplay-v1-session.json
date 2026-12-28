@@ -1,0 +1,46 @@
+{
+  "id": "e3fc0f04-4d59-4e1e-8c6d-d7e2741614dc",
+  "rotation": 2,
+  "players": [
+    {
+      "name": "Người Đỏ",
+      "type": "human"
+    },
+    {
+      "name": "",
+      "type": "bot"
+    },
+    {
+      "name": "",
+      "type": "human"
+    },
+    {
+      "name": "",
+      "type": "bot"
+    }
+  ],
+  "game": {
+    "rulesVersion": "ichess-4pc-offline/1",
+    "ruleset": "FFA",
+    "ply": 3,
+    "moves": [
+      {
+        "from": "h2",
+        "to": "h4"
+      },
+      {
+        "from": "b7",
+        "to": "d7"
+      },
+      {
+        "from": "h13",
+        "to": "h11"
+      },
+      {
+        "from": "m8",
+        "to": "k8"
+      }
+    ]
+  },
+  "updatedAt": 1798358400000
+}

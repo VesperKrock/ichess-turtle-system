@@ -17,13 +17,16 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
   <script src="supabase-config.public.js" defer></script>
   <script src="supabase-config.js" defer></script>
+  <script src="variants/four-player/online/release-config.js" defer></script>
   <script src="online-firebase.js" defer></script>
   <script src="online-supabase.js" defer></script>
-  <script src="script.js?v=r2-final" defer></script>
+  <script src="board-annotations.js" defer></script>
+  <script src="script.js?v=4pc-online" defer></script>
 </head>
 <body>
   <div id="drag-layer" aria-hidden="true"></div>
   <main>
+    <div id="fourPlayerMount" hidden></div>
     <h1 id="appTitle">Cờ Vua</h1>
     <div id="status">Đang tải...</div>
     <section class="game-layout">

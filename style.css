@@ -119,6 +119,15 @@ main {
   text-align: center;
 }
 
+body.four-player-active > main {
+  width: 100%;
+  text-align: initial;
+}
+
+body.four-player-active > main > :not(#fourPlayerMount) {
+  display: none;
+}
+
 #drag-layer {
   position: fixed;
   inset: 0;

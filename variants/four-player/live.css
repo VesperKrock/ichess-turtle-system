@@ -1,0 +1,85 @@
+:host {
+  display:block;
+  color:var(--text-color);
+  background:var(--page-bg);
+  font:14px/1.35 Arial,sans-serif;
+}
+:host([hidden]) { display:none; }
+.four-shell {
+  --page:var(--page-bg);
+  --text:var(--text-color);
+  --muted:var(--muted-text);
+  --panel:var(--panel-bg);
+  --edge:var(--panel-border);
+  --button:var(--input-bg);
+  --inset:#181818;
+  --primary:#e8bf76;
+  --primary-text:#231907;
+  --red:#f28490; --blue:#80b3ff; --yellow:#f1cc6b; --green:#78d8a0;
+  --gap:clamp(12px,1.45vw,26px);
+  color-scheme:dark;
+}
+.four-shell.light {
+  --inset:#f7f7f7;
+  --primary:#714819;
+  --primary-text:#fff7e9;
+  --red:#a5213c; --blue:#2059a8; --yellow:#785607; --green:#18633b;
+  color-scheme:light;
+}
+.four-shell .fp-board { touch-action:none; user-select:none; }
+.four-shell .fp-tile { font-size:inherit; }
+.four-shell .seat { color:var(--text); }
+.four-shell .captures .fp-piece { width:clamp(10px,2cqw,16px); filter:none; }
+.four-shell .record-columns, .four-shell .record-row { grid-template-columns:27px repeat(4,minmax(0,1fr)); gap:1px; }
+.four-shell .record-row { min-height:27px; }
+.four-shell .record-row button {
+  height:auto; min-height:27px; padding:2px 1px; white-space:normal; overflow-wrap:anywhere; line-height:1.1;
+}
+.four-shell .record-row .record-active { color:var(--primary); }
+.four-shell .score-sheet { max-height:100%; overflow:hidden; }
+.four-shell .move-history { min-height:0; }
+.four-shell .floating { position:fixed; z-index:9; transform:translate(-50%,-50%); }
+.four-shell .settings .actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.four-shell .settings .actions button { white-space:normal; }
+.four-shell .settings .active-control { border-color:var(--primary); }
+.four-shell .match-heading { white-space:normal; }
+.four-shell .turn { max-width:98%; }
+.four-shell .game-controls { margin-top:1px; }
+.four-shell .history-list { display:grid; gap:7px; max-height:40vh; overflow:auto; }
+.four-shell .history-list button { text-align:left; }
+.four-shell .promotion-options { display:flex; gap:8px; }
+.four-shell .promotion-options button { width:62px; }
+.four-shell .settings [data-action="switch"] { font-size:12px; }
+.four-shell .notice { font-size:12px; }
+.four-shell.focus [data-action="review"] { display:none; }
+@media (max-width:1120px) { .four-shell { --gap:10px; } }
+@media (max-width:900px) and (pointer:fine) {
+  .four-shell:not(.focus) .app { height:auto; min-height:100dvh; }
+  .four-shell:not(.focus) .workbench { grid-template:auto auto auto / repeat(2,minmax(0,1fr)); }
+  .four-shell:not(.focus) .review-tools { grid-area:1 / 1 / 2 / 3; }
+  .four-shell:not(.focus) .table { grid-area:2 / 1 / 3 / 3; height:min(calc(100vw + 20px),86dvh); }
+  .four-shell:not(.focus) .left-panel { grid-area:3 / 1; }
+  .four-shell:not(.focus) .right-panel { grid-area:3 / 2; }
+}
+
+.four-shell .seat-clock {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  font-size: clamp(12px,1.4vw,20px);
+}
+
+#fp-online-dialog form,
+#fp-room {
+  display: grid;
+  gap: 10px;
+}
+
+#fp-online-dialog [hidden] {
+  display: none;
+}
+
+#fp-room-roster {
+  margin: 0;
+  padding-inline-start: 1.6em;
+  line-height: 1.6;
+}

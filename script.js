@@ -60,6 +60,15 @@ document.addEventListener("DOMContentLoaded", function () {
   const twinModeSelect = document.getElementById("twinKingsModeSelect");
   const twinColorSelect = document.getElementById("twinKingsColorSelect");
   const variantNotice = document.getElementById("variantNotice");
+  const fourParams = new URLSearchParams(location.search);
+  const fourRoom = fourParams.get("4pcRoom");
+  const fourOnlineConfig = window.IChessFourPlayerOnlineConfig;
+  let fourInvite = fourOnlineConfig?.enabled && /^[0-9]{6}$/.test(fourRoom ?? "") ? fourRoom : null;
+  const fourPlayerQa = Boolean(window.IChessFourPlayerRelease || (["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) &&
+    (fourParams.get("4pc") === "1" || fourInvite)));
+  const FOUR_PLAYER_ACTIVE_KEY = "ichessVariants.four-player.active.v1";
+  let fourPlayerUi;
+  if (fourPlayerQa) variantSelect.add(new Option("Cờ vua 4 người", "four-player"));
   let twinKingsUi;
   let twinOnlineUi;
   let parseOnlineLocator;
@@ -236,7 +245,6 @@ document.addEventListener("DOMContentLoaded", function () {
   let dragGhostElement = null;
   let isDragging = false;
   let dragPointerId = null;
-  let rightClickStart = null;
   let rightClickCanceledDrag = false;
   let suppressNextClick = false;
   let temporaryStatusMessage = null;
@@ -397,8 +405,10 @@ document.addEventListener("DOMContentLoaded", function () {
   };
   const gameSoundPlayers = {};
 
-  const circles = new Set();
-  const arrows = new Set();
+  const annotations = window.IChessBoardAnnotations.create({
+    board, columns: 8,
+    positionOf: square => /^[a-h][1-8]$/.test(square) ? squareToDisplay(square) : null
+  });
 
   const pieces = {
     wp: "♙",
@@ -3456,7 +3466,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function updateModeControls() {
     const mode = modeSelect.value;
-    const variantDraft = choosingTwinKings();
+    const variantDraft = choosingTwinKings() || choosingFourPlayer();
     const showBotDifficulty = !variantDraft && mode === "bot";
     const showPlayerColor = !variantDraft && mode !== "online";
     const lockOnlineRoomControls = isInOnlineRoom();
@@ -4189,7 +4199,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function saveMainGameSession() {
-    if (twinKingsActive) return;
+    if (twinKingsActive || fourPlayerUi) return;
     if (isOnlineMode() && getOnlineBackendState()) {
       const room = getOnlineRoomSnapshot();
       if (!room || !room.positionVerified || room.moveSubmitPending) return;
@@ -4206,7 +4216,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function scheduleSaveMainGameSession(delay) {
-    if (twinKingsActive) return;
+    if (twinKingsActive || fourPlayerUi) return;
     if (isOnlineMode() && getOnlineBackendState()) {
       const room = getOnlineRoomSnapshot();
       if (!room || !room.positionVerified || room.moveSubmitPending) return;
@@ -5106,16 +5116,6 @@ document.addEventListener("DOMContentLoaded", function () {
     const fileIndex = files.indexOf(square[0]);
     const rank = Number(square[1]);
     return (fileIndex + rank) % 2 === 0 ? "light" : "dark";
-  }
-
-  function squareCenter(square) {
-    const size = board.clientWidth / 8;
-    const position = squareToDisplay(square);
-
-    return {
-      x: position.col * size + size / 2,
-      y: position.row * size + size / 2
-    };
   }
 
   function squareFromEvent(event) {
@@ -8045,6 +8045,98 @@ document.addEventListener("DOMContentLoaded", function () {
     return chessTypeSelect.value === "variants" && variantSelect.value === "twin-kings";
   }
 
+  function choosingFourPlayer() {
+    return fourPlayerQa && chessTypeSelect.value === "variants" && variantSelect.value === "four-player";
+  }
+
+  function rememberFourPlayer(active) {
+    try { localStorage.setItem(FOUR_PLAYER_ACTIVE_KEY, active ? "1" : "0"); } catch {}
+  }
+
+  function fourPlayerRemembered() {
+    try { return fourPlayerQa && localStorage.getItem(FOUR_PLAYER_ACTIVE_KEY) === "1"; } catch { return false; }
+  }
+
+  function closeFourPlayer() {
+    if (!fourPlayerUi) return;
+    fourPlayerUi.close();
+    fourPlayerUi = null;
+    rememberFourPlayer(false);
+    board.inert = false;
+    document.body.classList.remove("four-player-active");
+  }
+
+  async function startFourPlayer(resume) {
+    if (fourPlayerUi) {
+      fourPlayerUi.setup();
+      return true;
+    }
+    if (variantBlockedByOnline() || twinOnlineUi?.hasSeat() || twinOnlineUi?.entering()) {
+      reportVariant("online");
+      return false;
+    }
+    const request = ++variantRequest;
+    variantLoading = true;
+    updateModeControls();
+    try {
+      const module = await import("./variants/four-player/live.mjs");
+      if (request !== variantRequest || variantBlockedByOnline()) return false;
+      if (twinKingsActive) deactivateTwinKings(true);
+      else if (!resume && !isOnlineMode()) saveMainGameSession();
+      twinOnlineUi?.dismiss();
+      clearTimeout(mainGameSaveTimer);
+      mainGameSaveTimer = null;
+      cancelPendingBee3Move();
+      resetInteractionState();
+      currentMode = "local";
+      chessTypeSelect.value = "variants";
+      variantSelect.value = "four-player";
+      board.inert = true;
+      document.body.classList.add("four-player-active");
+      fourPlayerUi = module.openFourPlayer(document.getElementById("fourPlayerMount"), {
+        onlineConfig: fourOnlineConfig,
+        onlineInvite: fourInvite,
+        preferences: () => ({ language, theme, boardTheme, showLegalMoves: legalMovesEnabled }),
+        boardTheme: applyBoardTheme,
+        appearance() {
+          setTheme(theme === "dark" ? "light" : "dark");
+          fourPlayerUi.render();
+        },
+        language() {
+          setLanguage(language === "vi" ? "en" : "vi");
+          fourPlayerUi.render();
+        },
+        sound: playMoveSound,
+        exit() {
+          if (fourInvite) {
+            fourInvite = null;
+            const url = new URL(location.href);
+            url.searchParams.delete("4pcRoom");
+            window.history.replaceState(null,"",url);
+          }
+          closeFourPlayer();
+          chessTypeSelect.value = "standard";
+          variantSelect.value = "twin-kings";
+          updateModeControls();
+          restoreSelectedGame();
+        }
+      }, resume);
+      rememberFourPlayer(true);
+      return true;
+    } catch (error) {
+      console.warn("4PC could not start", error);
+      board.inert = false;
+      document.body.classList.remove("four-player-active");
+      reportVariant("fourLoad");
+      return false;
+    } finally {
+      if (request === variantRequest) {
+        variantLoading = false;
+        updateModeControls();
+      }
+    }
+  }
+
   function twinDraftSettings() {
     return { mode: twinModeSelect.value, playerColor: twinModeSelect.value === "bot" ? twinColorSelect.value : null };
   }
@@ -8052,10 +8144,12 @@ document.addEventListener("DOMContentLoaded", function () {
   function renderVariantSettings() {
     const vi = language === "vi";
     const draft = choosingTwinKings();
+    const fourDraft = choosingFourPlayer();
     const text = {
       load: vi ? "Chưa tải được Song Vương. Hãy thử lại." : "Twin Kings could not load. Try again.",
       restore: vi ? "Chưa khôi phục được ván Song Vương. Bản lưu vẫn còn." : "The Twin Kings game could not be restored. Your save is still available.",
       storage: vi ? "Chưa lưu được thay đổi của Song Vương." : "Twin Kings changes could not be saved.",
+      fourLoad: vi ? "Chưa mở được Cờ vua 4 người." : "Four-Player Chess could not be opened.",
       online: vi ? "Hãy kết thúc hoặc rời phòng Online trước khi đổi loại cờ." : "Finish or leave the Online room before switching chess types."
     };
     document.getElementById("chessTypeLabel").textContent = vi ? "Loại cờ" : "Chess Type";
@@ -8066,23 +8160,24 @@ document.addEventListener("DOMContentLoaded", function () {
       standard: vi ? "Cờ tiêu chuẩn" : "Standard Chess",
       variants: vi ? "Cờ biến thể" : "Chess Variants"
     });
-    updateSelectOptionText(variantSelect, { "twin-kings": vi ? "Song Vương" : "Twin Kings" });
+    updateSelectOptionText(variantSelect, { "twin-kings": vi ? "Song Vương" : "Twin Kings",
+      "four-player": vi ? "Cờ vua 4 người" : "Four-Player Chess" });
     updateSelectOptionText(twinModeSelect, {
       local: vi ? "2 người cùng máy" : "Local Multiplayer",
       bot: vi ? "Người chơi vs Bot" : "Player vs Bot",
       online: vi ? "2 người chơi Online" : "Online Multiplayer"
     });
     updateSelectOptionText(twinColorSelect, { w: t("white"), b: t("black"), random: t("randomPlayer") });
-    document.getElementById("variantField").hidden = !draft;
+    document.getElementById("variantField").hidden = !draft && !fourDraft;
     chessTypeSelect.disabled = variantRestoring;
     variantSelect.disabled = variantRestoring;
     twinModeSelect.disabled = variantRestoring;
     twinColorSelect.disabled = variantRestoring;
-    document.getElementById("standardModeField").hidden = draft;
+    document.getElementById("standardModeField").hidden = draft || fourDraft;
     document.getElementById("twinKingsModeField").hidden = !draft;
     document.getElementById("twinKingsColorField").hidden = !draft || twinModeSelect.value !== "bot";
     resetButton.textContent = twinKingsActive && !vi ? "Play again" : t("reset");
-    const message = variantMessage || (draft && isInOnlineRoom() ? "online" : null);
+    const message = variantMessage || ((draft || fourDraft) && isInOnlineRoom() ? "online" : null);
     variantNotice.textContent = text[message] || "";
     variantNotice.hidden = !message;
     twinOnlineUi?.render();
@@ -8099,9 +8194,9 @@ document.addEventListener("DOMContentLoaded", function () {
     variantLoading = false;
     variantMessage = null;
     const draft = twinDraftSettings();
-    setApplySettingsPending(choosingTwinKings()
+    setApplySettingsPending(choosingFourPlayer() || (choosingTwinKings()
       ? !twinKingsActive || draft.mode !== appliedTwinDraft?.mode || draft.playerColor !== appliedTwinDraft?.playerColor
-      : twinKingsActive || standardSettingsPending);
+      : twinKingsActive || standardSettingsPending));
     updateModeControls();
   }
 
@@ -8117,6 +8212,7 @@ document.addEventListener("DOMContentLoaded", function () {
         renderMaterialAdvantage(document.getElementById("twinKingsMaterialValue"), calculateMaterialAdvantage(pieces), true);
       },
       renderPiece: setPieceContent,
+      createAnnotations: window.IChessBoardAnnotations.create,
       playSound: playMoveSound,
       report: reportVariant
     });
@@ -8163,9 +8259,9 @@ document.addEventListener("DOMContentLoaded", function () {
     return isInOnlineRoom() || onlineJoinSubmitting || pendingOnlineEntries > 0 || standardRouting;
   }
 
-  function deactivateTwinKings() {
+  function deactivateTwinKings(keepSession = false) {
     if (!twinKingsActive) return;
-    twinKingsUi.deactivate();
+    twinKingsUi.deactivate(keepSession);
     twinKingsActive = false;
     appliedTwinDraft = null;
     board.inert = false;
@@ -8176,7 +8272,7 @@ document.addEventListener("DOMContentLoaded", function () {
   async function loadTwinOnline() {
     const [onlineModule, controllerModule] = await Promise.all([
       import("./variants/twin-kings/online/ui.mjs?v=r2-final"),
-      import("./variants/twin-kings/offline-controller.mjs?v=r2-final")
+      import("./variants/twin-kings/offline-controller.mjs?v=shared-annotations")
     ]);
     const config = onlineModule.getConfig(window.IChessTwinOnlineConfig);
     if (!config) { reportVariant("load"); return; }
@@ -8272,6 +8368,10 @@ document.addEventListener("DOMContentLoaded", function () {
       twinOnlineUi.remindLeave();
       return;
     }
+    if (choosingFourPlayer()) {
+      if (!variantLoading) await startFourPlayer(false);
+      return;
+    }
     if (!choosingTwinKings()) {
       twinOnlineUi?.dismiss();
       deactivateTwinKings();
@@ -8294,7 +8394,7 @@ document.addEventListener("DOMContentLoaded", function () {
     variantLoading = true;
     updateModeControls();
     try {
-      const module = await import("./variants/twin-kings/offline-controller.mjs?v=r2-final");
+      const module = await import("./variants/twin-kings/offline-controller.mjs?v=shared-annotations");
       if (request !== variantRequest) return;
       if (variantBlockedByOnline()) {
         reportVariant("online");
@@ -10509,6 +10609,10 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function renderBoard() {
+    if (fourPlayerUi) {
+      fourPlayerUi.render();
+      return;
+    }
     if (twinKingsActive) {
       twinKingsUi.render();
       return;
@@ -10590,7 +10694,7 @@ document.addEventListener("DOMContentLoaded", function () {
       resolveTurtle1CheckmateWithoutKingCaptureFallback();
       checkAndShowGameOver();
     }
-    drawAnnotations();
+    annotations.draw();
 
     console.log("board rendered");
   }
@@ -10757,87 +10861,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function clearAnnotations() {
-    circles.clear();
-    arrows.clear();
-    drawAnnotations();
-  }
-
-  function drawAnnotations() {
-    const oldLayer = board.querySelector(".annotation-layer");
-
-    if (oldLayer) {
-      oldLayer.remove();
-    }
-
-    const squareSize = board.clientWidth / 8;
-    const annotationStroke = Math.max(4, Math.min(6, squareSize * 0.065));
-    const markerSize = Math.max(16, Math.min(22, squareSize * 0.28));
-    const computedBodyStyle = getComputedStyle(document.body);
-    const arrowColor = computedBodyStyle.getPropertyValue("--analysis-arrow").trim() || computedBodyStyle.getPropertyValue("--annotation-color").trim() || "#57c84d";
-    const circleColor = computedBodyStyle.getPropertyValue("--analysis-circle").trim() || computedBodyStyle.getPropertyValue("--annotation-color").trim() || "#57c84d";
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    const marker = document.createElementNS("http://www.w3.org/2000/svg", "marker");
-    const markerPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
-
-    svg.classList.add("annotation-layer");
-    svg.setAttribute("viewBox", "0 0 " + board.clientWidth + " " + board.clientHeight);
-
-    marker.setAttribute("id", "arrow-head");
-    marker.setAttribute("markerWidth", String(markerSize));
-    marker.setAttribute("markerHeight", String(markerSize));
-    marker.setAttribute("refX", String(markerSize - 2));
-    marker.setAttribute("refY", String(markerSize / 2));
-    marker.setAttribute("orient", "auto");
-    marker.setAttribute("markerUnits", "userSpaceOnUse");
-
-    markerPath.setAttribute("d", "M0,0 L0," + markerSize + " L" + markerSize + "," + markerSize / 2 + " z");
-    markerPath.setAttribute("fill", arrowColor);
-    markerPath.setAttribute("opacity", "0.84");
-    marker.appendChild(markerPath);
-
-    const defs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
-    defs.appendChild(marker);
-    svg.appendChild(defs);
-
-    circles.forEach(function (square) {
-      const center = squareCenter(square);
-      const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-
-      circle.setAttribute("cx", center.x);
-      circle.setAttribute("cy", center.y);
-      circle.setAttribute("r", squareSize * 0.36);
-      circle.setAttribute("fill", "none");
-      circle.setAttribute("stroke", circleColor);
-      circle.setAttribute("stroke-width", String(annotationStroke));
-      circle.setAttribute("opacity", "0.88");
-      svg.appendChild(circle);
-    });
-
-    arrows.forEach(function (arrowKey) {
-      const parts = arrowKey.split("-");
-      const from = squareCenter(parts[0]);
-      const to = squareCenter(parts[1]);
-      const dx = to.x - from.x;
-      const dy = to.y - from.y;
-      const length = Math.sqrt(dx * dx + dy * dy);
-      const endOffset = markerSize * 0.72;
-      const endX = to.x - (dx / length) * endOffset;
-      const endY = to.y - (dy / length) * endOffset;
-      const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
-
-      line.setAttribute("x1", from.x);
-      line.setAttribute("y1", from.y);
-      line.setAttribute("x2", endX);
-      line.setAttribute("y2", endY);
-      line.setAttribute("stroke", arrowColor);
-      line.setAttribute("stroke-width", String(annotationStroke));
-      line.setAttribute("stroke-linecap", "round");
-      line.setAttribute("opacity", "0.84");
-      line.setAttribute("marker-end", "url(#arrow-head)");
-      svg.appendChild(line);
-    });
-
-    board.appendChild(svg);
+    annotations.clear();
   }
 
   function handleRightClickAnnotation(event) {
@@ -10845,31 +10869,7 @@ document.addEventListener("DOMContentLoaded", function () {
     clearPremove();
     clearOnlinePremove();
 
-    const endSquare = squareFromEvent(event);
-
-    if (!rightClickStart || !endSquare) {
-      rightClickStart = null;
-      return;
-    }
-
-    if (rightClickStart === endSquare) {
-      if (circles.has(endSquare)) {
-        circles.delete(endSquare);
-      } else {
-        circles.add(endSquare);
-      }
-    } else {
-      const arrowKey = rightClickStart + "-" + endSquare;
-
-      if (arrows.has(arrowKey)) {
-        arrows.delete(arrowKey);
-      } else {
-        arrows.add(arrowKey);
-      }
-    }
-
-    rightClickStart = null;
-    renderBoard();
+    if (annotations.finish(squareFromEvent(event))) renderBoard();
   }
 
   function handleDragAndDrop(event) {
@@ -10955,7 +10955,7 @@ document.addEventListener("DOMContentLoaded", function () {
         if (replaySquare) {
           event.preventDefault();
           clearPremove();
-          rightClickStart = replaySquare;
+          annotations.start(replaySquare);
         }
       }
       return;
@@ -10979,7 +10979,7 @@ document.addEventListener("DOMContentLoaded", function () {
         }
         event.preventDefault();
         rightClickCanceledDrag = cancelActiveDrag();
-        rightClickStart = null;
+        annotations.cancel();
         return;
       }
 
@@ -10989,7 +10989,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
       event.preventDefault();
       clearPremove();
-      rightClickStart = square;
+      annotations.start(square);
       return;
     }
 
@@ -11146,7 +11146,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
   window.addEventListener("resize", function () {
     fitAppTitleToOneLine();
-    drawAnnotations();
+    if (twinKingsActive) twinKingsUi.drawAnnotations();
+    else annotations.draw();
     repositionPromotionPicker();
   });
 
@@ -11549,6 +11550,10 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   async function restoreSelectedGame() {
+    if (fourPlayerQa && fourInvite && await startFourPlayer(true)) return;
+    if (fourPlayerRemembered() && !twinOnlineUi?.remembered() && !getInviteRoomCodeFromUrl() &&
+        !(getSavedOnlineRestoreRoomCode() && isSupabaseInviteAutoJoinAvailable()) &&
+        await startFourPlayer(true)) return;
     let resumeTwinKings = false;
     try {
       resumeTwinKings = localStorage.getItem("ichessVariants.twin-kings.session.v1") !== null;
@@ -11567,7 +11572,7 @@ document.addEventListener("DOMContentLoaded", function () {
     updateModeControls();
     const request = ++variantRequest;
     try {
-      const module = await import("./variants/twin-kings/offline-controller.mjs?v=r2-final");
+      const module = await import("./variants/twin-kings/offline-controller.mjs?v=shared-annotations");
       if (request !== variantRequest) return;
       const session = module.restoreSession(localStorage);
       if (session) {
@@ -11597,6 +11602,7 @@ document.addEventListener("DOMContentLoaded", function () {
     try {
       const remembered = twinOnlineUi?.remembered();
       await restoreSelectedGame();
+      if (fourPlayerUi) return;
       await twinOnlineUi?.restore();
       if (remembered && !twinOnlineUi.hasSeat() && !twinOnlineUi.remembered() && !twinKingsActive) {
         restoreLegacyPage();

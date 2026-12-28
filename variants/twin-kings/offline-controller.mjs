@@ -36,7 +36,7 @@ function timeline(game) {
   return frames;
 }
 
-export function createOfflineController({ preferences, translate, renderMaterial, renderPiece, playSound, report }) {
+export function createOfflineController({ preferences, translate, renderMaterial, renderPiece, playSound, report, createAnnotations }) {
   const board = element("twinKingsBoard");
   const ranks = element("rankCoordinates");
   const files = element("fileCoordinates");
@@ -61,6 +61,15 @@ export function createOfflineController({ preferences, translate, renderMaterial
   let botTicket = null;
   let roomView = null;
   let premove = null;
+  const annotations = createAnnotations({
+    board, columns: 8,
+    positionOf(square) {
+      if (!session || !/^[a-h][1-8]$/.test(square)) return null;
+      const file = FILES.indexOf(square[0]);
+      const rank = Number(square[1]);
+      return session.flipped ? { row: rank - 1, col: 7 - file } : { row: 8 - rank, col: file };
+    }
+  });
 
   function clearPointer() {
     const id = pointer?.id;
@@ -228,6 +237,7 @@ export function createOfflineController({ preferences, translate, renderMaterial
     ranks.replaceChildren(...rankNodes);
     files.replaceChildren(...fileNodes);
     board.replaceChildren(squares);
+    annotations.draw();
     board.setAttribute("aria-disabled", String(!playable() && !queuing()));
     focusTarget?.focus({ preventScroll: true });
   }
@@ -349,9 +359,19 @@ export function createOfflineController({ preferences, translate, renderMaterial
     return board.contains(node) ? node.dataset.square : null;
   }
 
+  board.addEventListener("contextmenu", event => event.preventDefault());
   board.addEventListener("pointerdown", event => {
     const square = findSquare(event.target);
-    if ((!playable() && !queuing()) || !square || event.button !== 0 || !event.isPrimary) return;
+    if (!session || !square || !event.isPrimary) return;
+    if (event.button === 2) {
+      event.preventDefault();
+      if (!pointer && !pendingPromotion) annotations.start(square);
+      return;
+    }
+    if (event.button !== 0) return;
+    annotations.cancel();
+    annotations.clear();
+    if (!playable() && !queuing()) return;
     pointer = { id: event.pointerId, square, x: event.clientX, y: event.clientY };
     board.setPointerCapture(event.pointerId);
   });
@@ -372,7 +392,12 @@ export function createOfflineController({ preferences, translate, renderMaterial
     }
   });
   board.addEventListener("pointerup", event => {
-    if (!pointer || pointer.id !== event.pointerId) return;
+    if (event.button === 2) {
+      event.preventDefault();
+      if (annotations.finish(findSquare(document.elementFromPoint(event.clientX, event.clientY)))) annotations.draw();
+      return;
+    }
+    if (event.button !== 0 || !pointer || pointer.id !== event.pointerId) return;
     const start = pointer.square;
     const destination = findSquare(document.elementFromPoint(event.clientX, event.clientY));
     const dragged = Boolean(ghost);
@@ -380,10 +405,18 @@ export function createOfflineController({ preferences, translate, renderMaterial
     if (destination && (dragged ? destination !== start : destination === start)) tap(destination);
   });
   board.addEventListener("pointercancel", clearPointer);
+  board.addEventListener("pointercancel", annotations.cancel);
   board.addEventListener("lostpointercapture", clearPointer);
   window.addEventListener("blur", clearPointer);
+  window.addEventListener("blur", annotations.cancel);
+  window.addEventListener("pointerup", event => {
+    if (event.button === 2) annotations.cancel();
+  });
   board.addEventListener("click", event => {
-    if (event.detail === 0) tap(findSquare(event.target));
+    const square = findSquare(event.target);
+    if (event.detail !== 0 || !square) return;
+    annotations.clear();
+    tap(square);
   });
 
   choices.addEventListener("click", event => {
@@ -458,6 +491,8 @@ export function createOfflineController({ preferences, translate, renderMaterial
     const nextFrames = timeline(next.game);
     cancelBot();
     clearInput();
+    annotations.cancel();
+    annotations.clear();
     premove = null;
     session = next;
     roomView = next.online?.state() ?? null;
@@ -479,6 +514,10 @@ export function createOfflineController({ preferences, translate, renderMaterial
       const oldPly = session.game.history().length;
       const newPly = view.boardGame.history().length;
       const moved = session.game.fen() !== view.boardGame.fen() || newPly !== oldPly;
+      if (restarted || newPly < oldPly) {
+        annotations.cancel();
+        annotations.clear();
+      }
       if (restarted || next.seat !== previous.snapshot.seat) session.flipped = next.seat === "b";
       if (restarted || newPly < oldPly || next.phase !== "playing") premove = null;
       if (moved || restarted || next.phase !== "playing") clearInput();
@@ -529,9 +568,9 @@ export function createOfflineController({ preferences, translate, renderMaterial
       load(next, save);
       return true;
     },
-    deactivate() {
+    deactivate(keepSession = false) {
       try {
-        if (!session.online) retireSession(localStorage, session);
+        if (!keepSession && !session.online) retireSession(localStorage, session);
       } catch {
         report("storage");
       }
@@ -539,6 +578,8 @@ export function createOfflineController({ preferences, translate, renderMaterial
       cancelBot();
       if (historyDialog.open) historyDialog.close();
       board.hidden = true;
+      annotations.cancel();
+      annotations.clear();
       gamePanel.hidden = true;
       historySlot.hidden = true;
       session = null;
@@ -546,6 +587,7 @@ export function createOfflineController({ preferences, translate, renderMaterial
       premove = null;
     },
     render,
+    drawAnnotations: annotations.draw,
     openReview,
     copyMoves() {
       const review = createReview(session.game, session.online ? roomView.snapshot.result : null);
@@ -570,6 +612,7 @@ export function createOfflineController({ preferences, translate, renderMaterial
     matchSettings: () => ({ mode: session.mode, playerColor: session.playerColor }),
     undo() {
       if (!canUndo()) return;
+      annotations.clear();
       cancelBot();
       const pair = session.mode === "bot" && session.game.turn() === session.playerColor;
       session.game.undoMove();
@@ -592,6 +635,7 @@ export function createOfflineController({ preferences, translate, renderMaterial
         scheduleBot();
         return;
       }
+      annotations.clear();
       frames.push(frame(session.game, move, frames.at(-1).fen.split(" ")[5], legal));
       if (botTurn()) {
         const replies = session.game.legalMoves();

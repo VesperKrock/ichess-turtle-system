@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>iChess · Cờ vua 4 người</title>
+  <link rel="stylesheet" href="preview.css">
+  <script src="preview.js" defer></script>
+</head>
+<body>
+  <main class="app">
+    <header class="app-header">
+      <div class="brand"><strong>iChess</strong><span>Bản xem trước</span></div>
+      <h1>Cờ Vua Truyền Cảm Hứng</h1>
+      <div id="match-heading" class="match-heading"></div>
+    </header>
+    <div class="workbench">
+      <nav class="review-tools" aria-label="Công cụ xem ván">
+        <button id="review" type="button">Phân tích ván</button>
+        <button id="focus" type="button" aria-pressed="false">Chế độ tập trung</button>
+      </nav>
+      <aside class="left-panel" aria-label="Biên bản và lịch sử">
+        <section class="panel score-sheet">
+          <div class="panel-title"><h2>Biên bản trận đấu</h2><button id="copy" type="button">Copy</button></div>
+          <div class="record-columns" aria-hidden="true"><span>Vòng</span><span class="seat-red">Đỏ</span><span class="seat-blue">Lam</span><span class="seat-yellow">Vàng</span><span class="seat-green">Lục</span></div>
+          <div id="moves" class="move-history" aria-label="Biên bản theo vòng"></div>
+          <div id="replay-controls" class="replay-controls" hidden>
+            <button id="prev" type="button" aria-label="Nước trước">‹</button>
+            <output id="replay-counter"></output>
+            <button id="next" type="button" aria-label="Nước sau">›</button>
+          </div>
+          <div id="copy-status" class="sr-only" role="status"></div>
+        </section>
+        <button class="history-button" id="history" type="button"><strong>Lịch sử ván</strong><span>Xem ván mẫu đã lưu</span></button>
+      </aside>
+      <section class="table" aria-label="Bàn cờ và bốn người chơi">
+        <div id="turn" class="turn" role="status"></div>
+        <div class="stage">
+          <div id="board" class="board" role="group" aria-label="Bàn chữ thập 14 × 14, 160 ô"></div>
+          <div id="seats" class="seats"></div>
+        </div>
+      </section>
+      <aside class="right-panel" aria-label="Cài đặt">
+        <section class="panel settings">
+          <h2>Cài đặt</h2>
+          <label>Loại cờ<select aria-label="Loại cờ" disabled><option>Cờ biến thể</option></select></label>
+          <label>Biến thể<select aria-label="Biến thể" disabled><option>Cờ vua 4 người</option></select></label>
+          <label>Luật chơi<select id="rules"><option value="FFA">FFA · Tự do</option><option value="Teams">Teams · Đồng đội 2v2</option></select></label>
+          <label>Chế độ<select id="mode"><option value="local">Cùng máy</option><option value="online">Online · Ván mẫu</option></select></label>
+          <button id="setup-open" class="primary" type="button">Bắt đầu</button>
+          <button id="info-open" type="button">Thông tin bàn</button>
+        </section>
+        <section class="panel settings appearance">
+          <h2>Giao diện</h2>
+          <label>Theme bàn cờ<select id="theme"></select></label>
+          <label>Vị trí mẫu<select id="scene">
+            <option value="opening">Khai cuộc</option><option value="middle">Trung cuộc</option>
+            <option value="status">Trạng thái người chơi</option><option value="initial">Vị trí xuất phát</option>
+          </select></label>
+          <div class="actions"><button id="rotate" type="button">Xoay bàn</button><button id="appearance" type="button" aria-pressed="true">Sáng / Tối</button></div>
+        </section>
+      </aside>
+    </div>
+    <footer>Phát triển bởi Phạm Đức Thắng · Vesper Krock</footer>
+  </main>
+  <section class="mobile-gate" aria-labelledby="mobile-title">
+    <strong>iChess</strong>
+    <h1 id="mobile-title">Cờ vua 4 người</h1>
+    <p>Cờ vua 4 người được tối ưu cho laptop/PC hoặc máy tính bảng nằm ngang.</p>
+  </section>
+  <dialog id="setup-dialog" aria-labelledby="setup-title">
+    <form id="setup-form">
+      <div class="panel-title"><h2 id="setup-title">Thiết lập ván</h2><button type="button" data-close="setup-dialog" aria-label="Đóng">×</button></div>
+      <div class="setup-fields">
+        <label>Loại cờ<select aria-label="Loại cờ" disabled><option>Cờ biến thể</option></select></label>
+        <label>Biến thể<select aria-label="Biến thể" disabled><option>Cờ vua 4 người</option></select></label>
+        <label>Luật chơi<select id="setup-rules"><option value="FFA">FFA · Tự do</option><option value="Teams">Teams · Đồng đội 2v2</option></select></label>
+        <label>Chế độ<select id="setup-mode"><option value="local">Cùng máy</option><option value="online">Online · Ván mẫu</option></select></label>
+      </div>
+      <div id="setup-seats"></div>
+      <p id="setup-note"></p>
+      <div class="dialog-actions"><button type="button" data-close="setup-dialog">Hủy</button><button class="primary" type="submit">Bắt đầu</button></div>
+    </form>
+  </dialog>
+  <dialog id="info-dialog" aria-labelledby="info-title"><form method="dialog">
+    <div class="panel-title"><h2 id="info-title">Thông tin bàn</h2><button aria-label="Đóng">×</button></div>
+    <dl id="table-info"></dl>
+    <div class="dialog-actions"><button>Đóng</button></div>
+  </form></dialog>
+  <dialog id="history-dialog" aria-labelledby="history-title"><form method="dialog">
+    <div class="panel-title"><h2 id="history-title">Lịch sử ván</h2><button aria-label="Đóng">×</button></div>
+    <button id="open-saved" type="button" class="history-button">4PC · Mở biên bản mẫu</button>
+  </form></dialog>
+</body>
+</html>
