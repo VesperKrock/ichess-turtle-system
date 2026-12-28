@@ -50,7 +50,7 @@ async function move(pages,seat,pair,code,ply) {
   await tile(page,from).click();
   await tile(page,to).click();
   await expectRoom(code,room=>room?.match?.state.ply>=ply);
-  await mount(page).locator(".record-row").getByText(pair,{exact:true}).last().waitFor();
+  await mount(page).locator('[data-move="'+pair+'"]').last().waitFor();
   timings.push({seat,ply,actorMs:performance.now()-started});
 }
 async function waitText(page,text) {
@@ -209,8 +209,10 @@ try {
   const rematch=await expectRoom(code,room=>room.match.id!==match.id);
   assert.equal(rematch.match.state.ply,0);
   assert.deepEqual(rematch.seats.map(x=>x.name),["QA Red","QA Blue","QA Yellow","QA Green"]);
+  pages[1].once("dialog",dialog=>dialog.accept());
   await control(pages[1],"switch").first().click();
-  await pages[1].locator("#board .square").first().waitFor();
+  await pages[1].locator("body.four-player-chooser #chessTypeSelect").waitFor();
+  assert.equal(await pages[1].locator("#board").isVisible(),false);
   assert.equal(new URL(pages[1].url()).searchParams.has("4pcRoom"),false);
   runs.push({rules:"FFA",moves:ended.state.ply,result:ended.state.result,points:ended.state.points,rematch:true,contexts:4});
   await Promise.all(contexts.map(context=>context.close()));

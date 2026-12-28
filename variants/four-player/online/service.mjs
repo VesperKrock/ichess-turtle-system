@@ -7,8 +7,12 @@ export const CONTROLS = Object.freeze({
 });
 const LEASE = 120000;
 const HEARTBEAT = 30000;
+const BOT_LEASE = 5000;
 const encoder = new TextEncoder();
-const operations = new Set(["create","join","sync","ready","leave","move","rematch"]);
+const operations = new Set(["create","join","sync","ready","leave","move","rematch","botSeat","botClaim","botMove"]);
+const isBot = member => member?.type==="bot";
+const isHuman = member => Boolean(member?.digest);
+const ownsTurn = (room,match,seat) => match && !match.state.result && !match.state.walking?.[seat] && match.state.turn===seat;
 
 function randomNumber() {
   return crypto.getRandomValues(new Uint32Array(1))[0];
@@ -37,6 +41,14 @@ function append(match, frame, action, now) {
   match.actions.push(action);
   match.state = frame.state;
   match.since = now;
+  delete match.botLease;
+}
+
+function commitMove(room,match,move,now) {
+  const seat=match.state.turn;
+  match.remaining[seat]+=CONTROLS[room.control][1]-Math.max(0,now-match.since);
+  append(match,applyLegal(match.state,move),eventMove(move),now);
+  advanceClock(match,now);
 }
 
 function automaticMove(match, moves) {
@@ -72,19 +84,21 @@ export function advanceClock(match, now) {
   return advanced;
 }
 
-function view(row, seat, known, sincePly, matchId, duplicate = false) {
+function view(row, seat, known, sincePly, matchId, duplicate = false, allowBots = false) {
   const { revision, now, room } = row;
   const { match } = room;
   const response = {variant:"4PC",code:room.code,revision,now,seat,duplicate};
   if (known === revision) return response;
-  const roster = room.seats.map(member=>member && ({ name:member.name, ready:member.ready, rematch:member.rematch }));
+  const roster = room.seats.map(member=>member && ({ name:member.name, ready:member.ready, rematch:member.rematch,
+    type:isBot(member) ? "bot" : "human" }));
+  const lease=match?.botLease;
+  const start=match && match.id===matchId && Number.isInteger(sincePly) && sincePly>=0 && sincePly<=match.actions.length ? sincePly : 0;
   return { ...response, rules:room.rules, control:room.control, roster,
+    canConfigureBots:Boolean(allowBots && !match && room.host===room.seats[seat]?.digest && room.host),
     match:match && { id:match.id, rulesVersion:RULES_VERSION, clockRules:CLOCK_RULES, since:match.since,
       remaining:match.remaining, turn:match.state.turn, result:match.state.result,
-      ply:match.actions.length, fromPly: match.id === matchId && Number.isInteger(sincePly) &&
-        sincePly >= 0 && sincePly <= match.actions.length ? sincePly : 0,
-      actions:match.id === matchId && Number.isInteger(sincePly) && sincePly >= 0 && sincePly <= match.actions.length ?
-        match.actions.slice(sincePly) : match.actions } };
+      ...(lease ? {botLease:{seat:lease.seat,until:lease.until,...(lease.seat===seat ? {id:lease.id} : {})}} : {}),
+      ply:match.actions.length, fromPly:start, actions:match.actions.slice(start) } };
 }
 
 function seatMember(digest,name,now) {
@@ -95,17 +109,24 @@ function expireLobby(room, now, keep) {
   if (room.match) return false;
   let changed = false;
   room.seats = room.seats.map(member=>{
-    if (!member || member.digest === keep || member.seen + LEASE > now) return member;
+    if (!isHuman(member) || member.digest === keep || member.seen + LEASE > now) return member;
     changed = true;
     return null;
   });
+  if (room.host && !room.seats.some(member=>member?.digest===room.host)) {
+    room.host=room.seats.find(isHuman)?.digest ?? null;
+    if (!room.host) room.seats=room.seats.map(member=>isBot(member)?null:member);
+    changed=true;
+  }
   return changed;
 }
 
 export function onlineService(store, {
   nowCode = () => String(randomNumber()%1000000).padStart(6,"0"),
-  seed = randomNumber, allowAdmission = true
+  seed = randomNumber, allowAdmission = true, allowBots = false
 } = {}) {
+  const viewWithOptions=(row,seat,known,fromPly,matchId,duplicate)=>
+    view(row,seat,known,fromPly,matchId,duplicate,allowBots);
   return async function handle(body) {
     const { op, token, code, revision, matchId, fromPly, id } = body ?? {};
     if (!operations.has(op) || typeof token !== "string" || !TOKEN.test(token)) return fail(400,"request");
@@ -115,17 +136,17 @@ export function onlineService(store, {
       const existing = await store.owner(digest);
       if (existing) {
         const seat = existing.room.seats.findIndex(member=>member?.digest===digest);
-        if (seat >= 0) return {status:200,body:view(existing,seat)};
+        if (seat >= 0) return {status:200,body:viewWithOptions(existing,seat)};
         return fail(409,"seat");
       }
       if (!allowAdmission) return fail(503,"admission");
       for (let attempt=0; attempt<8; attempt++) {
         const candidate = nowCode();
-        const created = await store.create(candidate,digest,{code:candidate,rules:body.rules,control:body.control,
+        const created = await store.create(candidate,digest,{code:candidate,rules:body.rules,control:body.control,host:digest,
           seats:[seatMember(digest,seatName(body.name),0),null,null,null],match:null});
-        if (created) return {status:200,body:view(created,0)};
+        if (created) return {status:200,body:viewWithOptions(created,0)};
         const concurrent = await store.owner(digest);
-        if (concurrent) return {status:200,body:view(concurrent,0)};
+        if (concurrent) return {status:200,body:viewWithOptions(concurrent,0)};
       }
       return fail(503,"capacity");
     }
@@ -147,6 +168,7 @@ export function onlineService(store, {
         if (room.match || !room.seats.includes(null)) return fail(409,"full");
         seat = room.seats.indexOf(null);
         room.seats[seat] = seatMember(digest,seatName(body.name),now);
+        if (room.host===null) room.host=digest;
         changed = true;
       }
       if (seat < 0) return fail(403,"seat");
@@ -163,28 +185,36 @@ export function onlineService(store, {
         }
       } else if (!duplicate) {
         if (revision > row.revision || (match?.id ?? null) !== (matchId ?? null) ||
-            (op === "move" && (revision !== row.revision || expired))) error = "stale";
+            (["move","botMove","botClaim"].includes(op) && (revision !== row.revision || expired))) error = "stale";
         else if (op === "ready" && !match && typeof body.ready === "boolean") {
           member.ready = body.ready;
           member.seen = now;
-          if (room.seats.every(entry=>entry?.ready)) room.match = initMatch(room,now,seed());
+          if (room.seats.some(isHuman) && room.seats.every(entry=>entry?.ready)) room.match = initMatch(room,now,seed());
         } else if (op === "leave" && !match) {
           room.seats[seat] = null;
+          expireLobby(room,now,null);
+        } else if (op==="botSeat" && allowBots && !match && room.host===digest &&
+            Number.isInteger(body.seat) && body.seat>=0 && body.seat<4 && typeof body.enabled==="boolean" &&
+            (body.enabled ? room.seats[body.seat]===null : isBot(room.seats[body.seat]))) {
+          room.seats[body.seat]=body.enabled ? {type:"bot",name:"Bot",ready:true,rematch:true} : null;
+          // A roster change requires renewed consent from humans.
+          for (const entry of room.seats.filter(isHuman)) entry.ready=false;
         } else if (op === "rematch" && match?.state.result && typeof body.ready === "boolean") {
           member.rematch = body.ready;
           if (room.seats.every(entry=>entry?.rematch)) {
-            room.seats.forEach(entry=>{entry.rematch=false;});
+            room.seats.forEach(entry=>{entry.rematch=isBot(entry);});
             room.match = initMatch(room,now,seed());
           }
-        } else if (op === "move" && match && !match.state.result && !match.state.walking?.[seat] && match.state.turn === seat) {
-          const move = resolveMove(match.state,body.move);
-          if (!move) error = "illegal";
-          else {
-            const elapsed = Math.max(0,now-match.since);
-            match.remaining[seat] += CONTROLS[room.control][1]-elapsed;
-            append(match,applyLegal(match.state,move),eventMove(move),now);
-            advanceClock(match,now);
-          }
+        } else if (op==="botClaim" && ownsTurn(room,match,body.seat) && isBot(room.seats[body.seat]) &&
+            (!match.botLease || match.botLease.until<=now)) {
+          match.botLease={id,seat,bot:body.seat,until:now+BOT_LEASE};
+        } else if ((op==="move" && ownsTurn(room,match,seat)) ||
+            (op==="botMove" && ownsTurn(room,match,body.seat) && isBot(room.seats[body.seat]) &&
+             match.botLease?.seat===seat && match.botLease.bot===body.seat &&
+             match.botLease.id===body.lease && match.botLease.until>now)) {
+          const move=resolveMove(match.state,body.move);
+          if (!move) error="illegal";
+          else commitMove(room,match,move,now);
         } else error = "action";
         if (!error) {
           member.last = id;
@@ -194,7 +224,7 @@ export function onlineService(store, {
       const saved = changed ? await store.cas(code,row.revision,room) : row;
       if (!saved) continue;
       // Return a current view for stale intents; the caller must make a new explicit decision.
-      const response = view(saved,seat,op==="sync" ? revision : undefined,fromPly,matchId,duplicate);
+      const response = viewWithOptions(saved,seat,op==="sync" ? revision : undefined,fromPly,matchId,duplicate);
       if (error) return {status:409,body:{...response,error}};
       return {status:200,body:response};
     }

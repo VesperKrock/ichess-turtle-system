@@ -1955,7 +1955,7 @@
   }
 
   function formatFourInput(comments = true) {
-    return fourReview.encodeRecord(state.four.game, state.four.players, state.parsedMoves, comments);
+    return fourReview.encodeRecord(state.four.game, state.four.players, state.parsedMoves, comments, state.language);
   }
 
   function exitFourReview() {
@@ -1994,7 +1994,7 @@
   async function restoreFourReview() {
     const id = root.location.hash.slice(1);
     try {
-      fourReview = await import("../variants/four-player/replay-adapter.mjs");
+      fourReview = await import("../variants/four-player/replay-adapter.mjs?v=4pc-polish");
       if (id && !/^[a-f0-9-]{36}$/i.test(id)) throw new Error("Invalid 4PC handoff");
       const options = JSON.parse(id ? root.localStorage.getItem(fourReview.HANDOFF_PREFIX + id) :
         root.sessionStorage.getItem(fourReview.REVIEW_KEY));
@@ -2019,7 +2019,7 @@
         setParseStatus(twinText("Replay 4PC chỉ có trong bản QA cục bộ.", "Four-player replay is available in local QA."), "error");
         return false;
       }
-      import("../variants/four-player/replay-adapter.mjs").then(function (module) {
+      import("../variants/four-player/replay-adapter.mjs?v=4pc-polish").then(function (module) {
         if (input.value !== text) return;
         fourReview = module;
         installFourReview(text);

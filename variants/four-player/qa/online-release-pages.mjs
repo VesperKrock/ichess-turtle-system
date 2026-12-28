@@ -16,7 +16,8 @@ const assets=[
   "index.html","script.js","style.css","board-annotations.js","replay/index.html","replay/replay.js","replay/replay.css",
   "variants/four-player/live.mjs","variants/four-player/live.css","variants/four-player/online/release-config.js",
   "variants/four-player/online/client.mjs","variants/four-player/online/controls.mjs","variants/four-player/engine.mjs",
-  "variants/four-player/record.mjs","variants/four-player/layout.css","variants/twin-kings/online/client.mjs",
+  "variants/four-player/record.mjs","variants/four-player/layout.css","variants/four-player/presentation.css",
+  "variants/four-player/presentation.mjs","variants/four-player/replay-adapter.mjs","variants/twin-kings/online/client.mjs",
   "online-supabase.js","bots/bee3-worker.js"
 ];
 const hash=data=>createHash("sha256").update(data).digest("hex");
@@ -130,6 +131,9 @@ try {
   assert.equal(await board(mobile).isVisible(),false);
   await screenshot(mobile,"production-pages-mobile-390x844");
   await root(mobile).locator(".mobile-gate [data-action=switch]").click();
+  await mobile.locator("body.four-player-chooser #chessTypeSelect").waitFor();
+  await mobile.selectOption("#chessTypeSelect","standard");
+  await mobile.click("#applySettingsButton");
   await mobile.locator("#board .square").first().waitFor();
   await select(mobile,"twin-kings");
   await mobile.locator("#twinKingsBoard [data-square=e2]").waitFor();

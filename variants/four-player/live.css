@@ -30,6 +30,12 @@
 .four-shell .fp-tile { font-size:inherit; }
 .four-shell .seat { color:var(--text); }
 .four-shell .captures .fp-piece { width:clamp(10px,2cqw,16px); filter:none; }
+.four-shell .seat-name { font-size:clamp(12px,2.5cqw,19px); }
+.four-shell .seat-role { font-size:clamp(10px,1.75cqw,14px); color:var(--muted); font-weight:600; }
+.four-shell .seat-points { color:var(--seat-accent); font-size:clamp(14px,3.05cqw,24px); line-height:1; }
+.four-shell .captures { min-height:16px; align-items:center; gap:2px; }
+.four-shell .captures .fp-one-point { width:62%; font-size:max(7px,54cqw); }
+.four-shell .fp-drag-source .fp-piece { visibility:hidden; }
 .four-shell .record-columns, .four-shell .record-row { grid-template-columns:27px repeat(4,minmax(0,1fr)); gap:1px; }
 .four-shell .record-row { min-height:27px; }
 .four-shell .record-row button {
@@ -38,12 +44,12 @@
 .four-shell .record-row .record-active { color:var(--primary); }
 .four-shell .score-sheet { max-height:100%; overflow:hidden; }
 .four-shell .move-history { min-height:0; }
-.four-shell .floating { position:fixed; z-index:9; transform:translate(-50%,-50%); }
+.four-shell .floating { position:fixed; z-index:9; transform:translate(-50%,-50%); will-change:left,top; }
 .four-shell .settings .actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
 .four-shell .settings .actions button { white-space:normal; }
 .four-shell .settings .active-control { border-color:var(--primary); }
 .four-shell .match-heading { white-space:normal; }
-.four-shell .turn { max-width:98%; }
+.four-shell .turn { max-width:98%; border-color:var(--seat-accent,var(--edge)); font-size:13px; }
 .four-shell .game-controls { margin-top:1px; }
 .four-shell .history-list { display:grid; gap:7px; max-height:40vh; overflow:auto; }
 .four-shell .history-list button { text-align:left; }
@@ -52,6 +58,10 @@
 .four-shell .settings [data-action="switch"] { font-size:12px; }
 .four-shell .notice { font-size:12px; }
 .four-shell.focus [data-action="review"] { display:none; }
+.four-shell.focus .app { padding-block:2px; }
+.four-shell.focus .workbench { row-gap:1px; }
+.four-shell.focus .table { gap:2px; }
+.four-shell.focus .stage { width:min(100cqw,calc(100cqh - 27px)); }
 @media (max-width:1120px) { .four-shell { --gap:10px; } }
 @media (max-width:900px) and (pointer:fine) {
   .four-shell:not(.focus) .app { height:auto; min-height:100dvh; }
@@ -68,11 +78,21 @@
   font-size: clamp(12px,1.4vw,20px);
 }
 
+#fp-online-dialog { width:min(552px,calc(100vw - 36px)); box-sizing:border-box; max-height:94dvh; overflow:auto; padding:20px; }
 #fp-online-dialog form,
 #fp-room {
   display: grid;
-  gap: 10px;
+  gap: 14px;
 }
+#fp-online-dialog .panel-title { margin-bottom:12px; }
+#fp-online-dialog .fp-online-close { width:32px; height:32px; padding:0; font-size:20px; }
+#fp-online-dialog label { display:grid; gap:6px; color:var(--muted); font-size:13px; }
+#fp-online-dialog input, #fp-online-dialog select { box-sizing:border-box; width:100%; min-width:0; }
+#fp-online-dialog .fp-admit-tabs { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+#fp-online-dialog .fp-admit-tabs [aria-pressed=true] { border-color:var(--primary); color:var(--primary); }
+#fp-online-dialog .dialog-actions { flex-wrap:wrap; justify-content:flex-end; }
+.fp-room-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; }
+#fp-room-id { font-size:clamp(16px,2.3vw,22px); font-weight:700; margin:0; }
 
 #fp-online-dialog [hidden] {
   display: none;
@@ -80,6 +100,13 @@
 
 #fp-room-roster {
   margin: 0;
-  padding-inline-start: 1.6em;
-  line-height: 1.6;
+  padding:0;
+  list-style:none;
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:8px;
 }
+#fp-room-roster li { border:1px solid var(--edge); border-inline-start:3px solid var(--seat-accent); border-radius:8px;
+  padding:8px; min-width:0; display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px; align-items:center; }
+.fp-room-player { display:grid; min-width:0; }
+.fp-room-player span { color:var(--muted); overflow-wrap:anywhere; }

@@ -8079,7 +8079,7 @@ document.addEventListener("DOMContentLoaded", function () {
     variantLoading = true;
     updateModeControls();
     try {
-      const module = await import("./variants/four-player/live.mjs?v=4pc-timeout-label");
+      const module = await import("./variants/four-player/live.mjs?v=4pc-polish");
       if (request !== variantRequest || variantBlockedByOnline()) return false;
       if (twinKingsActive) deactivateTwinKings(true);
       else if (!resume && !isOnlineMode()) saveMainGameSession();
@@ -8107,7 +8107,8 @@ document.addEventListener("DOMContentLoaded", function () {
           fourPlayerUi.render();
         },
         sound: playMoveSound,
-        exit() {
+        async exit() {
+          document.body.classList.add("four-player-chooser");
           if (fourInvite) {
             fourInvite = null;
             const url = new URL(location.href);
@@ -8115,10 +8116,11 @@ document.addEventListener("DOMContentLoaded", function () {
             window.history.replaceState(null,"",url);
           }
           closeFourPlayer();
-          chessTypeSelect.value = "standard";
-          variantSelect.value = "twin-kings";
+          await restoreSelectedGame();
+          chessTypeSelect.value = "variants";
+          variantSelect.value = "four-player";
           updateModeControls();
-          restoreSelectedGame();
+          chessTypeSelect.focus();
         }
       }, resume);
       rememberFourPlayer(true);
@@ -8368,13 +8370,22 @@ document.addEventListener("DOMContentLoaded", function () {
       twinOnlineUi.remindLeave();
       return;
     }
+    const returningFromFourPlayer = document.body.classList.contains("four-player-chooser");
     if (choosingFourPlayer()) {
-      if (!variantLoading) await startFourPlayer(false);
+      if (!variantLoading && await startFourPlayer(false)) document.body.classList.remove("four-player-chooser");
       return;
     }
     if (!choosingTwinKings()) {
+      document.body.classList.remove("four-player-chooser");
       twinOnlineUi?.dismiss();
+      const hadTwinKings = twinKingsActive;
       deactivateTwinKings();
+      if (returningFromFourPlayer && !standardSettingsPending) {
+        if (hadTwinKings) restoreLegacyPage();
+        setApplySettingsPending(false);
+        updateModeControls();
+        return;
+      }
       applyGameSettings();
       return;
     }
@@ -8383,14 +8394,21 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
     if (variantLoading) return;
+    document.body.classList.remove("four-player-chooser");
     if (twinModeSelect.value === "online" && twinOnlineUi) {
       twinOnlineUi.open();
       return;
     }
     twinOnlineUi?.dismiss();
 
-    const request = ++variantRequest;
     const draft = twinDraftSettings();
+    if (returningFromFourPlayer && twinKingsActive && draft.mode === appliedTwinDraft?.mode &&
+        draft.playerColor === appliedTwinDraft?.playerColor) {
+      setApplySettingsPending(false);
+      updateModeControls();
+      return;
+    }
+    const request = ++variantRequest;
     variantLoading = true;
     updateModeControls();
     try {

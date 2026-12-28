@@ -12,4 +12,6 @@ if (!url || !key || !origins.length || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(b
   throw new Error("4PC server configuration incomplete");
 }
 const allowAdmission = Deno.env.get("FOUR_PLAYER_ACCEPT_NEW_ROOMS") !== "false";
-Deno.serve(onlineHTTP(onlineService(supabaseStore(url,key),{allowAdmission}),new Set(origins),browserKey));
+const newBotSeats = true;
+const allowBots = newBotSeats && Deno.env.get("FOUR_PLAYER_ALLOW_BOTS") !== "false";
+Deno.serve(onlineHTTP(onlineService(supabaseStore(url,key),{allowAdmission,allowBots}),new Set(origins),browserKey));

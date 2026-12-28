@@ -8,14 +8,14 @@ import { decodeRecord } from "../record.mjs";
 import { ONLINE_SEAT_KEY } from "../online/client.mjs";
 
 const mode=process.argv[2];
-if (!["staged","deployed","deployed-final"].includes(mode)) throw new Error("Choose staged, deployed or deployed-final Production QA explicitly");
+if (!["staged","staged-bots","deployed","deployed-final","deployed-bots"].includes(mode)) throw new Error("Choose an explicit Production QA mode");
 const site="https://vesperkrock.github.io/ichess-turtle-system/";
 const edge="https://wbdegnlpcetjugkqaszn.supabase.co/functions/v1/four-player-online";
 const env=process.env.PLAYWRIGHT_MODULE;
 const {chromium}=await import(env ? pathToFileURL(env) : "playwright");
 const out=process.env.ICHESS_ONLINE_ARTIFACTS ?? fileURLToPath(new URL("./online-evidence/",import.meta.url));
 await mkdir(join(out,"screenshots"),{recursive:true});
-const staging=mode==="staged" ? await serveGameplay() : null;
+const staging=mode.startsWith("staged") ? await serveGameplay() : null;
 const browser=await chromium.launch({channel:process.env.ICHESS_CHROME_CHANNEL ?? "chrome"});
 const root=page=>page.locator("#fourPlayerMount");
 const button=(page,action)=>root(page).locator('button[data-action="'+action+'"]');
@@ -41,8 +41,8 @@ async function stage(route) {
   return route.fulfill({status:res.status,contentType:res.headers.get("content-type") ?? "text/plain",
     body:Buffer.from(await res.arrayBuffer())});
 }
-async function players() {
-  const contexts=await Promise.all([0,1,2,3].map(i=>browser.newContext({viewport:i===2 ? {width:1024,height:768} :
+async function players(humans=4) {
+  const contexts=await Promise.all(Array.from({length:humans},(_,i)=>browser.newContext({viewport:i===2 ? {width:1024,height:768} :
     {width:1440,height:900},permissions:["clipboard-read","clipboard-write"]})));
   if (staging) await Promise.all(contexts.map(context=>context.route(site+"**",stage)));
   const pages=await Promise.all(contexts.map(context=>context.newPage()));
@@ -83,7 +83,12 @@ async function start(pages,rules) {
     await table(page,"join").click();
     await root(page).locator("#fp-room-id").waitFor();
   }
-  await root(owner).locator("#fp-room-roster li").filter({hasText:"QA Seat 4"}).waitFor();
+  if (guests.length) await root(owner).locator("#fp-room-roster li").filter({hasText:"QA Seat "+pages.length}).waitFor();
+  for(let seat=pages.length;seat<4;seat++){
+    const slot=root(owner).locator('[data-bot-seat="'+seat+'"]');
+    await slot.click();
+    await slot.filter({hasText:"Bỏ Bot"}).waitFor();
+  }
   await Promise.all(pages.map(page=>table(page,"ready").click()));
   await Promise.all(pages.map(page=>root(page).locator(".seat-clock").first().waitFor()));
   assert.equal(await pop(owner).isVisible(),false);
@@ -99,7 +104,7 @@ async function play(pages,pairs,firstSeat = 0) {
     const started=performance.now();
     await piece(page,from).click();
     await piece(page,to).click();
-    await root(page).locator("#fp-moves").getByText(pair,{exact:true}).last().waitFor();
+    await root(page).locator('[data-move="'+pair+'"]').last().waitFor();
     timings.push(performance.now()-started);
   }
 }
@@ -176,19 +181,62 @@ async function ffaFinal({contexts,pages},code) {
     automaticKingMoves:2,reconnectedSeats:resumed.map(view=>view.seat),sameTerminalRevision:true,
     wallSeconds:Math.round((Date.now()-start)/1000)};
 }
+async function waitSnapshot(page,code,predicate) {
+  const until=Date.now()+23000;
+  for (;;) {
+    const state=await snapshot(page,code);
+    if (predicate(state.match)) return state;
+    if (Date.now()>=until) throw new Error("Production bot room did not converge");
+    await new Promise(resolve=>setTimeout(resolve,350));
+  }
+}
 try {
-  const variants=mode==="staged" ? ["FFA","Teams"] : mode==="deployed-final" ?
+  const variants=mode.startsWith("staged") || mode==="deployed-bots" ? ["FFA","Teams"] : mode==="deployed-final" ?
     [process.argv[3] ?? "FFA"] : ["FFA"];
   if (!variants.every(rules=>["FFA","Teams"].includes(rules))) throw new Error("Choose FFA or Teams");
   for (const rules of variants) {
-    const {contexts,pages}=await players();
+    const bots=mode.endsWith("-bots");
+    const humans=bots ? (rules==="FFA"?1:2) : 4;
+    const {contexts,pages}=await players(humans);
+    let hold=bots&&rules==="Teams";
+    if (hold) for (const context of contexts) await context.route("**/bot-worker.mjs",route=>hold?route.abort():route.continue());
     const code=await start(pages,rules);
+    if (bots) {
+      await play(pages,setup.slice(0,humans));
+      let controllerHandoff=false;
+      if (hold) {
+        const initial=await waitSnapshot(pages[0],code,match=>Boolean(match?.botLease));
+        const offline=initial.match.botLease.seat;
+        await contexts[offline].setOffline(true);
+        hold=false;
+        await waitSnapshot(pages[1-offline],code,match=>match?.ply>=4);
+        await contexts[offline].setOffline(false);
+        await pages[offline].reload();
+        await root(pages[offline]).locator(".seat-clock").first().waitFor();
+        assert.equal((await snapshot(pages[offline],code)).seat,offline);
+        controllerHandoff=true;
+      }
+      const canonical=await waitSnapshot(pages[0],code,match=>match?.ply>=4);
+      assert.equal(canonical.match.ply,4);
+      assert.equal(canonical.roster.filter(member=>member.type==="bot").length,4-humans);
+      assert.ok(canonical.match.actions.every(move=>move.from && move.to && move.timeout===undefined));
+      await root(pages[0]).locator("#fp-moves [data-move]").nth(3).waitFor();
+      await button(pages[0],"copy").click();
+      assert.deepEqual(decodeRecord(await pages[0].evaluate(()=>navigator.clipboard.readText())).game.exportState().moves,canonical.match.actions);
+      const [replay]=await Promise.all([pages[0].waitForEvent("popup"),button(pages[0],"review").click()]);
+      await replay.locator(".four-player-review .fp-tile").first().waitFor();
+      await replay.close();
+      await pages[0].screenshot({path:join(out,"screenshots","production-bots-"+rules.toLowerCase()+"-1440x900.png")});
+      results.push({rules,contexts:humans,bots:4-humans,plies:canonical.match.ply,controllerHandoff,replay:true});
+      await Promise.all(contexts.map(context=>context.close()));
+      continue;
+    }
     const pairs=rules==="Teams" ? historicalTeams.flatMap(round=>round.split(" ")) : setup;
     await play(pages,pairs);
     const terminal=mode==="deployed-final" && rules==="FFA" ? await ffaFinal({contexts,pages},code) : null;
     await pages[2].reload();
     await root(pages[2]).locator(".seat-clock").first().waitFor();
-    await root(pages[2]).locator("#fp-moves").getByText(pairs.at(-1),{exact:true}).last().waitFor();
+    await root(pages[2]).locator('[data-move="'+pairs.at(-1)+'"]').last().waitFor();
     await button(pages[2],"copy").click();
     const record=await pages[2].evaluate(()=>navigator.clipboard.readText());
     const decoded=decodeRecord(record);

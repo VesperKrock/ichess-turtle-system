@@ -13,9 +13,12 @@ const names = { k:"king", q:"queen", r:"rook", b:"bishop", n:"knight", p:"pawn" 
 const viPieces = { k:"Vua", q:"Hậu", r:"Xe", b:"Tượng", n:"Mã", p:"Tốt" };
 
 export const seatLabels = lang => lang === "vi" ? ["Đỏ","Xanh dương","Vàng","Xanh lá"] : ["Red","Blue","Yellow","Green"];
-export const seatAbbreviations = lang => lang === "vi" ? ["Đỏ","Lam","Vàng","Lục"] : ["Red","Blue","Gold","Green"];
+export const seatAbbreviations = lang => lang === "vi" ? ["Đ","L","V","X"] : ["R","B","Y","G"];
 export const pieceLabel = (kind, lang) => lang === "vi" ? viPieces[kind] : names[kind];
 export const languageText = (lang, vi, en) => lang === "vi" ? vi : en;
+const onePointQueen = (piece, ruleset) => ruleset==="FFA" && piece.kind==="q" && piece.promoted;
+export const artworkLabel = (piece,language,ruleset) => onePointQueen(piece,ruleset) ?
+  languageText(language,"Hậu phong cấp (1 điểm)","Promoted queen (1 point)") : pieceLabel(piece.kind,language);
 
 export function node(tag, className, text) {
   const element = document.createElement(tag);
@@ -31,7 +34,7 @@ export function colorPieces(board, theme) {
   board.style.setProperty("--dark-edge",lightDark.has(theme) ? "#fff4e1" : "#12151b");
 }
 
-export function pieceArt(piece) {
+export function pieceArt(piece, language = "vi", ruleset) {
   const result = node("span","fp-piece seat-" + SEATS[piece.seat] + (piece.dead ? " dead" : ""));
   const layer = node("span","fp-piece-art");
   const image = node("img");
@@ -42,6 +45,12 @@ export function pieceArt(piece) {
   layer.style.setProperty("--art",'url("' + url + '")');
   layer.append(image);
   result.append(layer);
+  if (onePointQueen(piece,ruleset)) {
+    const mark=node("span","fp-one-point","1");
+    mark.setAttribute("aria-hidden","true");
+    result.title=artworkLabel(piece,language,ruleset);
+    result.append(mark);
+  }
   return result;
 }
 
@@ -70,9 +79,9 @@ export function renderCrossBoard(board, state, { rotation = 0, selected = -1, ta
     const piece = state.board[at];
     if (piece) {
       cell.dataset.piece = SEATS[piece.seat] + ":" + piece.kind;
-      cell.append(pieceArt(piece));
+      cell.append(pieceArt(piece,language,state.ruleset));
     }
-    cell.setAttribute("aria-label", square + (piece ? " · " + pieceLabel(piece.kind,language) + " " +
+    cell.setAttribute("aria-label", square + (piece ? " · " + artworkLabel(piece,language,state.ruleset) + " " +
       namesBySeat[piece.seat] + (piece.dead ? " (" + languageText(language,"xám","inactive") + ")" : "") : ""));
     const left = col === (row < 3 || row > 10 ? 3 : 0);
     const bottom = row === (col < 3 || col > 10 ? 10 : 13);

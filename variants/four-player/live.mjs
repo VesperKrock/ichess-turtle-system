@@ -1,9 +1,9 @@
 import { FourPlayerGame, SEATS, SQUARES, displayCell, legalMoves, checkingPieces, squareIndex, squareName } from "./engine.mjs";
 import { SESSION_KEY, HISTORY_KEY, FOCUS_KEY, HANDOFF_PREFIX, sessionData, decodeSession, defaultPlayers,
-  normalizePlayers, moveLabel, moveRows, encodeRecord } from "./record.mjs";
-import { node, renderCrossBoard, pieceArt, pieceLabel, colorPieces, seatLabels, seatAbbreviations, languageText } from "./presentation.mjs";
-import { mountOnline } from "./online/controls.mjs";
-import { ONLINE_ROTATION_KEY, onlineConfig } from "./online/client.mjs";
+  normalizePlayers, moveLabel, moveRows, encodeRecord } from "./record.mjs?v=4pc-polish";
+import { node, renderCrossBoard, pieceArt, pieceLabel, artworkLabel, colorPieces, seatLabels, seatAbbreviations, languageText } from "./presentation.mjs?v=4pc-polish";
+import { mountOnline } from "./online/controls.mjs?v=4pc-polish";
+import { ONLINE_ROTATION_KEY, onlineConfig } from "./online/client.mjs?v=4pc-polish";
 
 const BUDGET = 350;
 const ONLINE_ACTIVE = "ichessVariants.four-player.onlineActive.v1";
@@ -13,7 +13,8 @@ const labels = {
   record:["Biên bản trận đấu","Scoresheet"], history:["Lịch sử ván","Game history"], historySub:["Xem các ván đã lưu","View saved games"],
   settings:["Cài đặt","Settings"], chessType:["Loại cờ","Chess type"], variantType:["Biến thể","Variant"],
   variantName:["Cờ biến thể","Chess variants"], rules:["Luật chơi","Rules"], mode:["Chế độ","Mode"],
-  local:["Cùng máy","Local"], setup:["Thiết lập ván","Game setup"], start:["Bắt đầu","Start"], switch:["Đổi loại cờ","Change chess type"],
+  local:["Cùng máy","Local"], setup:["Thiết lập ván","Game setup"], start:["Bắt đầu","Start"], switch:["Thoát ván","Exit game"],
+  player:["Người chơi","Player"], you:["Bạn","You"],
   look:["Giao diện","Appearance"], theme:["Theme bàn cờ","Board theme"], rotate:["Xoay bàn","Rotate board"],
   light:["Sáng / Tối","Light / Dark"], language:["Tiếng Việt / English","English / Tiếng Việt"],
   undo:["Hoàn tác","Undo"], redo:["Làm lại","Redo"], resume:["Tiếp tục Bot","Resume Bot"],
@@ -73,7 +74,7 @@ const markup = '<div class="four-shell"><div class="app">' +
 export function openFourPlayer(host, callbacks, resume = false) {
   const root = host.shadowRoot ?? host.attachShadow({mode:"open"});
   root.innerHTML = markup;
-  for (const resource of ["./layout.css","./presentation.css","./live.css"]) {
+  for (const resource of ["./layout.css","./presentation.css?v=4pc-polish","./live.css?v=4pc-polish"]) {
     const style = node("link");
     style.rel = "stylesheet";
     style.href = new URL(resource, import.meta.url).href;
@@ -155,17 +156,15 @@ export function openFourPlayer(host, callbacks, resume = false) {
       const row = node("div","record-row");
       row.append(node("span","",round));
       slots.forEach(slot => {
-        const label = slot ? moveLabel(slot.move,preferences.language) : "–";
+        const label = slot ? moveLabel(activeGame().frame(slot.ply-1).state,slot.move,lang) : "–";
         const button = node("button",slot?.ply === activeGame().ply ? "record-active" : "");
         button.type = "button";
+        button.textContent=label;
         if (slot) {
-          const [from,to] = label.split("-");
-          if (to === undefined) button.textContent = label;
-          else button.append(from+"-",node("wbr"),to);
+          if (slot.move.from!==undefined) button.dataset.move=squareName(slot.move.from)+"-"+squareName(slot.move.to);
           button.dataset.reviewPly = slot.ply;
           button.title = label;
         } else {
-          button.textContent=label;
           button.disabled = true;
         }
         row.append(button);
@@ -193,21 +192,20 @@ export function openFourPlayer(host, callbacks, resume = false) {
       const tags = [];
       if (session.players[i].name) tags.push(seatLabels(preferences.language)[i]);
       if (ruleset === "Teams") tags.push(copy("team") + " " + (i%2 ? "B":"A"));
-      if (session.players[i].type === "bot") tags.push("Bot");
+      const role=session.players[i].type==="bot" ? "Bot" : copy(onlineView?.seat===i?"you":"player");
       card.append(name);
       if (tags.length) card.append(node("span","seat-color",tags.join(" · ")));
-      const line = node("div","seat-line");
-      if (ruleset === "FFA") line.append(node("strong","seat-points",copy("points") + ": " + points[i]));
+      card.append(node("span","seat-role",role));
+      if (ruleset === "FFA") card.append(node("strong","seat-points",copy("points") + ": " + points[i]));
       if (captures[i].length) {
         const strip = node("span","captures");
         // Keep the card inside the cutout in late games while retaining the full list as text.
-        strip.title = captures[i].map(piece=>pieceLabel(piece.kind,preferences.language)).join(", ");
+        strip.title = captures[i].map(piece=>artworkLabel(piece,preferences.language,ruleset)).join(", ");
         strip.setAttribute("aria-label",strip.title);
-        strip.append(...captures[i].slice(-4).map(pieceArt));
+        strip.append(...captures[i].slice(-4).map(piece=>pieceArt(piece,preferences.language,ruleset)));
         if (captures[i].length > 4) strip.append(node("span","seat-state","+"+(captures[i].length-4)));
-        line.append(strip);
+        card.append(strip);
       }
-      if (line.childElementCount) card.append(line);
       if (onlineView) {
         const seconds=Math.max(0,Math.ceil(onlineView.match.remaining[i]/1000));
         const clock=node("time","seat-clock",Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0"));
@@ -264,9 +262,11 @@ export function openFourPlayer(host, callbacks, resume = false) {
         " · " + languageText(language,...reasons[result.reason]);
     }
     $("fp-turn").textContent = status;
+    $("fp-turn").className="turn"+(result ? "" : " seat-"+SEATS[turn]);
     if (online) {
       findAction("online").textContent=online.tr(online.room ? "info" : "online");
       findAction("setup").hidden=Boolean(onlineView);
+      findAction("switch").textContent=online.room ? online.tr("leave") : copy("switch");
       online.draw();
     }
     if (storageFailed) announce(copy("save"));
@@ -338,7 +338,10 @@ export function openFourPlayer(host, callbacks, resume = false) {
 
   function clearSelection() {
     selected = -1;
+    const id=pointer?.id;
     pointer = null;
+    if (id!==undefined && board.hasPointerCapture(id)) board.releasePointerCapture(id);
+    board.querySelector(".fp-drag-source")?.classList.remove("fp-drag-source");
     ghost?.remove();
     ghost = null;
   }
@@ -371,13 +374,27 @@ export function openFourPlayer(host, callbacks, resume = false) {
     render();
   }
 
-  const tileAt = event => root.elementFromPoint(event.clientX,event.clientY)?.closest("[data-square]")?.dataset.square;
-  board.addEventListener("contextmenu",event=>event.preventDefault());
+  const tileAt = event => {
+    const tile=root.elementFromPoint(event.clientX,event.clientY)?.closest(".fp-tile");
+    return board.contains(tile) ? tile.dataset.square : undefined;
+  };
+  function cancelGesture() {
+    if (!pointer && selected<0) return false;
+    clearSelection();
+    annotations.cancel();
+    suppressClick=true;
+    render();
+    return true;
+  }
+  board.addEventListener("contextmenu",event=>{event.preventDefault(); if (pointer) cancelGesture();});
+  // Chorded right-clicks fire mousedown even when the left pointer is already down.
+  board.addEventListener("mousedown",event=>{ if (event.button===2 && pointer) cancelGesture(); });
   board.addEventListener("pointerdown",event=>{
     const square = event.target.closest("[data-square]")?.dataset.square;
+    if (event.button === 2) { event.preventDefault(); if (!cancelGesture() && square) annotations.start(square); return; }
     if (!square) return;
-    if (event.button === 2) { event.preventDefault(); if (!pointer) annotations.start(square); return; }
     if (event.button !== 0 || !humanTurn()) return;
+    suppressClick=false;
     annotations.cancel();
     annotations.clear();
     const at = squareIndex(square), piece = activeGame().state.board[at];
@@ -386,10 +403,14 @@ export function openFourPlayer(host, callbacks, resume = false) {
   board.addEventListener("pointermove",event=>{
     if (pointer?.id !== event.pointerId) return;
     if (!ghost && Math.hypot(event.clientX-pointer.x,event.clientY-pointer.y)>6) {
-      board.setPointerCapture(event.pointerId);
-      ghost = pieceArt(activeGame().state.board[pointer.at]);
+      try { board.setPointerCapture(event.pointerId); } catch { cancelGesture(); return; }
+      const source=board.querySelector('[data-square="'+squareName(pointer.at)+'"]');
+      const art=source.querySelector(".fp-piece");
+      ghost=art.cloneNode(true);
       ghost.classList.add("floating");
-      ghost.style.width = (board.clientWidth/14*.82)+"px";
+      ghost.style.width=art.getBoundingClientRect().width+"px";
+      ghost.style.setProperty("--piece-edge",getComputedStyle(source).getPropertyValue("--piece-edge"));
+      source.classList.add("fp-drag-source");
       shell.append(ghost);
     }
     if (ghost) {
@@ -410,14 +431,14 @@ export function openFourPlayer(host, callbacks, resume = false) {
     if (dragged) {
       clearSelection();
       suppressClick = true;
-      setTimeout(()=>{ suppressClick=false; },0);
       if (!attempt(from,destination)) render();
     } else pointer = null;
   });
-  board.addEventListener("pointercancel", ()=>{ clearSelection(); annotations.cancel(); render(); });
+  board.addEventListener("pointercancel", ()=>{ cancelGesture(); annotations.cancel(); });
+  board.addEventListener("lostpointercapture",()=>{if (pointer) cancelGesture();});
   board.addEventListener("pointerleave", event=>{ if (!(event.buttons & 2)) annotations.cancel(); });
   board.addEventListener("click",event=>{
-    if (!suppressClick) squareClick(event.target.closest("[data-square]")?.dataset.square);
+    if (!suppressClick || event.detail===0) squareClick(event.target.closest("[data-square]")?.dataset.square);
     suppressClick = false;
   });
   board.addEventListener("keydown",event=>{
@@ -441,7 +462,7 @@ export function openFourPlayer(host, callbacks, resume = false) {
   function review(target = session, ply = target.game.ply) {
     try {
       const id = crypto.randomUUID();
-      localStorage.setItem(HANDOFF_PREFIX+id,JSON.stringify({text:encodeRecord(target.game,target.players),
+      localStorage.setItem(HANDOFF_PREFIX+id,JSON.stringify({text:encodeRecord(target.game,target.players,[],true,preferences.language),
         language:preferences.language,boardTheme:preferences.boardTheme,rotation:target.rotation,ply,createdAt:Date.now()}));
       const url = new URL("../../replay/",import.meta.url);
       url.searchParams.set("variant","four-player");
@@ -527,7 +548,10 @@ export function openFourPlayer(host, callbacks, resume = false) {
 
   const actions = {
     setup, review:()=>review(), history:showHistory,
-    switch:callbacks.exit,
+    switch:()=>{
+      if (online?.room) online.exit(callbacks.exit);
+      else callbacks.exit();
+    },
     cancelSetup:()=>$("fp-setup").close(),
     cancelPromotion:()=>$("fp-promotion").close(),
     closeHistory:()=>$("fp-history").close(),
@@ -540,7 +564,7 @@ export function openFourPlayer(host, callbacks, resume = false) {
       annotations.cancel();
       clearSelection();
       session.rotation=(session.rotation+1)%4;
-      if (onlineView) { try {localStorage.setItem(ONLINE_ROTATION_KEY,String(session.rotation));} catch {} }
+      if (onlineView) { try {localStorage.setItem(ONLINE_ROTATION_KEY,JSON.stringify({code:onlineView.code,seat:onlineView.seat,rotation:session.rotation}));} catch {} }
       else persist();
       render();
     },
@@ -552,7 +576,7 @@ export function openFourPlayer(host, callbacks, resume = false) {
     undo:()=>step("undo"), redo:()=>step("redo"),
     resume:()=>{continuePast=true;scheduleBot();},
     copy:async()=>{
-      const text=encodeRecord(activeGame(),session.players);
+      const text=encodeRecord(activeGame(),session.players,[],true,preferences.language);
       try {
         await navigator.clipboard.writeText(text);
         const button = findAction("copy");
@@ -595,7 +619,7 @@ export function openFourPlayer(host, callbacks, resume = false) {
   });
   observer.observe(board);
   function visibility() { if (document.hidden) stopBot(); else scheduleBot(); }
-  function cancelRight() { annotations.cancel(); }
+  function cancelRight(event) { annotations.cancel(); if (event.type==="blur" || pointer && event.button===0) cancelGesture(); }
   document.addEventListener("visibilitychange",visibility);
   window.addEventListener("pointerup",cancelRight);
   window.addEventListener("blur",cancelRight);
@@ -603,7 +627,7 @@ export function openFourPlayer(host, callbacks, resume = false) {
   window.addEventListener("pageshow",scheduleBot);
   const config=onlineConfig(callbacks.onlineConfig);
   const online=config ? mountOnline(root,config,{
-    language:()=>preferences.language,visible:appears,announce,
+    language:()=>preferences.language,visible:appears,announce,refresh:render,
     accept(next,view) {
       const newMatch=onlineView?.match.id!==view.match.id;
       const prev=onlineView?.match.ply ?? 0;

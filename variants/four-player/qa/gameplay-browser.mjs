@@ -298,9 +298,15 @@ try {
   assert.match(await game(mobile).locator(".mobile-gate p").textContent(),/laptop\/PC/);
   await snap(mobile,"mobile-390x844");
   await game(mobile).locator(".mobile-gate [data-action=switch]").click();
+  await mobile.locator("body.four-player-chooser #chessTypeSelect").waitFor();
+  await mobile.selectOption("#chessTypeSelect","standard");
+  await mobile.click("#applySettingsButton");
   await mobile.locator("#board .square").first().waitFor();
   await mobile.context().close();
   await button(page,"switch").click();
+  await page.locator("body.four-player-chooser #chessTypeSelect").waitFor();
+  await page.selectOption("#chessTypeSelect","standard");
+  await page.click("#applySettingsButton");
   await page.locator("#board .square").first().waitFor();
   await page.selectOption("#chessTypeSelect","variants");
   await page.selectOption("#variantSelect","twin-kings");
@@ -313,6 +319,10 @@ try {
   await page.click("#applySettingsButton");
   await tile(page,"h1").waitFor();
   await button(page,"switch").click();
+  await page.locator("body.four-player-chooser #chessTypeSelect").waitFor();
+  await page.selectOption("#variantSelect","twin-kings");
+  assert.equal(await twin.isVisible(),false);
+  await page.click("#applySettingsButton");
   await twin.locator('[data-square="e4"]').waitFor();
   assert.equal(await twin.locator('[data-square="e4"]').getAttribute("data-piece"),"P");
   console.log("PASS switching Standard → Song Vương → 4PC → Song Vương preserves the ongoing Song Vương match");

@@ -128,6 +128,19 @@ body.four-player-active > main > :not(#fourPlayerMount) {
   display: none;
 }
 
+body.four-player-chooser .game-layout {
+  display:grid;
+  grid-template-columns:minmax(0, 440px);
+  justify-content:center;
+  margin:clamp(20px,10vh,90px) auto 20px;
+}
+body.four-player-chooser .game-layout > :not(.side-panel),
+body.four-player-chooser .side-panel > :not(.mode-panel),
+body.four-player-chooser #status {
+  display:none !important;
+}
+body.four-player-chooser .game-layout > .side-panel { grid-area:1 / 1; }
+
 #drag-layer {
   position: fixed;
   inset: 0;

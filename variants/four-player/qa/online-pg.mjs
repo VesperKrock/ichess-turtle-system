@@ -12,7 +12,7 @@ const RPC = {
 };
 const migration = new URL("../../../supabase/migrations/20261228044119_four_player_online.sql",import.meta.url);
 
-export async function onlinePg() {
+export async function onlinePg({allowBots=false}={}) {
   const module = process.env.ICHESS_PGLITE_MODULE;
   const {PGlite} = await import(module ? pathToFileURL(module) : "@electric-sql/pglite");
   const db = new PGlite();
@@ -52,7 +52,7 @@ export async function onlinePg() {
   const url="http://127.0.0.1:"+pgHTTP.address().port;
   const store=supabaseStore(url,"qa-service");
   let sequence=420410;
-  const handle=onlineService(store,{nowCode:()=>String(++sequence),seed:()=>4791});
+  const handle=onlineService(store,{nowCode:()=>String(++sequence),seed:()=>4791,allowBots});
   return {db,store,handle,as,stats,
     async peek(code) {
       const [{row}]=await as("service_role","select public.four_player_room_read($1) as row",[code]);

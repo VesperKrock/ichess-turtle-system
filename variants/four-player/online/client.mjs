@@ -85,6 +85,7 @@ export function openOnlineClient(config, {change,error}) {
   function send(op, params = {}) {
     const intentRevision = revision;
     const intentMatch = view?.match?.id ?? null;
+    const background=op==="botClaim" || op==="botMove";
     const task = async () => {
       if (closed || !active || (!seat && !["create","join"].includes(op))) return false;
       const admission = ["create","join"].includes(op);
@@ -120,14 +121,14 @@ export function openOnlineClient(config, {change,error}) {
             clearView();
             change(null,null);
           }
-          error(data.error ?? "network");
+          if (!background) error(data.error ?? "network");
           return false;
         }
-        error("");
+        if (!background) error("");
         return true;
       } catch (problem) {
         if (problem.message === "history") clearView();
-        error(["history","version"].includes(problem.message) ? problem.message : "network");
+        if (!background) error(["history","version"].includes(problem.message) ? problem.message : "network");
         return false;
       } finally { poll(); }
     };

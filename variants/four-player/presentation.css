@@ -34,9 +34,15 @@
 .fp-coord.file { bottom: 2px; right: 2px; }
 .fp-piece {
   display: inline-grid; place-items: center; width: 82%; aspect-ratio: 1;
+  position: relative; container-type: inline-size;
   pointer-events: none; color: var(--piece-fill,#969696);
   filter: drop-shadow(1px 0 var(--piece-edge,#12151b)) drop-shadow(-1px 0 var(--piece-edge,#12151b))
     drop-shadow(0 1px var(--piece-edge,#12151b)) drop-shadow(0 -1px var(--piece-edge,#12151b));
+}
+.fp-one-point {
+  display:grid; place-items:center; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+  width:50%; aspect-ratio:1; border-radius:50%; background:#171a23; color:#fff;
+  font:bold max(8px, 49cqw)/1 Arial,sans-serif;
 }
 .fp-piece-art { display: grid; width: 100%; height:100%; isolation: isolate; }
 .fp-piece-art::before, .fp-piece img { grid-area: 1 / 1; width: 100%; height: 100%; }
