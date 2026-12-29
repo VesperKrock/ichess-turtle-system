@@ -8106,7 +8106,7 @@ document.addEventListener("DOMContentLoaded", function () {
     variantLoading = true;
     updateModeControls();
     try {
-      const module = await import("./variants/four-player/live.mjs?v=4pc-r3");
+      const module = await import("./variants/four-player/live.mjs?v=4pc-r3-2");
       if (request !== variantRequest || variantBlockedByOnline()) return false;
       if (twinKingsActive) {
         if (!deactivateTwinKings(true)) return false;

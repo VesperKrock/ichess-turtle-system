@@ -30,6 +30,7 @@ const labels = {
   watch:["Tiếp tục xem Bot chơi","Watch the bots continue"], end:["Kết thúc","Finish"],
   official:["Đã chốt phần thi có người thật","Official match concluded"],
   exhibition:["Đang xem Bot biểu diễn · Không tính vào lịch sử","Bot exhibition · Excluded from history"],
+  exhibitionMode:["Bot biểu diễn","Bot exhibition"],
   exhibitionResult:["Kết quả biểu diễn Bot","Bot exhibition result"], stopWatching:["Rời phần xem","Stop watching"],
   mobile:["Cờ vua 4 người được tối ưu cho laptop/PC hoặc máy tính bảng nằm ngang.",
     "Four-Player Chess is optimized for a computer or a tablet in landscape."],
@@ -250,7 +251,7 @@ export function openFourPlayer(host, callbacks, resume = false) {
     for (const item of root.querySelectorAll("[data-label]")) item.textContent = copy(item.dataset.label);
     $("fp-heading").textContent = copy("variant") + " · " + state.ruleset;
     $("fp-stop-watch").hidden=!exhibition;
-    if (onlineView) $("fp-mode").textContent=exhibition ? copy("exhibition") : online.tr("online");
+    if (onlineView) $("fp-mode").textContent=exhibition ? copy("exhibitionMode") : online.tr("online");
     $("fp-rules").value = state.ruleset;
     const theme = $("fp-theme");
     theme.replaceChildren(...themeNames.map(([key,vi,en])=>new Option(languageText(language,vi,en),key)));
@@ -290,7 +291,8 @@ export function openFourPlayer(host, callbacks, resume = false) {
       findAction("online").hidden=exhibition;
       findAction("online").textContent=online.tr(online.room ? "info" : "online");
       findAction("setup").hidden=Boolean(onlineView);
-      findAction("switch").textContent=exhibition ? copy("stopWatching") : online.room ? online.tr("leave") : copy("switch");
+      findAction("switch").hidden=exhibition;
+      findAction("switch").textContent=online.room ? online.tr("leave") : copy("switch");
       online.draw();
     }
     if (storageFailed) announce(copy("save"));
