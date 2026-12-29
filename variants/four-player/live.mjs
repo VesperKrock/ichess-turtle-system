@@ -290,7 +290,7 @@ export function openFourPlayer(host, callbacks, resume = false) {
     if (online) {
       findAction("online").hidden=exhibition;
       findAction("online").textContent=online.tr(online.room ? "info" : "online");
-      findAction("setup").hidden=Boolean(onlineView);
+      findAction("setup").hidden=Boolean(online.room);
       findAction("switch").hidden=exhibition;
       findAction("switch").textContent=online.room ? online.tr("leave") : copy("switch");
       online.draw();
@@ -531,7 +531,7 @@ export function openFourPlayer(host, callbacks, resume = false) {
 
   const readSetup = () => SEATS.map((_,i)=>({type:$("fp-type-"+i).value,name:$("fp-name-"+i).value}));
   function setup() {
-    if (onlineView) { online.open(); return; }
+    if (online?.room) { online.open(); return; }
     stopBot();
     $("fp-setup-rules").value=activeGame().state.ruleset;
     $("fp-setup-error").textContent="";
@@ -621,6 +621,7 @@ export function openFourPlayer(host, callbacks, resume = false) {
     },
     light:callbacks.appearance, language:callbacks.language,
     online:()=>{
+      $("fp-setup").close();
       try { localStorage.setItem(ONLINE_ACTIVE,"1"); } catch {}
       online?.open();
     },

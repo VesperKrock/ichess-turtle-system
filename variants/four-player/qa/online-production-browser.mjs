@@ -80,6 +80,7 @@ async function start(pages,rules) {
   await table(owner,"create").click();
   await root(owner).locator("#fp-room-id").waitFor();
   const code=(await root(owner).locator("#fp-room-id").textContent()).match(/4PC (\d{6})/)[1];
+  assert.equal(await root(owner).locator("#fp-setup").isVisible(),false);
   for (const [i,page] of guests.entries()) {
     await page.goto(site+"?4pcRoom="+code);
     await root(page).locator("#fp-online-name").fill("QA Seat "+(i+2));
@@ -266,6 +267,7 @@ async function serverBotCanary(rules) {
     assert.ok(experience.game.ply>closed.ply);
     assert.deepEqual(experience.game.frame(closed.ply).state.points,closed.points);
     assert.deepEqual(readQaMatch(code),closed);
+    await view.screenshot({path:join(out,"screenshots","r3-production-ffa-exhibition.png")});
     await witness.close();
     Object.assign(result,{official:closed.official,officialPly:closed.ply,officialPoints:closed.points,
       exhibitionPly:experience.game.ply,canonicalStayedFrozen:true});
@@ -275,11 +277,16 @@ async function serverBotCanary(rules) {
 
 try {
   const r3=mode.endsWith("-r3");
-  const variants=mode.startsWith("staged") || mode==="deployed-bots" || r3 ? ["FFA","Teams"] : mode==="deployed-final" ?
+  const variants=r3 && process.argv[3] ? [process.argv[3]] : mode.startsWith("staged") || mode==="deployed-bots" || r3 ? ["FFA","Teams"] : mode==="deployed-final" ?
     [process.argv[3] ?? "FFA"] : ["FFA"];
   if (!variants.every(rules=>["FFA","Teams"].includes(rules))) throw new Error("Choose FFA or Teams");
   for (const rules of variants) {
-    if (r3) { results.push(await serverBotCanary(rules)); continue; }
+    if (r3) {
+      const result=await serverBotCanary(rules);
+      console.log(JSON.stringify(result));
+      results.push(result);
+      continue;
+    }
     const bots=mode.endsWith("-bots");
     const humans=bots ? (rules==="FFA"?1:2) : 4;
     const {contexts,pages}=await players(humans);
@@ -341,13 +348,13 @@ try {
     results.push({rules,contexts:4,plies:decoded.game.ply,result:decoded.game.state.result?.reason ?? "inProgress",f5:true,replay:true,...terminal});
     await Promise.all(contexts.map(context=>context.close()));
   }
-  assert.ok(liveCalls>=(r3?12:16));
+  assert.ok(liveCalls>=(r3?6*variants.length:16));
   assert.equal(failedCalls,0);
   assert.deepEqual(errors,[]);
   timings.sort((a,b)=>a-b);
   const statistics={mode,edge,chrome:browser.version(),results,liveCalls,failedCalls,
     p95ActorMs:timings[Math.ceil(timings.length*.95)-1]};
-  const file=mode==="deployed-final" ? mode+"-"+variants[0].toLowerCase() : mode;
+  const file=mode==="deployed-final" || r3 && process.argv[3] ? mode+"-"+variants[0].toLowerCase() : mode;
   await writeFile(join(out,"production-"+file+".json"),JSON.stringify(statistics,null,2)+"\n");
   console.log(JSON.stringify(statistics));
 } catch (error) {
