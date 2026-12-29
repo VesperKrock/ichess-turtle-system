@@ -12,6 +12,7 @@ export function supabaseStore(url, serverKey) {
     head:(code,revision,digest)=>rpc("room_head",{p_code:code,p_revision:revision,p_digest:digest}),
     owner:digest=>rpc("room_owner",{p_owner:digest}),
     create:(code,digest,room)=>rpc("room_create",{p_code:code,p_owner:digest,p_room:room}),
+    due:ticket=>rpc("room_due",{p_ticket:ticket}),
     cas:(code,revision,room)=>rpc("room_cas",{p_code:code,p_revision:revision,p_room:room})
   };
 }

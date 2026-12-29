@@ -112,11 +112,18 @@ export function restoreSession(storage) {
 }
 
 export function retireSession(storage, session) {
+  archiveSession(storage, session);
   const raw = storage.getItem(SESSION_KEY);
-  if (session.finishedAt) storage.setItem(HISTORY_PREFIX + session.gameId, encodeSession(session));
   if (raw && JSON.parse(raw)?.gameId === session.gameId && storage.getItem(SESSION_KEY) === raw) {
     storage.removeItem(SESSION_KEY);
   }
+}
+
+export function archiveSession(storage, session) {
+  if (!session.game.history().length) return;
+  const data=JSON.parse(encodeSession(session));
+  data.archivedAt=new Date().toISOString();
+  storage.setItem(HISTORY_PREFIX+session.gameId,JSON.stringify(data));
 }
 
 export function preserveUnreadableSession(storage) {
@@ -137,13 +144,13 @@ export function savedGames(storage) {
     try {
       const entry = JSON.parse(storage.getItem(key));
       if (entry?.schemaVersion === 1 && entry.variantId === VARIANT_ID &&
-          entry.rulesVersion === RULES_VERSION && entry.phase === "finished" &&
-          key === HISTORY_PREFIX + entry.gameId && Number.isFinite(Date.parse(entry.finishedAt))) {
+          entry.rulesVersion === RULES_VERSION &&
+          key === HISTORY_PREFIX + entry.gameId && Number.isFinite(Date.parse(entry.finishedAt ?? entry.archivedAt))) {
         entries.push(entry);
       }
     } catch {
       // Keep unreadable records for recovery without blocking the other games.
     }
   }
-  return entries.sort((a, b) => Date.parse(b.finishedAt) - Date.parse(a.finishedAt));
+  return entries.sort((a, b) => Date.parse(b.finishedAt ?? b.archivedAt) - Date.parse(a.finishedAt ?? a.archivedAt));
 }

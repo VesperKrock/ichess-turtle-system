@@ -4,10 +4,10 @@ import { createReview, encodeReview, formatReviewText, HANDOFF_PREFIX } from "./
 import { compactNotation, labels, notation, resultText, sourceQualifier } from "./offline-text.mjs?v=r2-visual";
 import {
   archiveOnline, decodeSession, HISTORY_PREFIX, newSession, preserveUnreadableSession,
-  restoreSession, retireSession, savedGames, saveSession
-} from "./offline-session.mjs";
+  archiveSession, restoreSession, retireSession, savedGames, saveSession
+} from "./offline-session.mjs?v=4pc-r3";
 
-export { newSession, restoreSession } from "./offline-session.mjs";
+export { newSession, restoreSession } from "./offline-session.mjs?v=4pc-r3";
 
 const FILES = "abcdefgh";
 const element = id => document.getElementById(id);
@@ -56,7 +56,6 @@ export function createOfflineController({ preferences, translate, renderMaterial
   let pendingPromotion = null;
   let pointer = null;
   let ghost = null;
-  let preserveBeforeSave = false;
   const bot = createBotRunner();
   let botTicket = null;
   let roomView = null;
@@ -89,10 +88,6 @@ export function createOfflineController({ preferences, translate, renderMaterial
   function persist() {
     if (!session || session.online) return;
     try {
-      if (preserveBeforeSave) {
-        preserveUnreadableSession(localStorage);
-        preserveBeforeSave = false;
-      }
       const { soundEnabled, showLegalMoves } = preferences();
       session.settings = { soundEnabled, showLegalMoves };
       saveSession(localStorage, session);
@@ -437,11 +432,12 @@ export function createOfflineController({ preferences, translate, renderMaterial
       const entries = savedGames(localStorage);
       const locale = preferences().language === "vi" ? "vi-VN" : "en-GB";
       savedList.replaceChildren(...entries.map(entry => {
-        const date = new Date(entry.finishedAt).toLocaleString(locale);
+        const date = new Date(entry.finishedAt ?? entry.archivedAt).toLocaleString(locale);
         const mode = entry.mode === "bot" ? " · " + copy.botMode +
           " (" + copy[entry.playerColor === "w" ? "white" : "black"] + ")" :
           entry.mode === "online" ? " · " + copy.onlineMode : "";
-        const node = button(date + " · " + (resultText(entry, copy) ?? copy.replay) + mode);
+        const result=entry.phase==="playing" ? (preferences().language==="vi" ? "Chưa hoàn thành" : "Unfinished") : resultText(entry,copy);
+        const node = button(date + " · " + (result ?? copy.replay) + mode);
         node.dataset.gameId = entry.gameId;
         return node;
       }));
@@ -487,7 +483,7 @@ export function createOfflineController({ preferences, translate, renderMaterial
     }
   }
 
-  function load(next, save) {
+  function load(next) {
     const nextFrames = timeline(next.game);
     cancelBot();
     clearInput();
@@ -498,7 +494,6 @@ export function createOfflineController({ preferences, translate, renderMaterial
     roomView = next.online?.state() ?? null;
     frames = nextFrames;
     if (roomView) updateOnline(roomView, true);
-    if (save) persist();
     render();
     scheduleBot();
   }
@@ -553,26 +548,35 @@ export function createOfflineController({ preferences, translate, renderMaterial
 
   return {
     activate(next, save) {
-      if (save && session?.finishedAt && !session.online) {
+      if (save || next.online && session && !session.online) {
         try {
-          retireSession(localStorage, session);
+          if (session && !session.online) archiveSession(localStorage,session);
+          if (save) {
+            preserveUnreadableSession(localStorage);
+            const {soundEnabled,showLegalMoves}=preferences();
+            next.settings={soundEnabled,showLegalMoves};
+            saveSession(localStorage,next);
+          }
         } catch {
           report("storage");
           return false;
         }
       }
-      preserveBeforeSave = save;
       gamePanel.hidden = false;
       historySlot.hidden = false;
       board.hidden = false;
-      load(next, save);
+      load(next);
       return true;
     },
     deactivate(keepSession = false) {
       try {
-        if (!keepSession && !session.online) retireSession(localStorage, session);
+        if (session && !session.online) {
+          if (keepSession) archiveSession(localStorage,session);
+          else retireSession(localStorage, session);
+        }
       } catch {
         report("storage");
+        return false;
       }
       clearInput();
       cancelBot();
@@ -585,6 +589,7 @@ export function createOfflineController({ preferences, translate, renderMaterial
       session = null;
       roomView = null;
       premove = null;
+      return true;
     },
     render,
     drawAnnotations: annotations.draw,

@@ -1,4 +1,4 @@
-﻿console.log("script.js loaded");
+console.log("script.js loaded");
 
 let preventAccidentalZoomInstalled = false;
 
@@ -306,6 +306,7 @@ document.addEventListener("DOMContentLoaded", function () {
   let isRestoringMainGameSession = false;
   let mainGameSaveTimer = null;
   let savedCurrentGameHistoryId = null;
+  let mainGameHistoryId = null;
   const ONLINE_RESTORE_ROOM_CODE_STORAGE_KEY = "ichessOnlineRoomCode";
   const ONLINE_MOCK_DEFAULT_TIME_LABEL = "Không giới hạn";
   const ONLINE_DEFAULT_TIME_CONTROL = Object.freeze({
@@ -1120,6 +1121,7 @@ document.addEventListener("DOMContentLoaded", function () {
       gameHistory: "Lịch sử ván",
       gameHistorySubtitle: "Xem các ván đã lưu",
       gameHistoryEmpty: "Chưa có ván nào được lưu.",
+      historySaveFailed: "Không lưu được lịch sử. Ván hiện tại vẫn được giữ.",
       gameHistoryClearAll: "Xóa toàn bộ",
       gameHistoryClose: "Đóng",
       gameHistoryDelete: "Xóa",
@@ -1139,6 +1141,7 @@ document.addEventListener("DOMContentLoaded", function () {
       gameHistory: "Game History",
       gameHistorySubtitle: "View saved games",
       gameHistoryEmpty: "No saved games yet.",
+      historySaveFailed: "Could not save history. Your current game is still open.",
       gameHistoryClearAll: "Clear all",
       gameHistoryClose: "Close",
       gameHistoryDelete: "Delete",
@@ -2741,6 +2744,7 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
+    if (!archiveMainGame(null)) return;
     onlineRoomGameKey = gameKey;
     cancelPendingBee3Move();
     game.reset();
@@ -2807,6 +2811,10 @@ document.addEventListener("DOMContentLoaded", function () {
 
     clearOnlinePremove();
     resetOnlineResignConfirmation();
+    if ((room.backend !== "supabase" || room.positionVerified && !room.moveSubmitPending &&
+        getMainGameHistoryLength() === room.moveCount) && getMainGameHistoryLength()) {
+      saveCompletedGameToHistory(info.reasonKey, getWinnerColorFromGameOverInfo(info));
+    }
     const overlayKey = [room.roomCode, room.result || "none", room.resultReason || "none"].join(":");
     if (onlineFinishedOverlayKey === overlayKey) {
       return;
@@ -4161,6 +4169,7 @@ document.addEventListener("DOMContentLoaded", function () {
       gameOverInfo: cloneForMainGameStorage(gameOverInfo, null),
       gameOverReviewDismissed: gameOverReviewDismissed,
       savedCurrentGameHistoryId: savedCurrentGameHistoryId,
+      mainGameHistoryId: mainGameHistoryId,
       history: cloneForMainGameStorage(game.history({ verbose: true }), []),
       redoStack: cloneForMainGameStorage(redoStack, []),
       turtleMoveHistory: cloneForMainGameStorage(turtleMoveHistory, []),
@@ -4368,6 +4377,7 @@ document.addEventListener("DOMContentLoaded", function () {
       turtle2PenaltyKingSquare = savedData.turtle2PenaltyKingSquare || null;
       gameOverReviewDismissed = Boolean(savedData.gameOverReviewDismissed);
       savedCurrentGameHistoryId = savedData.savedCurrentGameHistoryId || null;
+      mainGameHistoryId = savedData.mainGameHistoryId || savedCurrentGameHistoryId;
       undoCount = Number(savedData.undoCount) || 0;
       lastBotMove = cloneForMainGameStorage(savedData.lastBotMove, null);
       lastMove = cloneForMainGameStorage(savedData.lastMove, null);
@@ -4716,7 +4726,7 @@ document.addEventListener("DOMContentLoaded", function () {
     showTemporaryStatus(hasGames ? "profileDeletedMovedGames" : "profileDeleted", {}, 1400);
   }
 
-  function loadGameHistoryItems() {
+  function loadGameHistoryItems(strict = false) {
     try {
       const raw = localStorage.getItem(MAIN_GAME_HISTORY_STORAGE_KEY);
       if (!raw) {
@@ -4726,15 +4736,10 @@ document.addEventListener("DOMContentLoaded", function () {
       const parsed = JSON.parse(raw);
       return Array.isArray(parsed) ? parsed.filter(function (item) {
         return item && item.id && item.savedAt;
-      }) : [];
+      }) : strict ? null : [];
     } catch (error) {
       console.warn("Could not read game history:", error);
-      try {
-        localStorage.removeItem(MAIN_GAME_HISTORY_STORAGE_KEY);
-      } catch (storageError) {
-        // Ignore secondary storage failures.
-      }
-      return [];
+      return strict ? null : [];
     }
   }
 
@@ -4743,8 +4748,10 @@ document.addEventListener("DOMContentLoaded", function () {
 
     try {
       localStorage.setItem(MAIN_GAME_HISTORY_STORAGE_KEY, JSON.stringify(safeItems));
+      return true;
     } catch (error) {
       console.warn("Could not save game history:", error);
+      return false;
     }
   }
 
@@ -4779,6 +4786,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function getResultLabelsForHistory(reason, winnerColor) {
+    if (reason === "unfinished") return { resultVi: "Chưa hoàn thành", resultEn: "Unfinished" };
     if (winnerColor === "w") {
       return {
         resultVi: "Trắng thắng",
@@ -4829,7 +4837,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const profile = getCurrentProfile();
 
     return {
-      id: savedAt.replace(/[^0-9A-Za-z]/g, "") + "-" + history.length + "-" + finalFen.length,
+      id: mainGameHistoryId || (mainGameHistoryId = crypto.randomUUID()),
       savedAt: savedAt,
       mode: currentMode,
       modeLabelVi: getModeLabelForHistory(currentMode, "vi"),
@@ -4853,19 +4861,32 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function saveCompletedGameToHistory(reason, winnerColor) {
-    if (isRestoringMainGameSession || savedCurrentGameHistoryId) {
-      return;
+    if (isRestoringMainGameSession || savedCurrentGameHistoryId || !getMainGameHistoryLength()) return true;
+    const previous = loadGameHistoryItems(true);
+    let item = createCompletedGameHistoryItem(reason, winnerColor);
+    const prior = previous?.find(existing => existing.id === item.id);
+    if (prior && prior.reason !== "unfinished" && (prior.reason !== item.reason || prior.movesTextEn !== item.movesTextEn)) {
+      mainGameHistoryId = null;
+      item = createCompletedGameHistoryItem(reason, winnerColor);
     }
-
-    const item = createCompletedGameHistoryItem(reason, winnerColor);
-    const items = loadGameHistoryItems().filter(function (existing) {
+    const items = previous?.filter(function (existing) {
       return existing.id !== item.id;
     });
-
-    items.unshift(item);
-    saveGameHistoryItems(items.slice(0, MAIN_GAME_HISTORY_LIMIT));
-    savedCurrentGameHistoryId = item.id;
+    if (!items || !saveGameHistoryItems([item, ...items])) {
+      showTemporaryStatus("historySaveFailed", null, 4000);
+      return false;
+    }
+    if (reason !== "unfinished") savedCurrentGameHistoryId = item.id;
     scheduleSaveMainGameSession();
+    return true;
+  }
+
+  function archiveMainGame(room = getOnlineRoomSnapshot()) {
+    if (turtleGameOver) return saveCompletedGameToHistory("capture-king", turtleWinner);
+    if (turtle2PenaltyGameOver) return saveCompletedGameToHistory("capture-king", oppositeColor(playerColor));
+    const result = (isOnlineMode() && getOnlineGameOverInfoFromRoom(room)) || getGameOverInfo(game);
+    return saveCompletedGameToHistory(result.isGameOver ? result.reasonKey : "unfinished",
+      getWinnerColorFromGameOverInfo(result));
   }
 
   function formatHistoryDate(savedAt) {
@@ -5934,6 +5955,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function createOnlineRoomFromEntry() {
     if (standardRouting || twinOnlineUi?.entering() || twinOnlineUi?.hasSeat() || twinKingsActive) return;
+    if (!archiveMainGame()) return;
     prepareOnlineModeForRoomEntry();
     setOnlineEntryMessage(null);
 
@@ -6043,6 +6065,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
     setOnlineJoinCode(roomCode);
 
+    if (!archiveMainGame()) return;
     prepareOnlineModeForRoomEntry();
     showOnlineJoinPanel();
     onlineJoinSubmitting = true;
@@ -6217,6 +6240,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     resetOnlineLeaveConfirmation();
+    if (!archiveMainGame(room)) return;
     const leavingRoomCode = room && room.roomCode ? room.roomCode : "";
     Promise.resolve(getOnlineRoomAdapter().leaveRoom()).then(function () {
       clearSavedOnlineRestoreRoomCode(leavingRoomCode);
@@ -6341,6 +6365,7 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
+    if (!archiveMainGame(room)) return;
     Promise.resolve(adapter.offerRematch()).then(function (result) {
       if (result && result.ok) {
         if (result.reason !== "already-pending") {
@@ -6364,6 +6389,7 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
+    if (!archiveMainGame()) return;
     Promise.resolve(adapter.acceptRematch()).catch(function (error) {
       console.warn("Online rematch accept failed:", error);
       showTemporaryStatus("onlineRematchUnavailable", null, 1400);
@@ -8012,6 +8038,7 @@ document.addEventListener("DOMContentLoaded", function () {
   function resetInteractionState() {
     gameOverReviewDismissed = false;
     savedCurrentGameHistoryId = null;
+    mainGameHistoryId = null;
     clearTemporaryStatus();
     clearSelection();
     clearAnnotations();
@@ -8079,10 +8106,14 @@ document.addEventListener("DOMContentLoaded", function () {
     variantLoading = true;
     updateModeControls();
     try {
-      const module = await import("./variants/four-player/live.mjs?v=4pc-polish-2");
+      const module = await import("./variants/four-player/live.mjs?v=4pc-r3");
       if (request !== variantRequest || variantBlockedByOnline()) return false;
-      if (twinKingsActive) deactivateTwinKings(true);
-      else if (!resume && !isOnlineMode()) saveMainGameSession();
+      if (twinKingsActive) {
+        if (!deactivateTwinKings(true)) return false;
+      } else if (!resume && !isOnlineMode()) {
+        if (!archiveMainGame()) return false;
+        saveMainGameSession();
+      }
       twinOnlineUi?.dismiss();
       clearTimeout(mainGameSaveTimer);
       mainGameSaveTimer = null;
@@ -8203,6 +8234,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function activateTwinKings(module, session, fresh, draft) {
+    const replacingStandard = !twinKingsActive;
     twinKingsUi ??= module.createOfflineController({
       preferences: function () { return { language, soundEnabled, showLegalMoves: legalMovesEnabled }; },
       translate: t,
@@ -8239,7 +8271,17 @@ document.addEventListener("DOMContentLoaded", function () {
       soundEnabled = session.settings.soundEnabled;
       legalMovesEnabled = session.settings.showLegalMoves;
     }
-    if (!twinKingsUi.activate(session, fresh)) return;
+    if (!twinKingsUi.activate(session, fresh)) {
+      if (replacingStandard) {
+        twinKingsActive = false;
+        board.inert = false;
+        board.hidden = false;
+        document.body.classList.remove("twin-kings-active", "twin-kings-online-active");
+        restoreLegacyPage();
+        updateModeControls();
+      }
+      return;
+    }
     if (!fresh) {
       twinModeSelect.value = session.mode;
       twinColorSelect.value = session.playerColor || "w";
@@ -8262,19 +8304,20 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function deactivateTwinKings(keepSession = false) {
-    if (!twinKingsActive) return;
-    twinKingsUi.deactivate(keepSession);
+    if (!twinKingsActive) return true;
+    if (!twinKingsUi.deactivate(keepSession)) return false;
     twinKingsActive = false;
     appliedTwinDraft = null;
     board.inert = false;
     board.hidden = false;
     document.body.classList.remove("twin-kings-active", "twin-kings-online-active");
+    return true;
   }
 
   async function loadTwinOnline() {
     const [onlineModule, controllerModule] = await Promise.all([
       import("./variants/twin-kings/online/ui.mjs?v=r2-final"),
-      import("./variants/twin-kings/offline-controller.mjs?v=shared-annotations")
+      import("./variants/twin-kings/offline-controller.mjs?v=4pc-r3")
     ]);
     const config = onlineModule.getConfig(window.IChessTwinOnlineConfig);
     if (!config) { reportVariant("load"); return; }
@@ -8289,7 +8332,7 @@ document.addEventListener("DOMContentLoaded", function () {
       language: () => language,
       isFlipped: () => twinKingsActive ? twinKingsUi.isFlipped() : undefined,
       formatClock: formatOnlineClockTime,
-      canEnter: () => !variantBlockedByOnline() && !variantLoading,
+      canEnter: () => !variantBlockedByOnline() && !variantLoading && (twinKingsActive || archiveMainGame()),
       onConnect(online, { snapshot, boardGame }) {
         clearTimeout(mainGameSaveTimer);
         if (!twinKingsActive && !isOnlineMode()) saveMainGameSession();
@@ -8324,7 +8367,7 @@ document.addEventListener("DOMContentLoaded", function () {
       },
       onStandard(code) {
         if (!isSupabaseInviteAutoJoinAvailable()) return false;
-        deactivateTwinKings();
+        if (!deactivateTwinKings()) return false;
         chessTypeSelect.value = "standard";
         setOnlineJoinCode(code);
         joinOnlineRoomFromEntry();
@@ -8379,9 +8422,14 @@ document.addEventListener("DOMContentLoaded", function () {
       document.body.classList.remove("four-player-chooser");
       twinOnlineUi?.dismiss();
       const hadTwinKings = twinKingsActive;
-      deactivateTwinKings();
-      if (returningFromFourPlayer && !standardSettingsPending) {
-        if (hadTwinKings) restoreLegacyPage();
+      if (!deactivateTwinKings()) return;
+      const keepStandard = returningFromFourPlayer && !standardSettingsPending;
+      if (hadTwinKings) {
+        const draft = [modeSelect.value, playerColorSelect.value, botDifficultySelect.value];
+        restoreLegacyPage();
+        if (!keepStandard) [modeSelect.value, playerColorSelect.value, botDifficultySelect.value] = draft;
+      }
+      if (keepStandard) {
         setApplySettingsPending(false);
         updateModeControls();
         return;
@@ -8412,12 +8460,13 @@ document.addEventListener("DOMContentLoaded", function () {
     variantLoading = true;
     updateModeControls();
     try {
-      const module = await import("./variants/twin-kings/offline-controller.mjs?v=shared-annotations");
+      const module = await import("./variants/twin-kings/offline-controller.mjs?v=4pc-r3");
       if (request !== variantRequest) return;
       if (variantBlockedByOnline()) {
         reportVariant("online");
         return;
       }
+      if (!twinKingsActive && !archiveMainGame()) return;
       activateTwinKings(module, module.newSession(undefined, draft), true, draft);
     } catch {
       if (request === variantRequest) reportVariant("load");
@@ -8440,6 +8489,7 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
+    if (!archiveMainGame()) return;
     cancelPendingBee3Move();
     currentMode = normalizeSelectableMode(modeSelect.value);
     if (currentMode === "online") {
@@ -11487,6 +11537,7 @@ document.addEventListener("DOMContentLoaded", function () {
       updateFlipButtonText();
       return;
     }
+    if (!archiveMainGame()) return;
     cancelPendingBee3Move();
     game.reset();
     exitReplayMode(true);
@@ -11502,10 +11553,12 @@ document.addEventListener("DOMContentLoaded", function () {
     newGameOverlayButton.addEventListener("click", function () {
       const room = getOnlineRoomSnapshot();
       if (isOnlineMode() && room && room.backend === "supabase" && room.status === "finished") {
+        if (!archiveMainGame(room)) return;
         requestOnlineRematch();
         return;
       }
 
+      if (!archiveMainGame(room)) return;
       cancelPendingBee3Move();
       game.reset();
       exitReplayMode(true);
@@ -11590,7 +11643,7 @@ document.addEventListener("DOMContentLoaded", function () {
     updateModeControls();
     const request = ++variantRequest;
     try {
-      const module = await import("./variants/twin-kings/offline-controller.mjs?v=shared-annotations");
+      const module = await import("./variants/twin-kings/offline-controller.mjs?v=4pc-r3");
       if (request !== variantRequest) return;
       const session = module.restoreSession(localStorage);
       if (session) {

@@ -50,6 +50,10 @@
 .four-shell .settings .active-control { border-color:var(--primary); }
 .four-shell .match-heading { white-space:normal; }
 .four-shell .turn { max-width:98%; border-color:var(--seat-accent,var(--edge)); font-size:13px; }
+.four-shell .fp-turn-bar { display:flex; gap:4px; align-items:center; justify-content:center; max-width:100%; }
+#fp-stop-watch { font-size:11px; white-space:nowrap; }
+#fp-conclusion { width:min(460px,calc(100vw - 32px)); }
+#fp-conclusion p { margin:10px 0 16px; }
 .four-shell .game-controls { margin-top:1px; }
 .four-shell .history-list { display:grid; gap:7px; max-height:40vh; overflow:auto; }
 .four-shell .history-list button { text-align:left; }

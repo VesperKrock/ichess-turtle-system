@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { writeFileSync, unlinkSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { serveGameplay } from "./serve-gameplay.mjs";
 import { historicalTeams } from "../tests/rule-fixtures.mjs";
@@ -8,7 +11,7 @@ import { decodeRecord } from "../record.mjs";
 import { ONLINE_SEAT_KEY } from "../online/client.mjs";
 
 const mode=process.argv[2];
-if (!["staged","staged-bots","deployed","deployed-final","deployed-bots"].includes(mode)) throw new Error("Choose an explicit Production QA mode");
+if (!["staged","staged-bots","deployed","deployed-final","deployed-bots","staged-r3","deployed-r3"].includes(mode)) throw new Error("Choose an explicit Production QA mode");
 const site="https://vesperkrock.github.io/ichess-turtle-system/";
 const edge="https://wbdegnlpcetjugkqaszn.supabase.co/functions/v1/four-player-online";
 const env=process.env.PLAYWRIGHT_MODULE;
@@ -190,11 +193,93 @@ async function waitSnapshot(page,code,predicate) {
     await new Promise(resolve=>setTimeout(resolve,350));
   }
 }
+
+function readQaMatch(code) {
+  assert.match(code,/^\d{6}$/);
+  const sql=`begin read only; select jsonb_array_length(room#>'{match,actions}') as ply, (room#>>'{match,state,turn}')::int as turn,
+    (room#>>'{match,since}')::bigint as since, room#>>'{match,official,reason}' as official,
+    room#>>'{match,state,result,reason}' as result, room#>'{match,state,points}' as points
+    from four_player_internal.rooms where code='${code}' and room#>>'{match,serverBots}'='true'; commit`;
+  const file=join(tmpdir(),"ichess-r3-query-"+process.pid+".sql");
+  writeFileSync(file,sql);
+  try {
+    return JSON.parse(execFileSync(process.env.ICHESS_SUPABASE_CLI,["db","query","--remote=wbdegnlpcetjugkqaszn",
+      "--yes","-o","json","--file",file],{encoding:"utf8",stdio:["ignore","pipe","pipe"]})).rows[0];
+  } finally { unlinkSync(file); }
+}
+
+async function serverBotCanary(rules) {
+  const {contexts:[ctx],pages:[page]}=await players(1);
+  const code=await start([page],rules);
+  assert.equal((await snapshot(page,code)).match.serverBots,true);
+  const saved=await ctx.storageState();
+  await play([page],[setup[0]]);
+  await ctx.close();
+  const closedAt=Date.now();
+  assert.equal(browser.contexts().length,0);
+  let state;
+  for(let attempt=0;attempt<5;attempt++) {
+    state=readQaMatch(code);
+    if (state?.ply===4 && state.turn===0) break;
+    await new Promise(resolve=>setTimeout(resolve,1800));
+  }
+  assert.equal(state.ply,4);
+  assert.equal(state.turn,0);
+  assert.equal(browser.contexts().length,0);
+  const recon=await browser.newContext({storageState:saved,viewport:{width:1440,height:900},
+    permissions:["clipboard-read","clipboard-write"]});
+  if (staging) await recon.route(site+"**",stage);
+  const viewer=await recon.newPage();
+  await viewer.goto(site);
+  await root(viewer).locator(".seat-clock").nth(3).waitFor();
+  const resumed=await snapshot(viewer,code);
+  assert.equal(resumed.seat,0);
+  assert.equal(resumed.match.ply,4);
+  await button(viewer,"copy").click();
+  assert.equal(decodeRecord(await viewer.evaluate(()=>navigator.clipboard.readText())).game.ply,4);
+  await viewer.screenshot({path:join(out,"screenshots","r3-"+mode+"-"+rules.toLowerCase()+".png")});
+  await recon.close();
+  const result={rules,committedPlies:state.ply,contextCountDuringRead:0,
+    lastCommitAfterClose:state.since>closedAt,lastCommitMinusCloseMs:state.since-closedAt,reconnected:true};
+  if (rules==="FFA" && mode==="deployed-r3") {
+    console.log("Production QA FFA returned to Red. Waiting for the real clock with zero browser contexts.");
+    let closed;
+    for(let attempt=0;attempt<18;attempt++) {
+      assert.equal(browser.contexts().length,0);
+      closed=readQaMatch(code);
+      if (closed?.official) break;
+      await new Promise(resolve=>setTimeout(resolve,12000));
+    }
+    assert.equal(closed.official,"humans-eliminated");
+    assert.equal(closed.ply,5);
+    const witness=await browser.newContext({storageState:saved,viewport:{width:1024,height:768},
+      permissions:["clipboard-read","clipboard-write"]});
+    const view=await witness.newPage();
+    await view.goto(site);
+    await root(view).locator("#fp-conclusion").waitFor();
+    await view.screenshot({path:join(out,"screenshots","r3-production-ffa-official.png")});
+    await button(view,"watchBots").click();
+    await root(view).locator("[data-review-ply]").nth(closed.ply).waitFor();
+    await button(view,"copy").click();
+    const experience=decodeRecord(await view.evaluate(()=>navigator.clipboard.readText()));
+    assert.equal(experience.recordKind,"Exhibition");
+    assert.ok(experience.game.ply>closed.ply);
+    assert.deepEqual(experience.game.frame(closed.ply).state.points,closed.points);
+    assert.deepEqual(readQaMatch(code),closed);
+    await witness.close();
+    Object.assign(result,{official:closed.official,officialPly:closed.ply,officialPoints:closed.points,
+      exhibitionPly:experience.game.ply,canonicalStayedFrozen:true});
+  }
+  return result;
+}
+
 try {
-  const variants=mode.startsWith("staged") || mode==="deployed-bots" ? ["FFA","Teams"] : mode==="deployed-final" ?
+  const r3=mode.endsWith("-r3");
+  const variants=mode.startsWith("staged") || mode==="deployed-bots" || r3 ? ["FFA","Teams"] : mode==="deployed-final" ?
     [process.argv[3] ?? "FFA"] : ["FFA"];
   if (!variants.every(rules=>["FFA","Teams"].includes(rules))) throw new Error("Choose FFA or Teams");
   for (const rules of variants) {
+    if (r3) { results.push(await serverBotCanary(rules)); continue; }
     const bots=mode.endsWith("-bots");
     const humans=bots ? (rules==="FFA"?1:2) : 4;
     const {contexts,pages}=await players(humans);
@@ -256,7 +341,7 @@ try {
     results.push({rules,contexts:4,plies:decoded.game.ply,result:decoded.game.state.result?.reason ?? "inProgress",f5:true,replay:true,...terminal});
     await Promise.all(contexts.map(context=>context.close()));
   }
-  assert.ok(liveCalls>=16);
+  assert.ok(liveCalls>=(r3?12:16));
   assert.equal(failedCalls,0);
   assert.deepEqual(errors,[]);
   timings.sort((a,b)=>a-b);

@@ -153,7 +153,7 @@ try {
   for (const [index,page] of pages.entries()) {
     await page.reload();
     await mount(page).locator(".seat-clock").first().waitFor();
-    await waitText(page,"QA Red");
+    await waitText(page,"Lượt Đỏ");
     assert.equal((await apiCall(await tokenFor(page),{op:"sync",code})).body.seat,index);
   }
   await snap(pages[0],"ffa-active-1440x900");

@@ -1,4 +1,4 @@
-import { ONLINE_ROTATION_KEY, openOnlineClient } from "./client.mjs?v=4pc-polish";
+import { ONLINE_ROTATION_KEY, openOnlineClient } from "./client.mjs?v=4pc-r3";
 import { node, seatLabels } from "../presentation.mjs?v=4pc-polish";
 import { resolveMove, squareName } from "../engine.mjs";
 
@@ -113,7 +113,7 @@ export function mountOnline(root,config,{language,accept,disconnect,announce,vis
     const match=view?.match;
     const seat=match?.turn;
     const lease=match?.botLease;
-    const alive=active && navigator.onLine && !document.hidden && match && !match.result &&
+    const alive=active && navigator.onLine && !document.hidden && match && !match.result && !match.official && !match.serverBots &&
       botGame && view.roster[seat]?.type==="bot" && !botGame.state.walking?.[seat];
     if (!alive) { if(botJob) stopBot(); return; }
     if (lease?.until>client.time) {
@@ -168,7 +168,8 @@ export function mountOnline(root,config,{language,accept,disconnect,announce,vis
     button("create").hidden=tab!=="create";
     button("join").hidden=tab!=="join";
     button("ready").hidden=!view || Boolean(view.match);
-    button("rematch").hidden=!view?.match?.result;
+    const finished=Boolean(view?.match?.result || view?.match?.official);
+    button("rematch").hidden=!finished;
     if (view) {
       $("fp-room-id").textContent = "4PC "+view.code+" · "+view.rules+" · "+view.control;
       $("fp-room-roster").replaceChildren(...view.roster.map((entry,seat)=>{
@@ -177,7 +178,7 @@ export function mountOnline(root,config,{language,accept,disconnect,announce,vis
         const player=node("div","fp-room-player");
         player.append(node("strong","",color+(view.seat===seat ? " · "+tr("me") : "")));
         const name=entry ? entry.name || color : tr("empty");
-        const ready=entry?.ready && !view.match || entry?.rematch && view.match?.result;
+        const ready=entry?.ready && !view.match || entry?.rematch && finished;
         player.append(node("span","",name+(ready && entry.type!=="bot" ? " · "+tr("ready") : "")));
         li.append(player);
         if (view.canConfigureBots && (!entry || entry.type==="bot")) {
@@ -221,7 +222,7 @@ export function mountOnline(root,config,{language,accept,disconnect,announce,vis
   dialog.addEventListener("submit",event=>{
     event.preventDefault();
     const name=$("fp-online-name").value;
-    if (tab==="create") run("create",{name,rules:$("fp-online-rules").value,control:$("fp-online-time").value});
+    if (tab==="create") run("create",{name,rules:$("fp-online-rules").value,control:$("fp-online-time").value,protocol:"r3"});
     else run("join",{code:parseCode($("fp-online-code").value),name});
   });
   dialog.addEventListener("click",event=>{
@@ -248,7 +249,9 @@ export function mountOnline(root,config,{language,accept,disconnect,announce,vis
     if (!active || !match) return;
     for (const clock of root.querySelectorAll("[data-clock-seat]")) {
       const seat=Number(clock.dataset.clockSeat);
-      const elapsed=seat===match.turn && !match.result ? Math.max(0,client.time-match.since) : 0;
+      const ticking=seat===match.turn && !match.result && !match.official &&
+        !(match.serverBots && client.view.roster[seat]?.type==="bot");
+      const elapsed=ticking ? Math.max(0,client.time-match.since) : 0;
       clock.textContent=clockText(match.remaining[seat]-elapsed);
     }
   },200);

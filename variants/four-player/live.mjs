@@ -1,9 +1,9 @@
 import { FourPlayerGame, SEATS, SQUARES, displayCell, legalMoves, checkingPieces, squareIndex, squareName } from "./engine.mjs";
 import { SESSION_KEY, HISTORY_KEY, FOCUS_KEY, HANDOFF_PREFIX, sessionData, decodeSession, defaultPlayers,
-  normalizePlayers, moveLabel, moveRows, encodeRecord } from "./record.mjs?v=4pc-polish";
+  normalizePlayers, moveLabel, moveRows, encodeRecord } from "./record.mjs?v=4pc-r3";
 import { node, renderCrossBoard, pieceArt, pieceLabel, artworkLabel, colorPieces, seatLabels, seatAbbreviations, languageText } from "./presentation.mjs?v=4pc-polish";
-import { mountOnline } from "./online/controls.mjs?v=4pc-polish";
-import { ONLINE_ROTATION_KEY, onlineConfig } from "./online/client.mjs?v=4pc-polish";
+import { mountOnline } from "./online/controls.mjs?v=4pc-r3";
+import { ONLINE_ROTATION_KEY, onlineConfig } from "./online/client.mjs?v=4pc-r3";
 
 const BUDGET = 350;
 const ONLINE_ACTIVE = "ichessVariants.four-player.onlineActive.v1";
@@ -24,6 +24,13 @@ const labels = {
   turn:["Lượt","Turn"], round:["Vòng","Round"], check:["Chiếu","Check"], winner:["Thắng","Winner"],
   draw:["Hòa","Draw"], sharedFirst:["Đồng hạng nhất","Shared first"], empty:["Chưa có ván đã lưu.","No saved games."],
   needHuman:["Cần ít nhất một ghế Người.","Choose at least one Human seat."],
+  allOut:["Tất cả người chơi đã bị loại","All human players have been eliminated"],
+  officialSaved:["Ván đấu chính thức đã kết thúc và biên bản đã được lưu. Các Bot vẫn có thể thi đấu tiếp để bạn theo dõi.",
+    "The official match has ended and its record has been saved. You can watch the bots continue playing."],
+  watch:["Tiếp tục xem Bot chơi","Watch the bots continue"], end:["Kết thúc","Finish"],
+  official:["Đã chốt phần thi có người thật","Official match concluded"],
+  exhibition:["Đang xem Bot biểu diễn · Không tính vào lịch sử","Bot exhibition · Excluded from history"],
+  exhibitionResult:["Kết quả biểu diễn Bot","Bot exhibition result"], stopWatching:["Rời phần xem","Stop watching"],
   mobile:["Cờ vua 4 người được tối ưu cho laptop/PC hoặc máy tính bảng nằm ngang.",
     "Four-Player Chess is optimized for a computer or a tablet in landscape."],
   save:["Không lưu được dữ liệu 4PC.","Unable to save 4PC data."],
@@ -46,7 +53,8 @@ const markup = '<div class="four-shell"><div class="app">' +
   '<div class="record-columns" id="fp-columns"></div><div class="move-history" id="fp-moves"></div></section>' +
   '<button class="history-button" data-action="history"><strong data-label="history"></strong><span data-label="historySub"></span></button>' +
   '<p class="notice" role="status" id="fp-notice"></p></aside>' +
-  '<section class="table"><div id="fp-turn" class="turn" role="status"></div><div class="stage">' +
+  '<section class="table"><div class="fp-turn-bar"><div id="fp-turn" class="turn" role="status"></div>' +
+  '<button id="fp-stop-watch" data-action="endViewing" data-label="stopWatching" hidden></button></div><div class="stage">' +
   '<div id="fp-board" class="fp-board" role="group"></div><div id="fp-seats" class="seats"></div></div></section>' +
   '<aside class="right-panel"><section class="panel settings"><h2 data-label="settings"></h2>' +
   '<label><span data-label="chessType"></span><select disabled><option data-label="variantName"></option></select></label>' +
@@ -69,12 +77,15 @@ const markup = '<div class="four-shell"><div class="app">' +
   '<dialog id="fp-promotion" aria-labelledby="fp-promotion-title"><div class="panel-title"><h2 id="fp-promotion-title" data-label="promotion"></h2>' +
   '<button data-action="cancelPromotion" data-label="close"></button></div><div class="promotion-options" id="fp-promote-choices"></div></dialog>' +
   '<dialog id="fp-history" aria-labelledby="fp-history-title"><div class="panel-title"><h2 id="fp-history-title" data-label="history"></h2>' +
-  '<button data-action="closeHistory" data-label="close"></button></div><div id="fp-history-list" class="history-list"></div></dialog></div>';
+  '<button data-action="closeHistory" data-label="close"></button></div><div id="fp-history-list" class="history-list"></div></dialog>' +
+  '<dialog id="fp-conclusion" aria-labelledby="fp-conclusion-title"><h2 id="fp-conclusion-title" data-label="allOut"></h2>' +
+  '<p data-label="officialSaved"></p><div class="dialog-actions"><button data-action="finishOfficial" data-label="end"></button>' +
+  '<button class="primary" data-action="watchBots" data-label="watch"></button></div></dialog></div>';
 
 export function openFourPlayer(host, callbacks, resume = false) {
   const root = host.shadowRoot ?? host.attachShadow({mode:"open"});
   root.innerHTML = markup;
-  for (const resource of ["./layout.css","./presentation.css?v=4pc-polish","./live.css?v=4pc-polish"]) {
+  for (const resource of ["./layout.css","./presentation.css?v=4pc-polish","./live.css?v=4pc-r3"]) {
     const style = node("link");
     style.rel = "stylesheet";
     style.href = new URL(resource, import.meta.url).href;
@@ -98,6 +109,10 @@ export function openFourPlayer(host, callbacks, resume = false) {
   session ??= makeSession("FFA",defaultPlayers());
   let offlineSession = session;
   let onlineView = null;
+  let canonicalSession = null;
+  let exhibition = false;
+  let observedConclusion = null;
+  let exhibitionTimer;
   let selected = -1;
   let pointer = null;
   let ghost = null;
@@ -118,7 +133,7 @@ export function openFourPlayer(host, callbacks, resume = false) {
   const appears = () => !matchMedia("(pointer: coarse) and (max-width: 900px), (pointer: coarse) and (max-height: 570px)").matches;
   const humanTurn = () => {
     const state = activeGame().state;
-    return !state.result && (onlineView ? state.turn === onlineView.seat && !state.walking?.[state.turn] :
+    return !exhibition && !state.result && !onlineView?.match.official && (onlineView ? state.turn === onlineView.seat && !state.walking?.[state.turn] :
       session.players[state.turn].type === "human");
   };
   const botPast = () => activeGame().ply < activeGame().length && !continuePast;
@@ -126,25 +141,30 @@ export function openFourPlayer(host, callbacks, resume = false) {
     request++;
     pending = null;
     clearTimeout(watchdog);
+    clearTimeout(exhibitionTimer);
+    exhibitionTimer = null;
     worker?.terminate();
     worker = null;
   };
 
-  function history() {
+  function history(strict = false) {
     try {
-      const data = JSON.parse(read(HISTORY_KEY) ?? "[]");
+      const data = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? "[]");
+      if (strict && !Array.isArray(data)) throw new Error("Invalid history");
       return Array.isArray(data) ? data : [];
-    } catch { storageFailed = true; return []; }
+    } catch (error) { if (strict) throw error; storageFailed = true; return []; }
   }
 
-  function persist(archive = false) {
+  function persist(archive = false, target = session) {
+    if (target.recordKind==="Exhibition") return true;
     try {
-      const data = sessionData(session);
+      const data = sessionData(target);
       if (!onlineView) localStorage.setItem(SESSION_KEY,JSON.stringify(data));
-      if (archive && session.game.ply) {
-        localStorage.setItem(HISTORY_KEY,JSON.stringify([data,...history().filter(game=>game.id !== data.id)].slice(0,24)));
+      if (archive && target.game.length) {
+        localStorage.setItem(HISTORY_KEY,JSON.stringify([data,...history(true).filter(game=>game.id !== data.id)].slice(0,24)));
       }
-    } catch { storageFailed = true; announce(copy("save")); }
+      return true;
+    } catch { storageFailed = true; announce(copy("save")); return false; }
   }
 
   function renderRecord() {
@@ -185,7 +205,7 @@ export function openFourPlayer(host, callbacks, resume = false) {
     }
     const cards = SEATS.map((side,i) => {
       const card = node("article","seat seat-" + side + " corner-" + ((i+session.rotation)%4) +
-        (!result && turn===i ? " active" : ""));
+        (!result && (exhibition || !onlineView?.match.official) && turn===i ? " active" : ""));
       card.dataset.seat = side;
       const name = node("strong","seat-name",seatName(i));
       name.title = name.textContent;
@@ -206,7 +226,7 @@ export function openFourPlayer(host, callbacks, resume = false) {
         if (captures[i].length > 4) strip.append(node("span","seat-state","+"+(captures[i].length-4)));
         card.append(strip);
       }
-      if (onlineView) {
+      if (onlineView && !exhibition) {
         const seconds=Math.max(0,Math.ceil(onlineView.match.remaining[i]/1000));
         const clock=node("time","seat-clock",Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0"));
         clock.dataset.clockSeat=i;
@@ -229,7 +249,8 @@ export function openFourPlayer(host, callbacks, resume = false) {
     const state = game.state;
     for (const item of root.querySelectorAll("[data-label]")) item.textContent = copy(item.dataset.label);
     $("fp-heading").textContent = copy("variant") + " · " + state.ruleset;
-    if (onlineView) $("fp-mode").textContent=online.tr("online");
+    $("fp-stop-watch").hidden=!exhibition;
+    if (onlineView) $("fp-mode").textContent=exhibition ? copy("exhibition") : online.tr("online");
     $("fp-rules").value = state.ruleset;
     const theme = $("fp-theme");
     theme.replaceChildren(...themeNames.map(([key,vi,en])=>new Option(languageText(language,vi,en),key)));
@@ -261,19 +282,22 @@ export function openFourPlayer(host, callbacks, resume = false) {
         " · " + winners : copy("draw")) +
         " · " + languageText(language,...reasons[result.reason]);
     }
+    if (exhibition) status=copy(result ? "exhibitionResult" : "exhibition")+" · "+status;
+    else if (onlineView?.match.official && !result) status=copy("official");
     $("fp-turn").textContent = status;
-    $("fp-turn").className="turn"+(result ? "" : " seat-"+SEATS[turn]);
+    $("fp-turn").className="turn"+(result || !exhibition && onlineView?.match.official ? "" : " seat-"+SEATS[turn]);
     if (online) {
+      findAction("online").hidden=exhibition;
       findAction("online").textContent=online.tr(online.room ? "info" : "online");
       findAction("setup").hidden=Boolean(onlineView);
-      findAction("switch").textContent=online.room ? online.tr("leave") : copy("switch");
+      findAction("switch").textContent=exhibition ? copy("stopWatching") : online.room ? online.tr("leave") : copy("switch");
       online.draw();
     }
     if (storageFailed) announce(copy("save"));
   }
 
   function apply(move, fromBot = false) {
-    if (onlineView) {
+    if (onlineView && !exhibition) {
       if (!humanTurn() || online.pending) return false;
       clearSelection();
       annotations.clear();
@@ -303,12 +327,21 @@ export function openFourPlayer(host, callbacks, resume = false) {
     if (snapshot.state === activeGame().state && !disposed && appears()) apply(available,true);
   }
 
-  function scheduleBot() {
+  function scheduleBot(afterDelay = false) {
     const state = activeGame().state;
-    if (disposed || onlineView || state.result || !appears() || humanTurn() || botPast() || pending ||
+    if (disposed || onlineView && !exhibition || state.result || !appears() || humanTurn() || botPast() || pending ||
         $("fp-setup").open || $("fp-history").open || document.hidden) return;
-    const available = legalMoves(state)[0];
+    if (exhibition && !afterDelay) {
+      if (!exhibitionTimer) exhibitionTimer=setTimeout(()=>{exhibitionTimer=null;scheduleBot(true);},450);
+      return;
+    }
+    const moves=legalMoves(state);
+    const available = moves[0];
     if (!available) return;
+    if (exhibition && state.walking?.[state.turn]) {
+      apply(moves[Math.floor(Math.random()*moves.length)],true);
+      return;
+    }
     const id = ++request;
     pending = {id,state};
     try {
@@ -462,7 +495,7 @@ export function openFourPlayer(host, callbacks, resume = false) {
   function review(target = session, ply = target.game.ply) {
     try {
       const id = crypto.randomUUID();
-      localStorage.setItem(HANDOFF_PREFIX+id,JSON.stringify({text:encodeRecord(target.game,target.players,[],true,preferences.language),
+      localStorage.setItem(HANDOFF_PREFIX+id,JSON.stringify({text:encodeRecord(target.game,target.players,[],true,preferences.language,target.recordKind),
         language:preferences.language,boardTheme:preferences.boardTheme,rotation:target.rotation,ply,createdAt:Date.now()}));
       const url = new URL("../../replay/",import.meta.url);
       url.searchParams.set("variant","four-player");
@@ -511,9 +544,12 @@ export function openFourPlayer(host, callbacks, resume = false) {
     event.preventDefault();
     let players;
     try { players=normalizePlayers(readSetup()); } catch { $("fp-setup-error").textContent=copy("needHuman"); return; }
-    persist(true);
+    if (!persist(true)) { $("fp-setup-error").textContent=copy("save"); return; }
+    const next=makeSession($("fp-setup-rules").value,players);
+    try { localStorage.setItem(SESSION_KEY,JSON.stringify(sessionData(next))); }
+    catch { $("fp-setup-error").textContent=copy("save"); return; }
     stopBot();
-    session=makeSession($("fp-setup-rules").value,players);
+    session=next;
     offlineSession=session;
     continuePast=false;
     promotion=[];
@@ -521,7 +557,6 @@ export function openFourPlayer(host, callbacks, resume = false) {
     annotations.cancel();
     annotations.clear();
     $("fp-setup").close();
-    persist();
     render();
     scheduleBot();
   });
@@ -534,7 +569,8 @@ export function openFourPlayer(host, callbacks, resume = false) {
     const list=$("fp-history-list");
     list.replaceChildren(...entries.map(entry=>{
       const button=node("button","",(entry.game?.ruleset ?? "4PC") + " · " +
-        new Date(entry.updatedAt).toLocaleString(preferences.language) + " · " + (entry.game?.ply ?? 0));
+        new Date(entry.updatedAt).toLocaleString(preferences.language) + " · " + (entry.game?.ply ?? 0) +
+        (entry.concluded===false ? languageText(preferences.language," · Chưa hoàn thành"," · Unfinished") : ""));
       button.type="button";
       button.onclick=()=>{
         try { review(decodeSession(JSON.stringify(entry))); } catch { announce(copy("save")); }
@@ -549,8 +585,21 @@ export function openFourPlayer(host, callbacks, resume = false) {
   const actions = {
     setup, review:()=>review(), history:showHistory,
     switch:()=>{
+      if (exhibition) { endViewing(); return; }
+      if (!persist(true)) return;
       if (online?.room) online.exit(callbacks.exit);
       else callbacks.exit();
+    },
+    endViewing,
+    finishOfficial:()=>$('fp-conclusion').close(),
+    watchBots:()=>{
+      if (!session.official?.allHumansEliminated || session.game.state.ruleset!=="FFA") return;
+      session={...session, id:crypto.randomUUID(), game:FourPlayerGame.importState(session.game.exportState()),
+        official:undefined, recordKind:"Exhibition"};
+      exhibition=true;
+      $("fp-conclusion").close();
+      render();
+      scheduleBot();
     },
     cancelSetup:()=>$("fp-setup").close(),
     cancelPromotion:()=>$("fp-promotion").close(),
@@ -564,7 +613,7 @@ export function openFourPlayer(host, callbacks, resume = false) {
       annotations.cancel();
       clearSelection();
       session.rotation=(session.rotation+1)%4;
-      if (onlineView) { try {localStorage.setItem(ONLINE_ROTATION_KEY,JSON.stringify({code:onlineView.code,seat:onlineView.seat,rotation:session.rotation}));} catch {} }
+      if (onlineView && !exhibition) { try {localStorage.setItem(ONLINE_ROTATION_KEY,JSON.stringify({code:onlineView.code,seat:onlineView.seat,rotation:session.rotation}));} catch {} }
       else persist();
       render();
     },
@@ -576,7 +625,7 @@ export function openFourPlayer(host, callbacks, resume = false) {
     undo:()=>step("undo"), redo:()=>step("redo"),
     resume:()=>{continuePast=true;scheduleBot();},
     copy:async()=>{
-      const text=encodeRecord(activeGame(),session.players,[],true,preferences.language);
+      const text=encodeRecord(activeGame(),session.players,[],true,preferences.language,session.recordKind);
       try {
         await navigator.clipboard.writeText(text);
         const button = findAction("copy");
@@ -585,6 +634,23 @@ export function openFourPlayer(host, callbacks, resume = false) {
       } catch { window.prompt("Copy",text); }
     }
   };
+  function endViewing() {
+    if (!exhibition) return;
+    stopBot();
+    exhibition=false;
+    session=canonicalSession;
+    clearSelection();
+    annotations.clear();
+    render();
+    showConclusion();
+  }
+  function showConclusion() {
+    if (!exhibition && session.game.state.ruleset==="FFA" && session.official?.allHumansEliminated &&
+        observedConclusion!==session.id && appears()) {
+      observedConclusion=session.id;
+      $("fp-conclusion").showModal();
+    }
+  }
   function step(method) {
     if (onlineView) return;
     stopBot();
@@ -631,22 +697,31 @@ export function openFourPlayer(host, callbacks, resume = false) {
     accept(next,view) {
       const newMatch=onlineView?.match.id!==view.match.id;
       const prev=onlineView?.match.ply ?? 0;
-      if (!onlineView) offlineSession=session;
+      if (!onlineView) { persist(true); offlineSession=session; }
+      next.official=view.match.official;
+      next.recordKind=next.official ? "Official" : undefined;
+      canonicalSession=next;
+      onlineView=view;
+      if (next.official || next.game.state.result || newMatch && next.game.ply) persist(true,next);
+      if (exhibition) return;
       stopBot();
       clearSelection();
       $("fp-setup").close();
       $("fp-promotion").close();
       if (newMatch) {annotations.cancel();annotations.clear();}
       session=next;
-      onlineView=view;
-      if (next.game.state.result && (newMatch || next.game.ply !== prev)) persist(true);
       if (!newMatch && next.game.ply>prev) {
         const frame=next.game.frame();
         callbacks.sound(frame.events.some(event=>event.kind==="capture") ? "capture" : "move");
       }
       render();
+      showConclusion();
     },
     disconnect() {
+      stopBot();
+      exhibition=false;
+      canonicalSession=null;
+      $("fp-conclusion").close();
       if (onlineView) session=offlineSession;
       onlineView=null;
       clearSelection();

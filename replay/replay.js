@@ -1955,7 +1955,8 @@
   }
 
   function formatFourInput(comments = true) {
-    return fourReview.encodeRecord(state.four.game, state.four.players, state.parsedMoves, comments, state.language);
+    return fourReview.encodeRecord(state.four.game, state.four.players, state.parsedMoves, comments, state.language,
+      state.four.recordKind);
   }
 
   function exitFourReview() {
@@ -1986,7 +1987,10 @@
     refreshTwinInput(true);
     updateReplayLanguageUI();
     setInputCollapsed(options.isInputCollapsed ?? true);
-    setParseStatus(twinText("Đã tải biên bản 4PC.", "Four-player record loaded."), "success");
+    const recordLabel=review.recordKind === "Exhibition" ? twinText("Biên bản biểu diễn Bot", "Bot exhibition record") :
+      review.recordKind === "Official" ? twinText("Biên bản thi đấu chính thức", "Official match record") :
+        twinText("Đã tải biên bản 4PC.", "Four-player record loaded.");
+    setParseStatus(recordLabel, "success");
     renderAll();
     saveReplaySession();
   }
@@ -1994,7 +1998,7 @@
   async function restoreFourReview() {
     const id = root.location.hash.slice(1);
     try {
-      fourReview = await import("../variants/four-player/replay-adapter.mjs?v=4pc-polish");
+      fourReview = await import("../variants/four-player/replay-adapter.mjs?v=4pc-r3");
       if (id && !/^[a-f0-9-]{36}$/i.test(id)) throw new Error("Invalid 4PC handoff");
       const options = JSON.parse(id ? root.localStorage.getItem(fourReview.HANDOFF_PREFIX + id) :
         root.sessionStorage.getItem(fourReview.REVIEW_KEY));
@@ -2019,7 +2023,7 @@
         setParseStatus(twinText("Replay 4PC chỉ có trong bản QA cục bộ.", "Four-player replay is available in local QA."), "error");
         return false;
       }
-      import("../variants/four-player/replay-adapter.mjs?v=4pc-polish").then(function (module) {
+      import("../variants/four-player/replay-adapter.mjs?v=4pc-r3").then(function (module) {
         if (input.value !== text) return;
         fourReview = module;
         installFourReview(text);

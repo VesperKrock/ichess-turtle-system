@@ -56,7 +56,7 @@ export function openOnlineClient(config, {change,error}) {
     timeout = setTimeout(()=>{
       pollQueued = true;
       send("sync").finally(()=>{pollQueued=false;poll();});
-    },view?.match && !view.match.result ? 1000 : 2300);
+    },view?.match && !view.match.result && !view.match.official ? 1000 : 2300);
   }
   function absorb(data, before) {
     if (data.variant !== "4PC" || data.revision < revision) return;

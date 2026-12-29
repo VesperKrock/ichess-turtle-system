@@ -1,4 +1,4 @@
-export { decodeRecord, encodeRecord, moveRows, HANDOFF_PREFIX, REVIEW_KEY } from "./record.mjs?v=4pc-polish";
+export { decodeRecord, encodeRecord, moveRows, HANDOFF_PREFIX, REVIEW_KEY } from "./record.mjs?v=4pc-r3";
 export { seatAbbreviations } from "./presentation.mjs?v=4pc-polish";
 import { renderCrossBoard, colorPieces } from "./presentation.mjs?v=4pc-polish";
 

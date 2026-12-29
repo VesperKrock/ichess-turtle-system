@@ -78,7 +78,7 @@ export function moveRows(moves) {
   return rows;
 }
 
-export function encodeRecord(game, players, notes = [], comments = true, language = "en") {
+export function encodeRecord(game, players, notes = [], comments = true, language = "en", recordKind) {
   const notation=language==="vi" ? "vi" : "en";
   const seatTokens=seatNotation(notation);
   const tags = [
@@ -86,6 +86,7 @@ export function encodeRecord(game, players, notes = [], comments = true, languag
     ["RulesVersion", RULES_VERSION], ["Setup", "modern"], ["Players", normalizePlayers(players)]
   ];
   if (game.clockRules) tags.push(["ClockRules",game.clockRules]);
+  if (recordKind) tags.push(["Record",recordKind]);
   const clean = {};
   for (let i = 0; i < Math.min(game.ply, notes.length); i++) {
     const grade = GRADES.includes(notes[i]?.annotation) ? notes[i].annotation : "";
@@ -161,7 +162,8 @@ export function decodeRecord(text) {
       sanEn: moveLabel(game.frame(index).state,frame), sanVi: moveLabel(game.frame(index).state,frame,"vi"), annotation: GRADES.includes(note?.grade) ? note.grade : "",
       comment: typeof note?.comment === "string" ? note.comment.slice(0, 2000) : "" };
   });
-  return { game, players, parsed };
+  const recordKind=["Official","Exhibition"].includes(tags.Record) ? tags.Record : undefined;
+  return { game, players, parsed, recordKind };
 }
 
 export function decodeSession(raw) {
@@ -169,10 +171,12 @@ export function decodeSession(raw) {
   if (!data || !/^[a-f0-9-]{36}$/i.test(data.id) || !Number.isInteger(data.rotation) ||
       data.rotation < 0 || data.rotation > 3) throw new Error("Invalid 4PC session");
   return { id:data.id, rotation:data.rotation, players:normalizePlayers(data.players),
-    game:FourPlayerGame.importState(data.game), updatedAt:data.updatedAt };
+    game:FourPlayerGame.importState(data.game), updatedAt:data.updatedAt, recordKind:data.recordKind,
+    official:data.official };
 }
 
 export function sessionData(session) {
   return { id:session.id, players:session.players, rotation:session.rotation,
-    game:session.game.exportState(), updatedAt:Date.now() };
+    game:session.game.exportState(), updatedAt:session.official?.endedAt ?? Date.now(),
+    concluded:Boolean(session.official || session.game.state.result), recordKind:session.recordKind, official:session.official };
 }
