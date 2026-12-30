@@ -15,6 +15,11 @@
   };
 
   window.ICHESS_SUPABASE_CONFIG = window.IChessSupabaseConfig;
+  window.IChessExtraOnlineConfig = {
+    enabled: true,
+    url: window.IChessSupabaseConfig.url + "/functions/v1/extra-8x8-online",
+    publishableKey: window.IChessSupabaseConfig.anonKey
+  };
   window.IChessTwinOnlineConfig = {
     enabled: true,
     url: window.IChessSupabaseConfig.url + "/functions/v1/tk-online",

@@ -21,3 +21,7 @@ No permission is granted to redistribute, sublicense, resell, remove author cred
 ## Official Integration
 
 For official integration, embedding, customization, hosting deployment, long-term maintenance, or new feature development, please contact the author.
+
+## Fairy-Stockfish
+
+The variant Bots use Fairy-Stockfish by Fabian Fichter and contributors under GPLv3. The license covers the engine and its port changes. The exact Corresponding Source, copyright notices and build instructions accompany the distributed engine in [variants/extra-check/fairy](variants/extra-check/fairy/).

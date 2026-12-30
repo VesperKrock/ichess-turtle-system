@@ -408,6 +408,21 @@
     };
   }
 
+  const extraRules = root.IChessExtraRules ?? (typeof require === "function" ? require("../variants/extra-check/rules.js") : null);
+  const externalResults = new Set(["timeout", "resign", "draw-agreement", "leave-forfeit"]);
+
+  function variantRecordResult(text, game) {
+    const termination = /^\s*\[Termination\s+"([^"]+)"\]\s*$/im.exec(text)?.[1];
+    if (!externalResults.has(termination)) return game.status();
+    const score = /^\s*\[Result\s+"([^"]+)"\]\s*$/im.exec(text)?.[1];
+    if (game.status().state !== "ongoing") return game.status();
+    if (termination === "draw-agreement" && score === "1/2-1/2") return { state: "draw", winner: null, reason: termination };
+    if (termination !== "draw-agreement" && (score === "1-0" || score === "0-1")) {
+      return { state: "win", winner: score === "1-0" ? "w" : "b", reason: termination };
+    }
+    return game.status();
+  }
+
   function createReplaySessionSnapshot() {
     const inputState = getReplayInputState();
     return {
@@ -420,6 +435,8 @@
       boardTheme: BOARD_THEMES[state.boardTheme] ? state.boardTheme : "classic",
       currentPlyIndex: state.currentPlyIndex,
       isInputCollapsed: Boolean(state.isInputCollapsed),
+      variant: state.extraVariant,
+      variantResult: state.extraResult,
       parsedMoves: state.parsedMoves.map(serializeReplayMove)
     };
   }
@@ -510,6 +527,8 @@
       state.language = saved.language === "en" ? "en" : "vi";
       state.boardTheme = BOARD_THEMES[saved.boardTheme] ? saved.boardTheme : "classic";
       state.outputLocale = saved.outputLocale === "VI" ? "VI" : "EN";
+      state.extraVariant = extraRules.isVariant(saved.variant) ? saved.variant : null;
+      state.extraResult = state.extraVariant ? saved.variantResult : null;
       state.parsedMoves = moves;
       state.currentPlyIndex = Math.max(0, Math.min(Number(saved.currentPlyIndex) || 0, moves.length));
       state.isInputCollapsed = Boolean(saved.isInputCollapsed);
@@ -1116,11 +1135,12 @@
       return standardMove;
     }
 
-    return tryTurtleReplayMove(game, sanEnInput);
+    return game.variantId ? null : tryTurtleReplayMove(game, sanEnInput);
   }
   function parseMoveText(inputText, locale) {
     const selectedLocale = locale === "AUTO" ? detectNotationLocale(inputText) : locale;
-    const game = new root.Chess();
+    const variant = extraRules.variantFromText(inputText);
+    const game = variant ? extraRules.create(root.Chess, variant) : new root.Chess();
     const tokens = tokenizeMoveText(inputText);
     const commentLines = extractRoundTripCommentLines(inputText);
     const moves = [];
@@ -1166,6 +1186,8 @@
 
     return {
       locale: selectedLocale,
+      variant,
+      result: variant ? variantRecordResult(inputText, game) : null,
       moves: moves,
       unmatchedComments: unmatchedComments
     };
@@ -1173,7 +1195,7 @@
 
   function buildGameToPly(ply) {
     if (state.twin) return twinReview.replayPosition(state.twin, ply, state.language);
-    const game = new root.Chess();
+    const game = state.extraVariant ? extraRules.create(root.Chess, state.extraVariant) : new root.Chess();
     const safePly = Math.max(0, Math.min(ply, state.parsedMoves.length));
 
     if (safePly <= 0) {
@@ -1182,7 +1204,7 @@
 
     const savedFen = state.parsedMoves[safePly - 1] && state.parsedMoves[safePly - 1].fenAfter;
 
-    if (savedFen && game.load(savedFen)) {
+    if (!state.extraVariant && savedFen && game.load(savedFen)) {
       return game;
     }
 
@@ -1582,6 +1604,10 @@
         squareEl.appendChild(pieceEl);
       }
 
+      if (game.variantId) {
+        root.IChessExtraVisual.decorate(squareEl, square, piece, game, [],
+          lives => twinText(lives + "/3 mạng", lives + "/3 lives"));
+      }
       if (lastMove && lastMove.to === square) {
         renderBoardAnnotationBadge(squareEl, lastMove);
       }
@@ -1738,6 +1764,28 @@
         statusLabel.textContent = twinText("Song Vương", "Twin Kings") + " · " + statusText +
           (currentGame.result ? " · " + currentGame.result : "");
       }
+      if (currentGame?.variantId) {
+        const result = state.currentPlyIndex === state.parsedMoves.length ? state.extraResult : null;
+        const reasons = {
+          "third-check": twinText("Ba lần chiếu", "Third check"),
+          "hill-win": twinText("Chiếm ngọn đồi", "Reached the hill"),
+          checkmate: twinText("Chiếu bí", "Checkmate"),
+          stalemate: twinText("Hết nước đi", "Stalemate"),
+          threefold: twinText("Lặp thế ba lần", "Threefold repetition"),
+          insufficient: twinText("Thiếu quân", "Insufficient material"),
+          draw: twinText("Luật 50 nước", "Fifty-move rule"),
+          timeout: twinText("Hết giờ", "Timeout"),
+          resign: twinText("Đầu hàng", "Resignation"),
+          "leave-forfeit": twinText("Rời phòng", "Left the room"),
+          "draw-agreement": twinText("Đồng ý hòa", "Draw agreed")
+        };
+        statusLabel.textContent = extraRules.names[currentGame.variantId][state.language] + " · " + statusText;
+        if (result && reasons[result.reason]) {
+          const winner = result.winner === "w" ? twinText("Trắng thắng", "White wins") :
+            result.winner === "b" ? twinText("Đen thắng", "Black wins") : twinText("Hòa", "Draw");
+          statusLabel.textContent += " · " + winner + " · " + reasons[result.reason];
+        }
+      }
       if (state.four) {
         const frame = state.four.game.frame(state.currentPlyIndex).state;
         statusLabel.textContent = "4PC · " + frame.ruleset + " · " + statusText +
@@ -1826,6 +1874,8 @@
   }
 
   function resetReplayToSafeStartPosition(message, kind) {
+    state.extraVariant = null;
+    state.extraResult = null;
     state.parsedMoves = [];
     state.currentPlyIndex = 0;
     clearReplayBoardAnnotations();
@@ -1888,6 +1938,8 @@
   }
 
   function installTwinReview(text, options = {}) {
+    state.extraVariant = null;
+    state.extraResult = null;
     const review = twinReview.decodeReview(text, root.localStorage, options.gameId);
     exitFourReview();
     clearReplayBoardAnnotations();
@@ -1970,6 +2022,8 @@
   }
 
   function installFourReview(text, options = {}) {
+    state.extraVariant = null;
+    state.extraResult = null;
     const review = fourReview.decodeRecord(text);
     exitTwinReview();
     clearReplayBoardAnnotations();
@@ -2049,6 +2103,8 @@
     try {
       const parsed = parseMoveText(text, selectedLocale);
       clearReplayBoardAnnotations();
+      state.extraVariant = parsed.variant;
+      state.extraResult = parsed.result;
       state.parsedMoves = parsed.moves;
       state.currentPlyIndex = 0;
       state.outputLocale = outputSelect ? outputSelect.value : parsed.locale;
@@ -2069,6 +2125,8 @@
       return true;
     } catch (error) {
       clearReplayBoardAnnotations();
+      state.extraVariant = null;
+      state.extraResult = null;
       state.parsedMoves = [];
       state.currentPlyIndex = 0;
       setParseStatus(error && error.message ? error.message : String(error), "error");
@@ -2079,6 +2137,8 @@
   }
 
   function clearInputAndGame() {
+    state.extraVariant = null;
+    state.extraResult = null;
     if (state.twin || state.four) {
       clearSavedReplaySession();
       return;
@@ -2112,6 +2172,8 @@
   }
 
   function clearSavedReplaySession() {
+    state.extraVariant = null;
+    state.extraResult = null;
     if (replaySaveTimer) {
       root.clearTimeout(replaySaveTimer);
       replaySaveTimer = null;
@@ -2158,7 +2220,7 @@
       const black = state.parsedMoves[index + 1] ? formatMoveWithAnnotation(state.parsedMoves[index + 1]) : "";
       lines.push((Math.floor(index / 2) + 1) + ". " + white + (black ? " " + black : ""));
     }
-    return lines.join("\n");
+    return extraRules.record(state.extraVariant, lines.join("\n"), state.extraResult);
   }
 
   function buildCommentLine(move) {
@@ -2184,7 +2246,7 @@
         }
       });
     }
-    return lines.join("\n");
+    return extraRules.record(state.extraVariant, lines.join("\n"), state.extraResult);
   }
 
   function copyAnnotatedMoves() {
@@ -2416,7 +2478,7 @@
       renderAll();
     }
     root.addEventListener("pagehide", function () {
-      if (state.twin || state.four) saveReplaySession();
+      if (state.twin || state.four || state.extraVariant) saveReplaySession();
     });
   }
 

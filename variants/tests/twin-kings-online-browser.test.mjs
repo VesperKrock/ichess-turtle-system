@@ -85,7 +85,7 @@ test(production ? "Twin Kings Chrome desktop and mobile use Supabase Production 
       const name = !relative || relative.endsWith("/") ? relative + "index.html" : relative;
       const type = mimes[path.extname(name)];
       if (!type || !/^[A-Za-z0-9_./-]+$/.test(name) || name.split("/").includes("..") ||
-          (name.includes("/") && !/^(assets|bots|replay|variants\/twin-kings)\//.test(name))) {
+          (name.includes("/") && !/^(assets|bots|replay|variants\/(?:twin-kings|extra-check))\//.test(name))) {
         res.writeHead(404).end();
         return;
       }

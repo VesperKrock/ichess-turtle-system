@@ -108,12 +108,15 @@ try {
   const first=await state(four,SESSION_KEY);
   assert.equal(first.game.ply,1);
   await action(four,"switch").first().click();
-  await four.locator("body.four-player-chooser").waitFor();
+  await four.waitForFunction(() => document.querySelector("#chessTypeSelect").value === "standard");
+  assert.equal(await four.locator("#variantField").isHidden(),true);
+  await four.reload();
+  assert.equal(await four.locator("#variantField").isHidden(),true);
   const archive=await state(four,HISTORY_KEY);
   assert.equal(archive.length,1);
   assert.equal(archive[0].id,first.id);
   assert.equal(archive[0].concluded,false);
-  await four.click("#applySettingsButton");
+  await choose(four,"four-player");
   await root(four).locator("#fp-board .fp-tile").first().waitFor();
   assert.equal((await state(four,SESSION_KEY)).id,first.id);
   await four.reload();

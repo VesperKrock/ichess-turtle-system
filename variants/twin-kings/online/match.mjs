@@ -6,10 +6,15 @@ export const OFFER_MS = 30_000;
 export const COOLDOWN_MS = 60_000;
 const START_MS = 3000;
 
-export function makeRoom(roomCode, owner, control, seat) {
+export const twinRules = {
+  variantId: VARIANT_ID, rulesVersion: RULES_VERSION, createGame: () => new TwinKings(),
+  fromState: state => TwinKings.fromState(state), promotion: ["r", "b", "n", undefined]
+};
+
+export function makeRoom(roomCode, owner, control, seat, rules = twinRules) {
   return {
-    variantId: VARIANT_ID, rulesVersion: RULES_VERSION, roomCode, roomId: crypto.randomUUID(),
-    gameNumber: 1, revision: 0, phase: "lobby", engine: new TwinKings().exportState(),
+    variantId: rules.variantId, rulesVersion: rules.rulesVersion, roomCode, roomId: crypto.randomUUID(),
+    gameNumber: 1, revision: 0, phase: "lobby", engine: rules.createGame().exportState(),
     seats: { w: null, b: null, [seat]: owner }, ready: { w: false, b: false },
     departed: { w: false, b: false }, startAt: null, control, clockState: resetClock(control),
     result: null, finishedAt: null, offer: null, notice: null, limits: { w: [], b: [] }, delayHistory: [], carry: {},
@@ -68,20 +73,23 @@ export function snapshot(state, seat, now) {
     sideToMove: engine.fen.split(" ")[1], seat, occupied: { w: Boolean(state.seats.w), b: Boolean(state.seats.b) },
     ready, departed, startAt, clockState, control, result, finishedAt,
     offer: offer && { id: offer.id, kind: offer.kind, by: offer.by, expiresAt: offer.expiresAt,
-      plies: offer.plies, swap: offer.swap },
-    notice, completed, serverTime: now
+      plies: offer.plies, swap: offer.swap, ...(offer.control ? { control: offer.control } : {}) },
+    notice, completed, serverTime: now, ...(state.names ? { names: { ...state.names } } : {})
   };
 }
 
-function resetForRematch(state, swap) {
+function resetForRematch(state, swap, rules) {
   state.completed.push({ gameNumber: state.gameNumber, engine: state.engine, result: state.result, finishedAt: state.finishedAt });
   state.completed = state.completed.slice(-4);
-  if (swap) [state.seats.w, state.seats.b] = [state.seats.b, state.seats.w];
+  if (swap) {
+    [state.seats.w, state.seats.b] = [state.seats.b, state.seats.w];
+    if (state.names) [state.names.w, state.names.b] = [state.names.b, state.names.w];
+  }
   state.gameNumber++;
   state.phase = "lobby";
   state.ready = { w: false, b: false };
   state.startAt = null;
-  state.engine = new TwinKings().exportState();
+  state.engine = rules.createGame().exportState();
   state.result = null;
   state.finishedAt = null;
   state.delayHistory = [];
@@ -91,24 +99,52 @@ function resetForRematch(state, swap) {
   resolve(state, "accepted");
 }
 
-export function action(state, side, input, now) {
+export function action(state, side, input, now, rules = twinRules) {
   const { kind, id } = input;
   if (state.departed[side]) return "left";
   if (kind === "leave" && state.phase === "lobby") {
     state.seats[side] = null;
+    if (state.names) state.names[side] = null;
     state.ready = { w: false, b: false };
     state.startAt = null;
     if (!state.seats[OTHER[side]]) state.phase = "closed";
+    resolve(state, "left");
     return null;
   }
   if (state.phase === "lobby") {
+    if (rules.parseTimeControl && state.startAt === null) {
+      if (kind === "time") {
+        const control = rules.parseTimeControl(input.control);
+        if (!control) return "input";
+        if (state.offer) return "offer-pending";
+        if (state.seats[OTHER[side]]) {
+          state.ready = { w: false, b: false };
+          state.offer = { kind, id, by: side, control, expiresAt: now + OFFER_MS };
+        } else {
+          state.control = control;
+          state.clockState = resetClock(control);
+        }
+        return null;
+      }
+      if (state.offer?.kind === "time" && ["accept", "decline", "cancel"].includes(kind)) {
+        if (input.offerId !== state.offer.id) return "stale-offer";
+        if ((kind === "cancel") !== (state.offer.by === side)) return "wrong-seat";
+        if (kind === "accept") {
+          state.control = state.offer.control;
+          state.clockState = resetClock(state.control);
+        }
+        resolve(state, kind === "accept" ? "accepted" : kind === "cancel" ? "cancelled" : "declined");
+        return null;
+      }
+    }
     if (kind === "seat" && input.seat === OTHER[side] && !state.seats[input.seat]) {
       state.seats[input.seat] = state.seats[side];
       state.seats[side] = null;
+      if (state.names) { state.names[input.seat] = state.names[side]; state.names[side] = null; }
       state.ready = { w: false, b: false };
       return null;
     }
-    if (kind !== "ready" || !state.seats[OTHER[side]] || state.startAt !== null) return "lobby";
+    if (kind !== "ready" || !state.seats[OTHER[side]] || state.startAt !== null || state.offer?.kind === "time") return "lobby";
     state.ready[side] = true;
     if (state.ready[OTHER[side]]) state.startAt = now + START_MS;
     return null;
@@ -129,7 +165,7 @@ export function action(state, side, input, now) {
     }
     if (!["accept", "decline", "cancel"].includes(kind) || state.offer?.id !== input.offerId) return "stale-offer";
     if ((kind === "cancel") !== (state.offer.by === side)) return "wrong-seat";
-    if (kind === "accept") resetForRematch(state, state.offer.swap);
+    if (kind === "accept") resetForRematch(state, state.offer.swap, rules);
     else resolve(state, kind === "cancel" ? "cancelled" : "declined");
     return null;
   }
@@ -143,8 +179,8 @@ export function action(state, side, input, now) {
   }
   if (kind === "move") {
     if (estimate.side !== side) return "not-your-turn";
-    if (!["r", "b", "n", undefined].includes(input.promotion)) return "illegal-move";
-    const game = TwinKings.fromState(state.engine);
+    if (!rules.promotion.includes(input.promotion)) return "illegal-move";
+    const game = rules.fromState(state.engine);
     const move = game.makeMove({ from: input.from, to: input.to, promotion: input.promotion });
     if (!move) return "illegal-move";
     state.engine = game.exportState();
@@ -185,7 +221,7 @@ export function action(state, side, input, now) {
 
   const rewind = rollbackClock(state, estimate, side, now);
   if (!rewind) return "clock-rewind";
-  const game = TwinKings.fromState(state.engine);
+  const game = rules.fromState(state.engine);
   for (let count = 0; count < state.offer.plies; count++) game.undoMove();
   state.engine = { ...game.exportState(), redo: [] };
   state.delayHistory.length = state.engine.moves.length;

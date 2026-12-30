@@ -1,0 +1,71 @@
+﻿.square .check-king-art,
+.drag-ghost .check-king-art {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.square .check-king-art .piece-image,
+.drag-ghost .check-king-art .piece-image {
+  width: 92%;
+  height: 92%;
+  margin-top: -6%;
+}
+
+.check-hearts {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 1%;
+  z-index: 3;
+  display: flex;
+  justify-content: center;
+  gap: .09em;
+  pointer-events: none;
+  font: 800 clamp(9px, 2.65vmin, 18px)/1 system-ui, sans-serif;
+}
+
+.check-heart {
+  color: #ff3c50;
+  -webkit-text-fill-color: currentColor;
+  -webkit-text-stroke: .55px #57121c;
+  text-shadow: 0 1px 2px #281215;
+}
+
+.check-heart.spent {
+  color: #a5a5ad;
+  -webkit-text-stroke-color: #444550;
+  text-shadow: 0 1px 2px #272731;
+}
+
+.square.hill-square {
+  box-shadow: inset 1px 2px 0 rgba(255, 248, 217, .55),
+              inset -2px -3px 0 rgba(33, 22, 11, .31),
+              inset 0 -6px 8px rgba(40, 25, 14, .12);
+}
+
+.square.hill-won {
+  box-shadow: inset 0 0 0 3px #f6c45c, inset 0 0 18px 5px #ffd778a0;
+}
+
+#gameOverOverlay[data-variant="three-check"],
+#gameOverOverlay[data-variant="king-of-the-hill"] {
+  place-items: start center;
+  background: rgba(15, 23, 42, .22);
+}
+
+#gameOverOverlay[data-variant].variant-result-bottom {
+  align-items: end;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .square.hill-won {
+    animation: ichess-hill-light 950ms ease-out;
+  }
+}
+
+@keyframes ichess-hill-light {
+  from { box-shadow: inset 0 0 0 3px #fff6c9, inset 0 0 28px 11px #ffe88fe8; }
+  to { box-shadow: inset 0 0 0 3px #f6c45c, inset 0 0 18px 5px #ffd778a0; }
+}

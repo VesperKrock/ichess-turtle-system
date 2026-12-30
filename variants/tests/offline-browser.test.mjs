@@ -42,7 +42,7 @@ before(async () => {
     try {
       const ext = path.extname(name);
       const permitted = /^[\w/.-]+$/.test(name) && !name.split("/").includes("..") &&
-        (/^[\w.-]+$/.test(name) || /^(?:assets|bots|replay|variants\/twin-kings)\//.test(name));
+        (/^[\w.-]+$/.test(name) || /^(?:assets|bots|replay|variants\/(?:twin-kings|extra-check|four-player))\//.test(name));
       if (!permitted || !MIMES[ext]) throw new Error("Unavailable asset");
       let bytes;
       if (name === "supabase-config.public.js") bytes = 'window.IChessOnlineBackendMode = "mock";';
@@ -517,6 +517,8 @@ scenario("legacy castling, queen promotion, undo/redo and reset", async page => 
   assert.equal(await sq(page, "g1", false).locator("img").count(), 1);
   await page.locator("#resetButton").click();
   assert.match(await sq(page, "d1", false).locator("img").getAttribute("src"), /queen/);
+  await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.fen ===
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", STANDARD_SAVE);
   await setItem(page, STANDARD_SAVE, JSON.stringify({
     ...version, fen: "k7/4P3/8/8/8/8/8/7K w - - 0 1"
   }));

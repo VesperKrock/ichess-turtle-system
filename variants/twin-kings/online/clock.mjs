@@ -20,7 +20,7 @@ export function parseClock(preset, custom) {
 export function clockAt(control, clock, now) {
   const balance = { ...clock.balance };
   const { side, anchor } = clock;
-  if (!side) return { balance, side, used: clock.used, flagged: false };
+  if (!side || control.untimed) return { balance, side, used: clock.used, flagged: false };
   const elapsed = Math.max(0, now - anchor);
   const free = Math.max(0, control.delayMs - clock.used);
   const charged = Math.max(0, elapsed - free);

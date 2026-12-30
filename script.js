@@ -33,7 +33,17 @@ document.addEventListener("DOMContentLoaded", function () {
 
   console.log("chess.js loaded");
 
-  const game = new Chess();
+  let game = new Chess();
+  const extraRules = window.IChessExtraRules;
+  const extraVisual = window.IChessExtraVisual;
+  const extraMotion = [];
+  let extraMotionId = 0;
+  let extraBotWorker = null;
+  let extraBotTimeout = null;
+  let extraOnlineModule;
+  let extraOnlineAdapter = null;
+  const extraOnlineConfig = window.IChessExtraOnlineConfig;
+  const EXTRA_ACTIVE_KEY = "ichessVariants.active-8x8.v1";
   const board = document.getElementById("board");
   const boardArea = document.querySelector(".board-area");
   const status = document.getElementById("status");
@@ -1386,13 +1396,23 @@ document.addEventListener("DOMContentLoaded", function () {
     image.draggable = false;
     image.src = assetPath;
     image.addEventListener("error", function () {
-      container.textContent = fallbackSymbol;
+      image.replaceWith(document.createTextNode(fallbackSymbol));
     }, { once: true });
 
     container.appendChild(image);
   }
 
+  const extraText = {
+    "third-check": { vi: "Chiến thắng bằng ba lần chiếu!", en: "Victory by third check!" },
+    "hill-win": { vi: "Vua đã chiếm ngọn đồi!", en: "The king reached the hill!" },
+    extraBot: { vi: "Đấu với Fairy-Stockfish", en: "Play Fairy-Stockfish" },
+    extraJoinType: { vi: "Hãy mở link mời hoặc chọn đúng biến thể của phòng.", en: "Open the invite link or select the room’s variant." },
+    extraBotThinking: { vi: "Fairy-Stockfish đang suy nghĩ…", en: "Fairy-Stockfish is thinking…" },
+    extraBotFailed: { vi: "Chưa tải được Fairy-Stockfish. Hãy chơi lại hoặc hoàn tác để thử lại.", en: "Fairy-Stockfish could not load. Restart or undo to try again." }
+  };
+
   function t(key, params) {
+    if (extraText[key]) return extraText[key][language];
     const dictionary = translations[language] || translations.vi;
     const extraDictionary = extraTranslations[language] || extraTranslations.vi;
     let text = extraDictionary[key] || dictionary[key] || translations.en[key] || key;
@@ -2063,7 +2083,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function updateOnlineRoomModalText() {
     if (onlineRoomModalTitle) {
-      onlineRoomModalTitle.textContent = t("onlineTableInfo");
+      onlineRoomModalTitle.textContent = extraOnlineAdapter ? extraRules.names[game.variantId][language] + " · " + t("onlineTableInfo") : t("onlineTableInfo");
     }
     if (onlineRoomCodeLabel) {
       onlineRoomCodeLabel.textContent = t("onlineRoomCode");
@@ -2147,7 +2167,7 @@ document.addEventListener("DOMContentLoaded", function () {
         onlineReadyButton.disabled = Boolean(rematchSentByMe);
         onlineReadyButton.textContent = rematchSentByMe ? t("onlineRematchSentShort") : t("onlineRematch");
       } else {
-        onlineReadyButton.disabled = Boolean(alreadyReady);
+        onlineReadyButton.disabled = Boolean(alreadyReady || room?.hasTimeControlProposal && room.variant);
         onlineReadyButton.textContent = alreadyReady ? t("onlineReadyDone") : t("onlineReady");
       }
     }
@@ -2327,8 +2347,8 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function getOnlineBackendState() {
-    return isOnlineMode() && currentOnlineRoomAdapter && typeof currentOnlineRoomAdapter.getConnectionStatus === "function" ?
-      currentOnlineRoomAdapter.getConnectionStatus() : null;
+    const adapter = extraOnlineAdapter || currentOnlineRoomAdapter;
+    return isOnlineMode() && adapter?.getConnectionStatus ? adapter.getConnectionStatus() : null;
   }
 
   function getOnlineBackendStatusKey() {
@@ -2400,7 +2420,7 @@ document.addEventListener("DOMContentLoaded", function () {
       onlineResignButton.disabled = unverified || !room || !room.gameStarted || room.status !== "active";
       if (unverified) { undoButton.disabled = true; onlineDrawButton.disabled = true; }
     }
-    board.inert = unverified;
+    board.inert = unverified || Boolean(fourPlayerUi || twinKingsActive);
     board.setAttribute("aria-disabled", unverified ? "true" : "false");
     if (key) {
       clearOnlinePremove();
@@ -2541,7 +2561,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function applyOnlineCanonicalHistory(bundle) {
-    if (!isOnlineMode() || !bundle || !bundle.room) return;
+    if (!isOnlineMode() || !bundle || !bundle.room || (bundle.room.variant ?? null) !== (game.variantId ?? null)) return;
     const rows = bundle.moves || [];
     const key = bundle.room.room_code + ":" + bundle.room.game_number;
     const history = game.history({ verbose: true });
@@ -2561,7 +2581,8 @@ document.addEventListener("DOMContentLoaded", function () {
     restoreOnlineBoardFromMoveRows(rows);
     const restoredRoom = getOnlineRoomSnapshot();
     onlineMoveSubmitLocked = Boolean(restoredRoom && (restoredRoom.moveSubmitPending || restoredRoom.syncRequired));
-    if (game.fen() !== bundle.room.canonical_fen) {
+    if (game.fen() !== bundle.room.canonical_fen || bundle.room.lives &&
+        (game.lives().w !== bundle.room.lives.w || game.lives().b !== bundle.room.lives.b)) {
       console.error("Online canonical position mismatch; refusing further submissions.");
       onlineMoveSubmitLocked = true;
     }
@@ -2866,12 +2887,12 @@ document.addEventListener("DOMContentLoaded", function () {
       onlineTimeControlPanel.classList.remove("hidden");
     }
     if (onlineEntryTitle) {
-      onlineEntryTitle.textContent = t("onlineEntryTitle");
+      onlineEntryTitle.textContent = extraOnlineAdapter ? extraRules.names[game.variantId][language] + " · " + t("onlineEntryTitle") : t("onlineEntryTitle");
     }
     if (onlineEntryMessage && onlineEntryMessage.dataset.messageKey) {
       onlineEntryMessage.textContent = t(onlineEntryMessage.dataset.messageKey);
     }
-    if (shouldShow && onlineEntryMessage && !onlineEntryMessage.dataset.messageKey) {
+    if (shouldShow && !extraOnlineAdapter && onlineEntryMessage && !onlineEntryMessage.dataset.messageKey) {
       const fallbackMessageKey = getOnlineSupabaseFallbackMessageKey();
       if (fallbackMessageKey) {
         setOnlineEntryMessage(fallbackMessageKey, fallbackMessageKey === "onlineSupabaseModeOff" ? "info" : "error");
@@ -3299,7 +3320,7 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
     appTitle.classList.add("app-title");
-    appTitle.textContent = t("appTitle");
+    appTitle.textContent = extraRules.names[game.variantId]?.[language] || t("appTitle");
     fitAppTitleToOneLine();
   }
 
@@ -3474,7 +3495,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function updateModeControls() {
     const mode = modeSelect.value;
-    const variantDraft = choosingTwinKings() || choosingFourPlayer();
+    const variantDraft = choosingTwinKings() || choosingFourPlayer() || choosingExtraGame();
     const showBotDifficulty = !variantDraft && mode === "bot";
     const showPlayerColor = !variantDraft && mode !== "online";
     const lockOnlineRoomControls = isInOnlineRoom();
@@ -4165,6 +4186,7 @@ document.addEventListener("DOMContentLoaded", function () {
       playerColor: playerColor,
       botDifficulty: botDifficulty,
       currentTurn: game.turn(),
+      ...(game.variantId ? { variant: game.variantId, lives: game.lives() } : {}),
       isGameOver: isTurtle1Mode() ? turtleGameOver : gameOverInfo.isGameOver,
       gameOverInfo: cloneForMainGameStorage(gameOverInfo, null),
       gameOverReviewDismissed: gameOverReviewDismissed,
@@ -4207,8 +4229,19 @@ document.addEventListener("DOMContentLoaded", function () {
     };
   }
 
+  function gameStorageKey(variant = game.variantId) {
+    return variant ? "ichessVariants." + variant + ".session.v1" : MAIN_GAME_STORAGE_KEY;
+  }
+
+  function rememberExtraGame(variant) {
+    try {
+      if (variant) localStorage.setItem(EXTRA_ACTIVE_KEY, variant);
+      else localStorage.removeItem(EXTRA_ACTIVE_KEY);
+    } catch {}
+  }
+
   function saveMainGameSession() {
-    if (twinKingsActive || fourPlayerUi) return;
+    if (twinKingsActive || fourPlayerUi || game.variantId && isOnlineMode()) return;
     if (isOnlineMode() && getOnlineBackendState()) {
       const room = getOnlineRoomSnapshot();
       if (!room || !room.positionVerified || room.moveSubmitPending) return;
@@ -4218,14 +4251,14 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     try {
-      localStorage.setItem(MAIN_GAME_STORAGE_KEY, JSON.stringify(createMainGameSnapshot()));
+      localStorage.setItem(gameStorageKey(), JSON.stringify(createMainGameSnapshot()));
     } catch (error) {
       console.warn("Could not save main game session:", error);
     }
   }
 
   function scheduleSaveMainGameSession(delay) {
-    if (twinKingsActive || fourPlayerUi) return;
+    if (twinKingsActive || fourPlayerUi || game.variantId && isOnlineMode()) return;
     if (isOnlineMode() && getOnlineBackendState()) {
       const room = getOnlineRoomSnapshot();
       if (!room || !room.positionVerified || room.moveSubmitPending) return;
@@ -4244,14 +4277,14 @@ document.addEventListener("DOMContentLoaded", function () {
     }, typeof delay === "number" ? delay : 120);
   }
 
-  function removeSavedMainGameSession() {
+  function removeSavedMainGameSession(key = gameStorageKey()) {
     if (mainGameSaveTimer) {
       clearTimeout(mainGameSaveTimer);
       mainGameSaveTimer = null;
     }
 
     try {
-      localStorage.removeItem(MAIN_GAME_STORAGE_KEY);
+      localStorage.removeItem(key);
     } catch (error) {
       console.warn("Could not clear main game session:", error);
     }
@@ -4284,7 +4317,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
       if (!appliedMove) {
         game.reset();
-        return savedFen ? Boolean(game.load(savedFen)) : false;
+        return !game.variantId && savedFen ? Boolean(game.load(savedFen)) : false;
       }
     }
 
@@ -4305,24 +4338,25 @@ document.addEventListener("DOMContentLoaded", function () {
     return true;
   }
 
-  function restoreMainGameSession() {
+  function restoreMainGameSession(variant) {
     let savedData = null;
+    const storageKey = variant ? gameStorageKey(variant) : MAIN_GAME_STORAGE_KEY;
 
     try {
-      const raw = localStorage.getItem(MAIN_GAME_STORAGE_KEY);
+      const raw = localStorage.getItem(storageKey);
       if (!raw) {
         return false;
       }
       savedData = JSON.parse(raw);
     } catch (error) {
       console.warn("Could not read main game session:", error);
-      removeSavedMainGameSession();
+      removeSavedMainGameSession(storageKey);
       showTemporaryStatus("savedMainGameRestoreFailed", {}, 1800);
       return false;
     }
 
-    if (!savedData || savedData.version !== MAIN_GAME_STORAGE_VERSION) {
-      removeSavedMainGameSession();
+    if (!savedData || savedData.version !== MAIN_GAME_STORAGE_VERSION || (savedData.variant ?? null) !== (variant ?? null)) {
+      removeSavedMainGameSession(storageKey);
       return false;
     }
 
@@ -4332,7 +4366,9 @@ document.addEventListener("DOMContentLoaded", function () {
       resetInteractionState();
       clearLearningState();
 
-      currentMode = normalizeSelectableMode(savedData.mode || "local");
+      game = variant ? extraRules.create(Chess, variant) : new Chess();
+      currentMode = variant && savedData.mode === "bot" ? "bot" : normalizeSelectableMode(savedData.mode || "local");
+      if (variant) selectExtraGame(variant, currentMode, savedData.playerColor);
       playerColor = savedData.playerColor === "b" ? "b" : "w";
       botDifficulty = savedData.botDifficulty || "random";
       language = savedData.language === "en" ? "en" : "vi";
@@ -4346,7 +4382,7 @@ document.addEventListener("DOMContentLoaded", function () {
       legalMovesEnabled = savedData.legalMovesEnabled !== false;
       turtle3LegalMovesEnabled = Boolean(savedData.turtle3LegalMovesEnabled);
 
-      modeSelect.value = currentMode;
+      if (!variant) modeSelect.value = currentMode;
       playerColorSelect.value = playerColor;
       botDifficultySelect.value = botDifficulty;
 
@@ -4354,7 +4390,7 @@ document.addEventListener("DOMContentLoaded", function () {
         restoreTurtleGameState(savedData) :
         restoreStandardGameHistory(savedData.history, savedData.fen);
 
-      if (!restoredBoard) {
+      if (!restoredBoard || variant && game.fen() !== savedData.fen) {
         throw new Error("Could not restore saved board position.");
       }
 
@@ -4410,7 +4446,7 @@ document.addEventListener("DOMContentLoaded", function () {
       return true;
     } catch (error) {
       console.warn("Could not restore main game session:", error);
-      removeSavedMainGameSession();
+      removeSavedMainGameSession(storageKey);
       game.reset();
       resetInteractionState();
       clearLearningState();
@@ -4836,12 +4872,21 @@ document.addEventListener("DOMContentLoaded", function () {
     const finalFen = game.fen();
     const profile = getCurrentProfile();
 
+    const variant = game.variantId;
+    const variantResult = variant ? { winner: winnerColor, state: reason === "unfinished" ? "ongoing" :
+      winnerColor ? "win" : "draw", reason } : null;
+    const modeLabel = locale => variant
+      ? extraRules.names[variant][locale] + " · " + (currentMode === "bot" ? "Fairy-Stockfish" : getModeLabelForHistory(currentMode, locale))
+      : getModeLabelForHistory(currentMode, locale);
+
     return {
-      id: mainGameHistoryId || (mainGameHistoryId = crypto.randomUUID()),
+      ...(variant ? { variant, lives: game.lives() } : {}),
+      id: (variant && getOnlineRoomSnapshot()?.roomId ? "room-" + getOnlineRoomSnapshot().roomId + "-" + getOnlineRoomSnapshot().gameNumber : null) ||
+        mainGameHistoryId || (mainGameHistoryId = crypto.randomUUID()),
       savedAt: savedAt,
       mode: currentMode,
-      modeLabelVi: getModeLabelForHistory(currentMode, "vi"),
-      modeLabelEn: getModeLabelForHistory(currentMode, "en"),
+      modeLabelVi: modeLabel("vi"),
+      modeLabelEn: modeLabel("en"),
       profileId: profile.id,
       profileName: profile.name,
       playerColor: playerColor,
@@ -4852,8 +4897,8 @@ document.addEventListener("DOMContentLoaded", function () {
       moveCount: Math.ceil(history.length / 2),
       plyCount: history.length,
       notationLocale: notationLocale,
-      movesTextEn: buildMoveHistoryTextForLocale("EN", history),
-      movesTextVi: buildMoveHistoryTextForLocale("VI", history),
+      movesTextEn: extraRules.record(variant, buildMoveHistoryTextForLocale("EN", history), variantResult),
+      movesTextVi: extraRules.record(variant, buildMoveHistoryTextForLocale("VI", history), variantResult),
       finalFen: finalFen,
       turtleMoveHistory: isTurtle1Mode() ? cloneForMainGameStorage(turtleMoveHistory, []) : [],
       source: "main"
@@ -5239,6 +5284,9 @@ document.addEventListener("DOMContentLoaded", function () {
     dragGhostElement.className = "drag-ghost";
     dragGhostElement.classList.add(draggedPiece.color === "w" ? "white-piece" : "black-piece");
     setPieceContent(dragGhostElement, draggedPiece);
+    if (game.variantId === "three-check" && draggedPiece.type === "k") {
+      extraVisual.decorate(dragGhostElement, dragFromSquare, draggedPiece, game, extraMotion, extraLifeLabel);
+    }
 
     const originSquare = getSquareElement(dragFromSquare);
     dragGhostElement.style.fontSize = originSquare ? window.getComputedStyle(originSquare).fontSize : "46px";
@@ -5295,6 +5343,12 @@ document.addEventListener("DOMContentLoaded", function () {
     if (temporaryStatusMessage) {
       status.textContent = t(temporaryStatusMessage.key, temporaryStatusMessage.params);
       status.classList.add("warning");
+      return;
+    }
+
+    if (isBotThinking && game.variantId) {
+      status.textContent = t("extraBotThinking");
+      status.classList.add("neutral");
       return;
     }
 
@@ -5363,10 +5417,14 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
-    if (isCheckmatePosition(game)) {
+    const variantResult = game.variantId && game.status();
+    if (variantResult && variantResult.state !== "ongoing") {
+      status.textContent = t(variantResult.reason);
+      status.classList.add(variantResult.winner ? "danger" : "neutral");
+    } else if (isCheckmatePosition(game)) {
       status.textContent = t("checkmate");
       status.classList.add("danger");
-    } else if (isDrawPosition(game)) {
+    } else if (!game.variantId && isDrawPosition(game)) {
       status.textContent = t("draw");
       status.classList.add("neutral");
     } else if ((typeof game.in_check === "function" && game.in_check() || typeof game.isCheck === "function" && game.isCheck()) && !isTurtle2Mode()) {
@@ -5566,6 +5624,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function getOnlineRoomAdapter() {
+    if (extraOnlineAdapter) return extraOnlineAdapter;
     if (!currentOnlineRoomAdapter) {
       const supabaseOnline = window.IChessSupabaseOnline;
       const supabaseAdapter = supabaseOnline &&
@@ -5579,38 +5638,36 @@ document.addEventListener("DOMContentLoaded", function () {
         null;
 
       currentOnlineRoomAdapter = supabaseAdapter || firebaseAdapter || createMockOnlineRoomAdapter();
-
-      if (typeof currentOnlineRoomAdapter.onConnectionStatus === "function") {
-        currentOnlineRoomAdapter.onConnectionStatus(function () {
-          updateOnlineBackendPanel();
-          updateStatus();
-        });
-      }
-      if (typeof currentOnlineRoomAdapter.onSnapshot === "function") {
-        currentOnlineRoomAdapter.onSnapshot(function () {
-          updateOnlineMoveSubmitLockFromSnapshot();
-          handleOnlineRematchGameNumberChange();
-          applyOnlineBoardOrientationFromSnapshot();
-          updateModeControls();
-          updateControlLayout();
-          updateOnlineRoomModal();
-          ensureOnlineClockRenderTimer();
-          handleOnlineRoomInfoAttention();
-          handleOnlineFinishedSnapshot();
-          tryExecuteOnlinePremove();
-          handleOnlineDrawOfferStatusNotice();
-          updateStatus();
-        });
-      }
-      if (typeof currentOnlineRoomAdapter.onCanonical === "function") {
-        currentOnlineRoomAdapter.onCanonical(applyOnlineCanonicalHistory);
-      }
-      if (typeof currentOnlineRoomAdapter.onMove === "function") {
-        currentOnlineRoomAdapter.onMove(handleOnlineRemoteMove);
-      }
+      listenToOnlineAdapter(currentOnlineRoomAdapter);
     }
-
     return currentOnlineRoomAdapter;
+  }
+
+  function listenToOnlineAdapter(adapter) {
+    if (typeof adapter.onConnectionStatus === "function") {
+      adapter.onConnectionStatus(function () {
+        updateOnlineBackendPanel();
+        updateStatus();
+      });
+    }
+    if (typeof adapter.onSnapshot === "function") {
+      adapter.onSnapshot(function () {
+        updateOnlineMoveSubmitLockFromSnapshot();
+        handleOnlineRematchGameNumberChange();
+        applyOnlineBoardOrientationFromSnapshot();
+        updateModeControls();
+        updateControlLayout();
+        updateOnlineRoomModal();
+        ensureOnlineClockRenderTimer();
+        handleOnlineRoomInfoAttention();
+        handleOnlineFinishedSnapshot();
+        tryExecuteOnlinePremove();
+        handleOnlineDrawOfferStatusNotice();
+        updateStatus();
+      });
+    }
+    if (typeof adapter.onCanonical === "function") adapter.onCanonical(applyOnlineCanonicalHistory);
+    if (typeof adapter.onMove === "function") adapter.onMove(handleOnlineRemoteMove);
   }
 
   function getOnlineRoomSnapshot() {
@@ -5687,6 +5744,8 @@ document.addEventListener("DOMContentLoaded", function () {
   function getOnlineInviteLink() {
     const room = ensureOnlineMockRoom();
     const inviteUrl = new URL(window.location.href);
+    inviteUrl.searchParams.delete("variant");
+    if (room.variant) inviteUrl.searchParams.set("variant", room.variant);
     inviteUrl.searchParams.set("room", room.roomCode);
     inviteUrl.hash = "";
     return inviteUrl.toString();
@@ -5720,7 +5779,7 @@ document.addEventListener("DOMContentLoaded", function () {
       modeSelect.value = "online";
     }
 
-    if (currentMode !== "online" || applySettingsPending) {
+    if (!extraOnlineAdapter && (currentMode !== "online" || applySettingsPending)) {
       applyGameSettings();
     }
   }
@@ -5852,6 +5911,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function restoreOnlineBoardFromAdapter(adapter) {
+    if (adapter === extraOnlineAdapter) return Promise.resolve(adapter.getMoves());
     if (!adapter || typeof adapter.getMoves !== "function") {
       renderBoard();
       updateStatus();
@@ -5906,7 +5966,8 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function handleOnlineJoinCodeInput() {
-    if (!parseOnlineLocator) setOnlineJoinCode(onlineJoinCodeInput ? onlineJoinCodeInput.value : "");
+    const entered = onlineJoinCodeInput?.value ?? "";
+    if (!parseOnlineLocator && !readExtraInvite(entered)) setOnlineJoinCode(entered);
     if (!onlineJoinSubmitting) {
       setOnlineEntryMessage(null);
     }
@@ -5926,6 +5987,17 @@ document.addEventListener("DOMContentLoaded", function () {
     setOnlineJoinCode("");
   }
 
+  function readExtraInvite(value) {
+    try {
+      const url = new URL(value);
+      const variant = url.searchParams.get("variant");
+      const code = url.searchParams.get("room");
+      if (/^https?:$/.test(url.protocol) && extraRules.isVariant(variant) &&
+          url.searchParams.getAll("room").length === 1 && /^[0-9]{6}$/.test(code ?? "")) return { variant, code };
+    } catch {}
+    return null;
+  }
+
   function pasteOnlineJoinCode() {
     if (!navigator.clipboard || typeof navigator.clipboard.readText !== "function") {
       setOnlineEntryMessage("onlinePasteCodeUnavailable", "error");
@@ -5933,7 +6005,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     navigator.clipboard.readText().then(function (text) {
-      if (parseOnlineLocator?.(text)) {
+      if (readExtraInvite(text) || parseOnlineLocator?.(text)) {
         onlineJoinCodeInput.value = text.trim();
         setOnlineEntryMessage(null);
         return;
@@ -6108,6 +6180,7 @@ document.addEventListener("DOMContentLoaded", function () {
       const url = new URL(window.location.href);
       if (window.IChessTwinOnlineConfig?.enabled &&
           (url.searchParams.has("tk") || url.searchParams.getAll("room").length > 1)) return "";
+      if (extraRules.isVariant(url.searchParams.get("variant"))) return "";
       const roomCode = getSanitizedOnlineJoinCode(url.searchParams.get("room"));
       return roomCode ? roomCode.padStart(6, "0") : "";
     } catch (error) {
@@ -6243,6 +6316,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!archiveMainGame(room)) return;
     const leavingRoomCode = room && room.roomCode ? room.roomCode : "";
     Promise.resolve(getOnlineRoomAdapter().leaveRoom()).then(function () {
+      if (extraOnlineAdapter) { finishExtraOnlineExit(); return; }
       clearSavedOnlineRestoreRoomCode(leavingRoomCode);
       resetOnlineGameStartedModalAutoClose();
       closeOnlineRoomModal();
@@ -6625,6 +6699,15 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function getGameOverInfo(chessGame) {
+    if (chessGame.variantId) {
+      const result = chessGame.status();
+      const winner = result.winner === "w" ? "white" : result.winner === "b" ? "black" : null;
+      return {
+        isGameOver: result.state !== "ongoing", winner,
+        titleKey: winner === "white" ? "whiteWins" : winner === "black" ? "blackWins" : "draw",
+        reasonKey: result.reason
+      };
+    }
     if (isCheckmatePosition(chessGame)) {
       const winner = chessGame.turn() === "w" ? "black" : "white";
       return {
@@ -6709,7 +6792,15 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   }
 
+  function stopExtraBot() {
+    clearTimeout(extraBotTimeout);
+    extraBotTimeout = null;
+    if (extraBotWorker) extraBotWorker.terminate();
+    extraBotWorker = null;
+  }
+
   function cancelPendingBee3Move() {
+    stopExtraBot();
     pendingBee3RequestId = null;
     pendingBee3Fen = null;
     pendingBee3BotColor = null;
@@ -6923,6 +7014,10 @@ document.addEventListener("DOMContentLoaded", function () {
       }
 
       isBotThinking = true;
+      if (game.variantId) {
+        requestExtraBot();
+        return;
+      }
       setTimeout(function () {
         try {
           if (scheduledToken !== botThinkToken) {
@@ -6941,6 +7036,37 @@ document.addEventListener("DOMContentLoaded", function () {
     }, delayMs);
   }
 
+  function requestExtraBot() {
+    const workerUrl = new URL("variants/extra-check/bot-worker.js", document.baseURI);
+    const position = game;
+    const fen = game.fen();
+    const failed = () => {
+      stopExtraBot();
+      isBotThinking = false;
+      showTemporaryStatus("extraBotFailed", null, 5500);
+    };
+    try {
+      extraBotWorker ??= new Worker(workerUrl);
+      const worker = extraBotWorker;
+      const token = botThinkToken;
+      worker.onerror = failed;
+      worker.onmessage = ({ data }) => {
+        if (worker !== extraBotWorker || token !== botThinkToken || game !== position || game.fen() !== fen) return;
+        clearTimeout(extraBotTimeout);
+        if (!data.move || !isLegalBotMoveObject(data.move)) { failed(); return; }
+        isBotThinking = false;
+        if (commitMoveFromSource(data.move, MOVE_SOURCES.BOT)) renderBoard();
+      };
+      extraBotTimeout = setTimeout(failed, 8000);
+      const mobile = matchMedia("(pointer: coarse)").matches;
+      worker.postMessage({ variant: game.variantId, moves: game.history({ verbose: true }),
+        time: mobile ? 700 : 1300, hash: mobile ? 12 : 24 });
+      updateStatus();
+    } catch {
+      failed();
+    }
+  }
+
   function hideGameOverOverlay() {
     if (gameOverOverlay) {
       gameOverOverlay.classList.add("hidden");
@@ -6952,6 +7078,9 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
+    gameOverOverlay.dataset.variant = game.variantId || "";
+    const checked = game.variantId === "three-check" ? findCheckedKingSquare(game) : null;
+    gameOverOverlay.classList.toggle("variant-result-bottom", Boolean(checked && squareToDisplay(checked)?.row < 4));
     gameOverTitle.textContent = t(info.titleKey);
     gameOverReason.textContent = t(info.reasonKey);
     if (newGameOverlayButton) {
@@ -6963,7 +7092,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function checkAndShowGameOver() {
-    if (isReplayMode || isTurtle1Mode() || isTurtle2Mode()) {
+    if (isReplayMode || isTurtle1Mode() || isTurtle2Mode() || game.variantId && isOnlineMode()) {
       return false;
     }
 
@@ -7002,7 +7131,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function buildReplayGameToPly(ply) {
-    const nextReplayGame = new Chess();
+    const nextReplayGame = game.variantId ? extraRules.create(Chess, game.variantId) : new Chess();
     const sourceHistory = getReplaySourceHistory();
     const safePly = Math.max(0, Math.min(ply, sourceHistory.length));
 
@@ -8036,6 +8165,8 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function resetInteractionState() {
+    stopExtraBot();
+    extraMotion.length = 0;
     gameOverReviewDismissed = false;
     savedCurrentGameHistoryId = null;
     mainGameHistoryId = null;
@@ -8139,7 +8270,6 @@ document.addEventListener("DOMContentLoaded", function () {
         },
         sound: playMoveSound,
         async exit() {
-          document.body.classList.add("four-player-chooser");
           if (fourInvite) {
             fourInvite = null;
             const url = new URL(location.href);
@@ -8147,14 +8277,13 @@ document.addEventListener("DOMContentLoaded", function () {
             window.history.replaceState(null,"",url);
           }
           closeFourPlayer();
-          await restoreSelectedGame();
-          chessTypeSelect.value = "variants";
-          variantSelect.value = "four-player";
+          restoreStandardAfterExit();
           updateModeControls();
           chessTypeSelect.focus();
         }
       }, resume);
       rememberFourPlayer(true);
+      rememberExtraGame(null);
       return true;
     } catch (error) {
       console.warn("4PC could not start", error);
@@ -8174,9 +8303,144 @@ document.addEventListener("DOMContentLoaded", function () {
     return { mode: twinModeSelect.value, playerColor: twinModeSelect.value === "bot" ? twinColorSelect.value : null };
   }
 
+  function choosingExtraGame() {
+    return chessTypeSelect.value === "variants" && extraRules.isVariant(variantSelect.value) ? variantSelect.value : null;
+  }
+
+  function selectExtraGame(variant, mode, color) {
+    chessTypeSelect.value = "variants";
+    variantSelect.value = variant;
+    twinModeSelect.value = mode;
+    twinColorSelect.value = color || "w";
+  }
+
+  function restoreStandardAfterExit() {
+    extraOnlineAdapter = null;
+    rememberExtraGame(null);
+    cancelPendingBee3Move();
+    game = new Chess();
+    exitReplayMode(true);
+    hideGameOverOverlay();
+    resetInteractionState();
+    clearLearningState();
+    currentMode = "local";
+    chessTypeSelect.value = "standard";
+    modeSelect.value = "local";
+    playerColor = "w";
+    playerColorSelect.value = "w";
+    boardFlipped = false;
+    standardSettingsPending = false;
+    setApplySettingsPending(false);
+    if (!restoreMainGameSession()) renderBoard();
+    updateAppHeaderTitle();
+    updateModeControls();
+  }
+
+  function finishExtraOnlineExit() {
+    closeOnlineRoomModal();
+    resetOnlineGameStartedModalAutoClose();
+    const url = new URL(location.href);
+    if (extraRules.isVariant(url.searchParams.get("variant"))) {
+      url.searchParams.delete("variant");
+      url.searchParams.delete("room");
+      window.history.replaceState(null, "", url);
+    }
+    restoreStandardAfterExit();
+  }
+
+  async function activateExtraOnline(variant) {
+    if (!extraOnlineConfig?.enabled) return false;
+    const module = extraOnlineModule ??= await import("./variants/extra-check/online/adapter.mjs");
+    const adapter = module.createExtraAdapter(extraOnlineConfig, variant, extraRules, Chess, t);
+    if (!adapter) return false;
+    cancelPendingBee3Move();
+    game = extraRules.create(Chess, variant);
+    currentMode = "online";
+    modeSelect.value = "online";
+    boardFlipped = false;
+    extraOnlineAdapter = adapter;
+    resetOnlineGameStartedModalAutoClose();
+    resetInteractionState();
+    clearLearningState();
+    exitReplayMode(true);
+    hideGameOverOverlay();
+    selectExtraGame(variant, currentMode);
+    rememberExtraGame(null);
+    setApplySettingsPending(false);
+    listenToOnlineAdapter(adapter);
+    updateAppHeaderTitle();
+    updateModeControls();
+    renderBoard();
+    return true;
+  }
+
+  async function restoreExtraOnline() {
+    if (!extraOnlineConfig?.enabled || fourInvite || fourPlayerRemembered() || twinOnlineUi?.remembered() ||
+        getInviteRoomCodeFromUrl() || getSavedOnlineRestoreRoomCode() || new URL(location.href).searchParams.has("tk")) return false;
+    const module = extraOnlineModule ??= await import("./variants/extra-check/online/adapter.mjs");
+    const params = new URL(location.href).searchParams;
+    const inviteVariant = params.get("variant");
+    const code = params.get("room");
+    const invited = extraRules.isVariant(inviteVariant) && /^[0-9]{6}$/.test(code ?? "");
+    const variant = invited ? inviteVariant : module.rememberedVariant(localStorage, extraRules);
+    if (!variant || !await activateExtraOnline(variant)) return false;
+    try {
+      if (invited) await extraOnlineAdapter.joinRoom(code, { playerName: getOnlineLocalPlayerName() });
+      else await extraOnlineAdapter.restoreRoom();
+      if (getOnlineRoomSnapshot()?.status !== "finished" && !getOnlineRoomSnapshot()?.gameStarted) openOnlineRoomModal();
+    } catch (error) {
+      showOnlineJoinPanel();
+      if (invited) setOnlineJoinCode(code);
+      setOnlineEntryMessage(getOnlineJoinErrorKey(error), "error");
+    }
+    return true;
+  }
+
+  async function applyExtraGame(variant) {
+    if (variantBlockedByOnline()) { reportVariant("online"); return; }
+    const draft = twinDraftSettings();
+    const hadTwin = twinKingsActive;
+    if (!deactivateTwinKings() || !hadTwin && !archiveMainGame()) return;
+    if (!hadTwin && !isOnlineMode()) saveMainGameSession();
+    clearTimeout(mainGameSaveTimer);
+    mainGameSaveTimer = null;
+    if (draft.mode === "online") {
+      variantLoading = true;
+      updateModeControls();
+      try {
+        if (!await activateExtraOnline(variant)) reportVariant("load");
+      } catch {
+        reportVariant("load");
+      } finally {
+        variantLoading = false;
+        updateModeControls();
+      }
+      return;
+    }
+    extraOnlineAdapter = null;
+    cancelPendingBee3Move();
+    game = extraRules.create(Chess, variant);
+    currentMode = draft.mode === "bot" ? "bot" : "local";
+    playerColor = draft.playerColor === "random" ? (Math.random() < .5 ? "w" : "b") : draft.playerColor || "w";
+    boardFlipped = currentMode === "bot" && playerColor === "b";
+    exitReplayMode(true);
+    hideGameOverOverlay();
+    resetInteractionState();
+    clearLearningState();
+    selectExtraGame(variant, currentMode, draft.playerColor);
+    rememberExtraGame(variant);
+    setApplySettingsPending(false);
+    updateAppHeaderTitle();
+    updateModeControls();
+    renderBoard();
+    scheduleBotMove();
+    saveMainGameSession();
+  }
+
   function renderVariantSettings() {
     const vi = language === "vi";
     const draft = choosingTwinKings();
+    const extraDraft = choosingExtraGame();
     const fourDraft = choosingFourPlayer();
     const text = {
       load: vi ? "Chưa tải được Song Vương. Hãy thử lại." : "Twin Kings could not load. Try again.",
@@ -8194,21 +8458,26 @@ document.addEventListener("DOMContentLoaded", function () {
       variants: vi ? "Cờ biến thể" : "Chess Variants"
     });
     updateSelectOptionText(variantSelect, { "twin-kings": vi ? "Song Vương" : "Twin Kings",
-      "four-player": vi ? "Cờ vua 4 người" : "Four-Player Chess" });
+      "four-player": vi ? "Cờ vua 4 người" : "Four-Player Chess",
+      "three-check": extraRules.names["three-check"][language],
+      "king-of-the-hill": extraRules.names["king-of-the-hill"][language] });
     updateSelectOptionText(twinModeSelect, {
       local: vi ? "2 người cùng máy" : "Local Multiplayer",
-      bot: vi ? "Người chơi vs Bot" : "Player vs Bot",
+      bot: extraDraft ? t("extraBot") : vi ? "Người chơi vs Bot" : "Player vs Bot",
       online: vi ? "2 người chơi Online" : "Online Multiplayer"
     });
     updateSelectOptionText(twinColorSelect, { w: t("white"), b: t("black"), random: t("randomPlayer") });
-    document.getElementById("variantField").hidden = !draft && !fourDraft;
+    const onlineOption = twinModeSelect.querySelector('option[value="online"]');
+    if (onlineOption) onlineOption.hidden = Boolean(extraDraft && !extraOnlineConfig?.enabled);
+    if (extraDraft && !extraOnlineConfig?.enabled && twinModeSelect.value === "online") twinModeSelect.value = "local";
+    document.getElementById("variantField").hidden = !draft && !fourDraft && !extraDraft;
     chessTypeSelect.disabled = variantRestoring;
     variantSelect.disabled = variantRestoring;
     twinModeSelect.disabled = variantRestoring;
     twinColorSelect.disabled = variantRestoring;
-    document.getElementById("standardModeField").hidden = draft || fourDraft;
-    document.getElementById("twinKingsModeField").hidden = !draft;
-    document.getElementById("twinKingsColorField").hidden = !draft || twinModeSelect.value !== "bot";
+    document.getElementById("standardModeField").hidden = Boolean(draft || fourDraft || extraDraft);
+    document.getElementById("twinKingsModeField").hidden = !draft && !extraDraft;
+    document.getElementById("twinKingsColorField").hidden = (!draft && !extraDraft) || twinModeSelect.value !== "bot";
     resetButton.textContent = twinKingsActive && !vi ? "Play again" : t("reset");
     const message = variantMessage || ((draft || fourDraft) && isInOnlineRoom() ? "online" : null);
     variantNotice.textContent = text[message] || "";
@@ -8227,7 +8496,7 @@ document.addEventListener("DOMContentLoaded", function () {
     variantLoading = false;
     variantMessage = null;
     const draft = twinDraftSettings();
-    setApplySettingsPending(choosingFourPlayer() || (choosingTwinKings()
+    setApplySettingsPending(Boolean(choosingExtraGame() || game.variantId || choosingFourPlayer()) || (choosingTwinKings()
       ? !twinKingsActive || draft.mode !== appliedTwinDraft?.mode || draft.playerColor !== appliedTwinDraft?.playerColor
       : twinKingsActive || standardSettingsPending));
     updateModeControls();
@@ -8252,6 +8521,8 @@ document.addEventListener("DOMContentLoaded", function () {
     });
     if (!twinKingsActive) {
       if (fresh && !isOnlineMode()) saveMainGameSession();
+      rememberExtraGame(null);
+      if (game.variantId) game = new Chess();
       clearTimeout(mainGameSaveTimer);
       mainGameSaveTimer = null;
       cancelPendingBee3Move();
@@ -8287,6 +8558,7 @@ document.addEventListener("DOMContentLoaded", function () {
       twinColorSelect.value = session.playerColor || "w";
     }
     appliedTwinDraft = draft || twinKingsUi.matchSettings();
+    updateAppHeaderTitle();
     updateIconControls();
     standardSettingsPending = false;
     setApplySettingsPending(false);
@@ -8324,9 +8596,7 @@ document.addEventListener("DOMContentLoaded", function () {
     parseOnlineLocator = onlineModule.parseLocator;
     onlineJoinCodeInput.maxLength = 2048;
     onlineJoinCodeInput.inputMode = "text";
-    const option = document.createElement("option");
-    option.value = "online";
-    twinModeSelect.append(option);
+    ensureOption(twinModeSelect, "online");
     twinOnlineUi = onlineModule.createOnlineUI({
       config,
       language: () => language,
@@ -8339,6 +8609,7 @@ document.addEventListener("DOMContentLoaded", function () {
         hideOnlineJoinPanel();
         closeOnlineRoomModal();
         chessTypeSelect.value = "variants";
+        variantSelect.value = "twin-kings";
         twinModeSelect.value = "online";
         document.body.classList.add("twin-kings-online-active");
         activateTwinKings(controllerModule, {
@@ -8379,8 +8650,26 @@ document.addEventListener("DOMContentLoaded", function () {
 
   async function routeOnlineRoomFromEntry() {
     if (variantBlockedByOnline() || twinOnlineUi?.hasSeat() || twinOnlineUi?.entering()) return;
-    if (!twinOnlineUi) { joinOnlineRoomFromEntry(); return; }
     const value = onlineJoinCodeInput?.value ?? "";
+    const variantInvite = readExtraInvite(value);
+    if (variantInvite) {
+      if (!extraOnlineAdapter || variantInvite.variant !== game.variantId) {
+        setOnlineEntryMessage("extraJoinType", "error");
+        return;
+      }
+      setOnlineJoinCode(variantInvite.code);
+      joinOnlineRoomFromEntry();
+      return;
+    }
+    if (extraOnlineAdapter) {
+      if (!/^[0-9]{6}$/.test(value.trim())) {
+        setOnlineEntryMessage("onlineJoinCodeInvalid", "error");
+        return;
+      }
+      joinOnlineRoomFromEntry();
+      return;
+    }
+    if (!twinOnlineUi) { joinOnlineRoomFromEntry(); return; }
     const locator = parseOnlineLocator(value);
     if (!locator) { setOnlineEntryMessage("onlineJoinCodeInvalid", "error"); return; }
     const request = variantRequest;
@@ -8413,26 +8702,30 @@ document.addEventListener("DOMContentLoaded", function () {
       twinOnlineUi.remindLeave();
       return;
     }
-    const returningFromFourPlayer = document.body.classList.contains("four-player-chooser");
     if (choosingFourPlayer()) {
-      if (!variantLoading && await startFourPlayer(false)) document.body.classList.remove("four-player-chooser");
+      if (!variantLoading) await startFourPlayer(false);
+      return;
+    }
+    const extra = choosingExtraGame();
+    if (extra) {
+      twinOnlineUi?.dismiss();
+      if (!variantLoading) await applyExtraGame(extra);
       return;
     }
     if (!choosingTwinKings()) {
-      document.body.classList.remove("four-player-chooser");
+      if (game.variantId) {
+        if (variantBlockedByOnline() || !archiveMainGame()) return;
+        saveMainGameSession();
+        restoreStandardAfterExit();
+        return;
+      }
       twinOnlineUi?.dismiss();
       const hadTwinKings = twinKingsActive;
       if (!deactivateTwinKings()) return;
-      const keepStandard = returningFromFourPlayer && !standardSettingsPending;
       if (hadTwinKings) {
         const draft = [modeSelect.value, playerColorSelect.value, botDifficultySelect.value];
         restoreLegacyPage();
-        if (!keepStandard) [modeSelect.value, playerColorSelect.value, botDifficultySelect.value] = draft;
-      }
-      if (keepStandard) {
-        setApplySettingsPending(false);
-        updateModeControls();
-        return;
+        [modeSelect.value, playerColorSelect.value, botDifficultySelect.value] = draft;
       }
       applyGameSettings();
       return;
@@ -8442,7 +8735,6 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
     if (variantLoading) return;
-    document.body.classList.remove("four-player-chooser");
     if (twinModeSelect.value === "online" && twinOnlineUi) {
       twinOnlineUi.open();
       return;
@@ -8450,12 +8742,6 @@ document.addEventListener("DOMContentLoaded", function () {
     twinOnlineUi?.dismiss();
 
     const draft = twinDraftSettings();
-    if (returningFromFourPlayer && twinKingsActive && draft.mode === appliedTwinDraft?.mode &&
-        draft.playerColor === appliedTwinDraft?.playerColor) {
-      setApplySettingsPending(false);
-      updateModeControls();
-      return;
-    }
     const request = ++variantRequest;
     variantLoading = true;
     updateModeControls();
@@ -9858,6 +10144,13 @@ document.addEventListener("DOMContentLoaded", function () {
       return false;
     }
 
+    const hit = game.lastHit?.();
+    if (hit && (moveSource === MOVE_SOURCES.LOCAL_HUMAN || moveSource === MOVE_SOURCES.BOT || moveSource === MOVE_SOURCES.REMOTE_OPPONENT)) {
+      const now = performance.now();
+      while (extraMotion.length && now - extraMotion[0].started >= extraVisual.duration) extraMotion.shift();
+      extraMotion.push({ ...hit, id: ++extraMotionId, started: now });
+    }
+
     clearTemporaryStatus();
     if (moveSource === MOVE_SOURCES.LOCAL_HUMAN) {
       resetOnlineResignConfirmation();
@@ -9899,7 +10192,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     const gameOverInfoAfterMove = getGameOverInfo(game);
     if (gameOverInfoAfterMove.isGameOver) {
-      if (moveSource !== MOVE_SOURCES.RESTORE) {
+      if (moveSource !== MOVE_SOURCES.RESTORE && !(game.variantId && isOnlineMode())) {
         saveCompletedGameToHistory(gameOverInfoAfterMove.reasonKey || "unknown", getWinnerColorFromGameOverInfo(gameOverInfoAfterMove));
       }
       notifyOnlineGameFinished(gameOverInfoAfterMove, moveSource);
@@ -9933,6 +10226,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function undoMove() {
     cancelPendingBee3Move();
+    extraMotion.length = 0;
 
     if (isReplayMode) {
       exitReplayMode(true);
@@ -10535,7 +10829,11 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function buildMoveHistoryCopyText() {
-    return buildMoveHistoryTextForLocale(getCurrentNotationLocale());
+    const text = buildMoveHistoryTextForLocale(getCurrentNotationLocale());
+    const info = isOnlineMode() && getOnlineGameOverInfoFromRoom(getOnlineRoomSnapshot());
+    const result = info ? { winner: getWinnerColorFromGameOverInfo(info), state: info.winner ? "win" : "draw",
+      reason: info.reasonKey } : game.status?.();
+    return extraRules.record(game.variantId, text, result);
   }
 
   function copyMoveHistoryToClipboard() {
@@ -10676,6 +10974,10 @@ document.addEventListener("DOMContentLoaded", function () {
     scheduleSaveMainGameSession();
   }
 
+  function extraLifeLabel(lives) {
+    return language === "vi" ? lives + "/3 mạng" : lives + "/3 lives";
+  }
+
   function renderBoard() {
     if (fourPlayerUi) {
       fourPlayerUi.render();
@@ -10704,6 +11006,10 @@ document.addEventListener("DOMContentLoaded", function () {
         if (piece) {
           setPieceContent(square, piece);
           square.classList.add(piece.color === "w" ? "white-piece" : "black-piece");
+        }
+
+        if (displayGame.variantId) {
+          extraVisual.decorate(square, name, piece, displayGame, isReplayMode ? [] : extraMotion, extraLifeLabel);
         }
 
         if (name === selectedSquare || name === premoveSource || name === onlinePremoveSource) {
@@ -11586,6 +11892,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   configureMainModeOptions();
+  if (extraOnlineConfig?.enabled) ensureOption(twinModeSelect, "online");
   configurePlayerColorOptions();
   createSettingsPopoverControls();
   createBoardThemeControls();
@@ -11625,6 +11932,13 @@ document.addEventListener("DOMContentLoaded", function () {
     if (fourPlayerRemembered() && !twinOnlineUi?.remembered() && !getInviteRoomCodeFromUrl() &&
         !(getSavedOnlineRestoreRoomCode() && isSupabaseInviteAutoJoinAvailable()) &&
         await startFourPlayer(true)) return;
+    if (!getInviteRoomCodeFromUrl() && !twinOnlineUi?.remembered() &&
+        !(getSavedOnlineRestoreRoomCode() && isSupabaseInviteAutoJoinAvailable())) {
+      let variant;
+      try { variant = localStorage.getItem(EXTRA_ACTIVE_KEY); } catch {}
+      if (extraRules.isVariant(variant) && restoreMainGameSession(variant)) return;
+      rememberExtraGame(null);
+    }
     let resumeTwinKings = false;
     try {
       resumeTwinKings = localStorage.getItem("ichessVariants.twin-kings.session.v1") !== null;
@@ -11672,6 +11986,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
     try {
       const remembered = twinOnlineUi?.remembered();
+      if (await restoreExtraOnline()) return;
       await restoreSelectedGame();
       if (fourPlayerUi) return;
       await twinOnlineUi?.restore();
@@ -11682,5 +11997,6 @@ document.addEventListener("DOMContentLoaded", function () {
       reportVariant("load");
     }
   }
+  window.addEventListener("pagehide", () => { if (game.variantId && !isOnlineMode()) saveMainGameSession(); });
   restoreWithOnline();
 });

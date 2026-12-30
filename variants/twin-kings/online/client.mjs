@@ -22,9 +22,9 @@ function secret() {
   return Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export function savedSeat(storage) {
+export function savedSeat(storage, storageKey = SEAT_KEY) {
   try {
-    const seat = JSON.parse(storage.getItem(SEAT_KEY));
+    const seat = JSON.parse(storage.getItem(storageKey));
     if (seat && CODE.test(seat.code) && TOKEN.test(seat.token)) return { code: seat.code, token: seat.token };
   } catch {
     // A stale or unavailable storage entry cannot establish a seat.
@@ -59,10 +59,10 @@ export function pollDelay(phase, failures, hidden, interval = 650) {
   return interval;
 }
 
-function forgetSeat(storage, previous) {
-  const current = savedSeat(storage);
+function forgetSeat(storage, previous, storageKey) {
+  const current = savedSeat(storage, storageKey);
   if (current && previous && current.token === previous.token && current.code === previous.code) {
-    try { storage.removeItem(SEAT_KEY); } catch { /* Keep the session usable with unavailable storage. */ }
+    try { storage.removeItem(storageKey); } catch { /* Keep the session usable with unavailable storage. */ }
   }
 }
 
@@ -70,7 +70,12 @@ export function makeTransport(config, {
   storage = globalThis.localStorage,
   interval = 650,
   timeout = 5500,
-  onChange = () => {}
+  onChange = () => {},
+  variantId = VARIANT_ID,
+  rulesVersion = RULES_VERSION,
+  storageKey = SEAT_KEY,
+  fromState = value => TwinKings.fromState(value),
+  scopeRequests = false
 } = {}) {
   let seat = null;
   let entry = null;
@@ -103,7 +108,7 @@ export function makeTransport(config, {
     if (token) headers["x-tk-seat"] = token;
     try {
       const target = await fetch(config.url, {
-        method: "POST", headers, body: JSON.stringify({ ...input, rulesVersion: RULES_VERSION }),
+        method: "POST", headers, body: JSON.stringify({ ...input, rulesVersion, ...(scopeRequests ? { variantId } : {}) }),
         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
         cache: "no-store", credentials: "omit", redirect: "error"
       });
@@ -120,7 +125,7 @@ export function makeTransport(config, {
   }
 
   function install(next, elapsed) {
-    if (!next || next.variantId !== VARIANT_ID || next.rulesVersion !== RULES_VERSION ||
+    if (!next || next.variantId !== variantId || next.rulesVersion !== rulesVersion ||
         next.roomCode !== seat?.code || typeof next.roomId !== "string" || !Number.isSafeInteger(next.revision) ||
         next.revision < 0 || !Number.isSafeInteger(next.gameNumber) || next.gameNumber < 1 ||
         !Number.isSafeInteger(next.serverTime) || next.serverTime < 0 ||
@@ -131,7 +136,7 @@ export function makeTransport(config, {
     if (snapshot && (next.revision < snapshot.revision ||
         (next.revision === snapshot.revision && next.serverTime < snapshot.serverTime))) return;
     if (!snapshot || next.revision !== snapshot.revision) {
-      boardGame = TwinKings.fromState(next.engine);
+      boardGame = fromState(next.engine);
       if (boardGame.turn() !== next.sideToMove) throw new Error("Online turn mismatch");
     }
     snapshot = next;
@@ -167,7 +172,7 @@ export function makeTransport(config, {
     clearTimeout(timer);
     controller?.abort();
     controller = null;
-    if (forget) forgetSeat(storage, seat);
+    if (forget) forgetSeat(storage, seat, storageKey);
     seat = null;
     snapshot = null;
     boardGame = null;
@@ -218,7 +223,7 @@ export function makeTransport(config, {
 
   async function connect(op, code, options = {}) {
     if (seat) return { ok: false, reason: "active-seat" };
-    const remembered = savedSeat(storage);
+    const remembered = savedSeat(storage, storageKey);
     if (op === "restore" && !remembered) return { ok: false, reason: "not-found" };
     const lookup = op === "restore" || (op === "join" && remembered?.code === code);
     const entryKey = op + ":" + (code ?? "");
@@ -229,7 +234,7 @@ export function makeTransport(config, {
     const value = await request({ ...options, op: lookup ? "snapshot" : op, code: wantedCode }, token);
     if (identity !== stamp) return { ok: false, reason: "cancelled" };
     if (!value.ok) {
-      if (lookup && ["not-seated", "not-found"].includes(value.reason)) forgetSeat(storage, remembered);
+      if (lookup && ["not-seated", "not-found"].includes(value.reason)) forgetSeat(storage, remembered, storageKey);
       return value;
     }
     seat = { code: value.snapshot?.roomCode, token };
@@ -242,7 +247,7 @@ export function makeTransport(config, {
     }
     entry = null;
     try {
-      storage.setItem(SEAT_KEY, JSON.stringify(seat));
+      storage.setItem(storageKey, JSON.stringify(seat));
     } catch {
       // Play can continue in this tab without persistence.
     }

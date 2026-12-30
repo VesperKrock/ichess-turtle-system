@@ -1,7 +1,7 @@
-export function supabaseStore(url, serverKey, browserKey) {
+export function supabaseStore(url, serverKey, browserKey, prefix = "tk") {
   const headers = { apikey: serverKey, Authorization: "Bearer " + serverKey, "Content-Type": "application/json" };
   async function rpc(name, args) {
-    const response = await fetch(url + "/rest/v1/rpc/tk_" + name, {
+    const response = await fetch(url + "/rest/v1/rpc/" + prefix + "_" + name, {
       method: "POST", headers, body: JSON.stringify(args), redirect: "error", signal: AbortSignal.timeout(4000)
     });
     if (!response.ok) throw new Error("Twin Kings datastore unavailable");

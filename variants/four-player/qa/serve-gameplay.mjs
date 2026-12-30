@@ -7,7 +7,7 @@ const root = fileURLToPath(new URL("../../../",import.meta.url));
 const MOUNT = "/ichess-turtle-system/";
 const types = { ".html":"text/html; charset=utf-8", ".js":"text/javascript; charset=utf-8",
   ".mjs":"text/javascript; charset=utf-8", ".css":"text/css; charset=utf-8",
-  ".png":"image/png", ".svg":"image/svg+xml", ".mp3":"audio/mpeg" };
+  ".wasm":"application/wasm", ".png":"image/png", ".svg":"image/svg+xml", ".mp3":"audio/mpeg" };
 const rootFiles = new Set(["index.html","script.js","style.css","background.css","board-annotations.js","chess.js",
   "online-firebase.js","online-supabase.js","supabase-config.public.js","supabase-config.js"]);
 
@@ -15,12 +15,12 @@ export async function serveGameplay(port = 0, online = null) {
   const server = createServer(async (request,response) => {
     try {
       const route = new URL(request.url,"http://localhost").pathname;
-      if (online && route === "/four-player-qa") {
+      if (online && (route === "/four-player-qa" || route === "/extra-8x8-qa")) {
         const chunks=[];
         let length=0;
         for await (const chunk of request) {
           length+=chunk.length;
-          if (length>2400) {response.writeHead(413).end();return;}
+          if (length>(route === "/extra-8x8-qa" ? 8192 : 2400)) {response.writeHead(413).end();return;}
           chunks.push(chunk);
         }
         const origin="http://127.0.0.1:"+server.address().port;
@@ -33,15 +33,16 @@ export async function serveGameplay(port = 0, online = null) {
       const asset = !local || local.endsWith("/") ? local+"index.html" : local;
       const type = types[path.extname(asset)];
       if (!type || !/^[\w./-]+$/.test(asset) || asset.split("/").includes("..") ||
-        (!rootFiles.has(asset) && !/^(assets|bots|replay|variants\/(?:twin-kings|four-player))\//.test(asset))) {
+        (!rootFiles.has(asset) && !/^(assets|bots|replay|variants\/(?:twin-kings|four-player|extra-check))\//.test(asset))) {
         response.writeHead(404).end();
         return;
       }
       const bytes = asset.startsWith("supabase-config.") || asset === "supabase-config.js" ?
         'window.IChessOnlineBackendMode="mock";'+(online ? 'window.IChessFourPlayerOnlineConfig={enabled:true,url:"/four-player-qa"};' : '') :
+        asset === "index.html" ? (await readFile(path.join(root,asset), "utf8")).replace(/<script src="https:\/\/cdn\.jsdelivr\.net\/npm\/@supabase\/supabase-js@2" defer><\/script>/, "") :
         await readFile(path.join(root,asset));
       response.writeHead(200,{"Content-Type":type,"Cache-Control":"no-store",
-        "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self'; connect-src 'self'; worker-src 'self'"});
+        "Content-Security-Policy":"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self'; connect-src 'self'; worker-src 'self'"});
       response.end(bytes);
     } catch { response.writeHead(404).end(); }
   });

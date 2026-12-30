@@ -1,0 +1,168 @@
+diff --git a/src/Makefile b/src/Makefile
+index 97aa8dd..386f76b 100644
+--- a/src/Makefile
++++ b/src/Makefile
+@@ -548 +548 @@ ifeq ($(optimize),yes)
+-			CXXFLAGS += -fexperimental-new-pass-manager
++			CXXFLAGS +=
+diff --git a/src/emscripten/Makefile b/src/emscripten/Makefile
+index 548be1a..1c53044 100644
+--- a/src/emscripten/Makefile
++++ b/src/emscripten/Makefile
+@@ -9,3 +9,3 @@ bits = 64
+-wasm_simd = yes
+-embedded_nnue = yes
+-minify_js = yes
++wasm_simd = no
++embedded_nnue = no
++minify_js = no
+@@ -18,2 +18,2 @@ EM_LDFLAGS += \
+-	-s MODULARIZE=1 -s EXPORT_NAME="Stockfish" -s ENVIRONMENT=web,worker,node \
+-	-s STRICT=1 \
++	-s MODULARIZE=1 -s EXPORT_NAME="Stockfish" -s ENVIRONMENT=worker,node \
++	-s STRICT=1 -s INCOMING_MODULE_JS_API=print,printErr,locateFile,wasmBinary \
+@@ -21,5 +21,3 @@ EM_LDFLAGS += \
+-	-s USE_PTHREADS=1 \
+-	-s PROXY_TO_PTHREAD=1 \
+-	-s ALLOW_MEMORY_GROWTH=1 -s INITIAL_MEMORY=$$((1 << 27)) -s MAXIMUM_MEMORY=$$((1 << 31)) \
+-	-s FILESYSTEM=1 -s EXTRA_EXPORTED_RUNTIME_METHODS=["FS"] \
+-	-s ALLOW_UNIMPLEMENTED_SYSCALLS
++	-s ALLOW_MEMORY_GROWTH=1 -s INITIAL_MEMORY=$$((1 << 25)) -s MAXIMUM_MEMORY=$$((1 << 31)) \
++	-s FILESYSTEM=1 -s EXPORTED_RUNTIME_METHODS=FS \
++ -s EXIT_RUNTIME=0 -s STACK_SIZE=4194304 -s STACK_OVERFLOW_CHECK=2
+@@ -30 +28 @@ else
+-	EM_LDFLAGS += --closure 0 --minify 0
++	EM_LDFLAGS += --closure 0
+@@ -75 +72,0 @@ emscripten_copy_files:
+-	cat stockfish.worker.js emscripten/worker-postamble.js > emscripten/public/stockfish.worker.js
+diff --git a/src/emscripten/preamble.js b/src/emscripten/preamble.js
+index 2fbf6b5..85df7f4 100644
+--- a/src/emscripten/preamble.js
++++ b/src/emscripten/preamble.js
+@@ -4,7 +4 @@
+-Module["postCustomMessage"] = (data) => {
+-  // TODO: Acutally want to post only to main worker
+-  for (let worker of PThread.runningWorkers) {
+-    // prettier-ignore
+-    worker.postMessage({ "cmd": "custom", "userData": data });
+-  }
+-};
++Module["postCustomMessage"] = (data) => Module["queue"].put(data);
+@@ -75,3 +68,0 @@ Module["print"] = Module["printErr"] = (data) => {
+-Module["terminate"] = () => {
+-  PThread.terminateAllThreads();
+-};
+diff --git a/src/misc.cpp b/src/misc.cpp
+index 4cd2b03..623c12d 100644
+--- a/src/misc.cpp
++++ b/src/misc.cpp
+@@ -480 +480 @@ void* aligned_large_pages_alloc(size_t allocSize) {
+-#if defined(MADV_HUGEPAGE)
++#if defined(MADV_HUGEPAGE) && !defined(__EMSCRIPTEN__)
+diff --git a/src/syzygy/tbprobe.cpp b/src/syzygy/tbprobe.cpp
+index 36b2fd0..51130fb 100644
+--- a/src/syzygy/tbprobe.cpp
++++ b/src/syzygy/tbprobe.cpp
+@@ -227,0 +228 @@ public:
++#if !defined(__EMSCRIPTEN__)
+@@ -228,0 +230 @@ public:
++#endif
+diff --git a/src/thread.cpp b/src/thread.cpp
+index 32aaf58..e98dd75 100644
+--- a/src/thread.cpp
++++ b/src/thread.cpp
+@@ -36,21 +36,2 @@ ThreadPool Threads; // Global object
+-/// Thread constructor launches the thread and waits until it goes to sleep
+-/// in idle_loop(). Note that 'searching' and 'exit' should be already set.
+-
+-Thread::Thread(size_t n) : idx(n), stdThread(&Thread::idle_loop, this) {
+-
+-  wait_for_search_finished();
+-}
+-
+-
+-/// Thread destructor wakes up the thread in idle_loop() and waits
+-/// for its termination. Thread should be already waiting.
+-
+-Thread::~Thread() {
+-
+-  assert(!searching);
+-
+-  exit = true;
+-  start_searching();
+-  stdThread.join();
+-}
+-
++Thread::Thread(size_t n) : idx(n) {}
++Thread::~Thread() = default;
+@@ -79,54 +60,2 @@ void Thread::clear() {
+-/// Thread::start_searching() wakes up the thread that will start the search
+-
+-void Thread::start_searching() {
+-
+-  std::lock_guard<std::mutex> lk(mutex);
+-  searching = true;
+-  cv.notify_one(); // Wake up the thread in idle_loop()
+-}
+-
+-
+-/// Thread::wait_for_search_finished() blocks on the condition variable
+-/// until the thread has finished searching.
+-
+-void Thread::wait_for_search_finished() {
+-
+-  std::unique_lock<std::mutex> lk(mutex);
+-  cv.wait(lk, [&]{ return !searching; });
+-}
+-
+-
+-/// Thread::idle_loop() is where the thread is parked, blocked on the
+-/// condition variable, when it has no work to do.
+-
+-void Thread::idle_loop() {
+-
+-  // If OS already scheduled us on a different group than 0 then don't overwrite
+-  // the choice, eventually we are one of many one-threaded processes running on
+-  // some Windows NUMA hardware, for instance in fishtest. To make it simple,
+-  // just check if running threads are below a threshold, in this case all this
+-  // NUMA machinery is not needed.
+-  if (Options["Threads"] > 8)
+-      WinProcGroup::bindThisThread(idx);
+-
+-  while (true)
+-  {
+-      std::unique_lock<std::mutex> lk(mutex);
+-      searching = false;
+-      cv.notify_one(); // Wake up anyone waiting for search finished
+-      // Start ponder search from separate thread to prevent deadlock
+-      if (Threads.size() && this == Threads.main() && XBoard::stateMachine && XBoard::stateMachine->ponderMove)
+-      {
+-          NativeThread t(&XBoard::StateMachine::ponder, XBoard::stateMachine);
+-          t.detach();
+-      }
+-      cv.wait(lk, [&]{ return searching; });
+-
+-      if (exit)
+-          return;
+-
+-      lk.unlock();
+-
+-      search();
+-  }
+-}
++void Thread::start_searching() { search(); }
++void Thread::wait_for_search_finished() {}
+@@ -138,0 +68 @@ void ThreadPool::set(size_t requested) {
++  requested = std::min<size_t>(requested, 1);
+diff --git a/src/thread.h b/src/thread.h
+index 464be79..05ecbe2 100644
+--- a/src/thread.h
++++ b/src/thread.h
+@@ -44,2 +43,0 @@ class Thread {
+-  std::mutex mutex;
+-  std::condition_variable cv;
+@@ -47,2 +44,0 @@ class Thread {
+-  bool exit = false, searching = true; // Set before starting std::thread
+-  NativeThread stdThread;
+@@ -55 +50,0 @@ public:
+-  void idle_loop();
