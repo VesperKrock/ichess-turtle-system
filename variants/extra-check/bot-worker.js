@@ -2,15 +2,17 @@
 
 importScripts("fairy/stockfish.js");
 const engine = Stockfish({ locateFile: file => new URL("fairy/" + file, self.location.href).href });
-const variants = { "three-check": "3check", "king-of-the-hill": "kingofthehill" };
+const variants = { "three-check": "3check", "king-of-the-hill": "kingofthehill", chess960: "chess" };
 let lastVariant;
 let configuredHash;
 
 self.onmessage = async ({ data }) => {
   try {
-    const { variant, moves, time, hash } = data;
+    const { variant, moves, time, hash, initialFen } = data;
     if (!Object.hasOwn(variants, variant) || !Array.isArray(moves)) throw new Error("Invalid Bot request");
     const uci = moves.map(({ from, to, promotion }) => from + to + (promotion ?? "")).join(" ");
+    const chess960 = variant === "chess960";
+    if (chess960 && !/^[a-z0-9/]+ w [A-H]{2}[a-h]{2} - 0 1$/i.test(initialFen ?? "")) throw new Error("Invalid Chess960 start");
     const bot = await engine;
     let report;
     const listen = line => {
@@ -26,6 +28,7 @@ self.onmessage = async ({ data }) => {
     bot.addMessageListener(listen);
     if (lastVariant !== variant) {
       bot.postMessage("setoption name UCI_Variant value " + variants[variant]);
+      bot.postMessage("setoption name UCI_Chess960 value " + chess960);
       bot.postMessage("setoption name Use NNUE value false");
       bot.postMessage("ucinewgame");
       lastVariant = variant;
@@ -34,7 +37,7 @@ self.onmessage = async ({ data }) => {
       bot.postMessage("setoption name Hash value " + hash);
       configuredHash = hash;
     }
-    bot.postMessage("position startpos" + (uci ? " moves " + uci : ""));
+    bot.postMessage((chess960 ? "position fen " + initialFen : "position startpos") + (uci ? " moves " + uci : ""));
     bot.postMessage("go movetime " + time + " depth 24");
   } catch {
     self.postMessage({ move: null });

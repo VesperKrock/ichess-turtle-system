@@ -15,6 +15,7 @@ function intent(input) {
   if (kind === "seat") return JSON.stringify(seat ?? null);
   if (kind === "rematch") return String(swap === true);
   if (kind === "time") return JSON.stringify(input.control ?? null);
+  if (kind === "setup") return JSON.stringify([input.setup?.mode, input.setup?.id]);
   if (kind === "leave" || kind === "resign") return String(confirm === true);
   return "";
 }
@@ -36,7 +37,8 @@ export function onlineService(store, { allocate = randomCode, allowAdmission = t
   const matches = state => state.variantId === rules.variantId;
   async function create(input, owner) {
     const control = timeControl(input.preset, input.custom);
-    if (!control || !["w", "b"].includes(input.seat)) return fail("input", 400);
+    const setup = rules.parseSetup?.(input.setup);
+    if (!control || !["w", "b"].includes(input.seat) || rules.parseSetup && !setup) return fail("input", 400);
     const existing = await store.owner(owner);
     if (existing) return matches(existing.state) ? ok({ snapshot: snapshot(existing.state, seatOf(existing.state, owner), existing.now) }) : fail("variant");
     if (!allowAdmission) return fail("admission-paused", 503);
@@ -44,7 +46,7 @@ export function onlineService(store, { allocate = randomCode, allowAdmission = t
     for (let attempt = 0; attempt < 8; attempt++) {
       const code = allocate();
       if (await store.legacyExists(code)) continue;
-      const room = makeRoom(code, owner, control, input.seat, rules);
+      const room = makeRoom(code, owner, control, input.seat, rules, setup);
       if (namedSeats) room.names = { w: null, b: null, [input.seat]: playerName(input) };
       const made = await store.create(code, owner, room);
       if (made) return ok({ snapshot: snapshot(made.state, input.seat, made.now) });
@@ -131,7 +133,7 @@ export function onlineService(store, { allocate = randomCode, allowAdmission = t
     if (input.op === "action" && (typeof input.id !== "string" || !ACTION.test(input.id) ||
         !Number.isSafeInteger(input.revision) || !Number.isSafeInteger(input.gameNumber) ||
         !["ready", "seat", "move", "draw", "takeback", "accept", "decline", "cancel", "resign", "leave", "rematch",
-          ...(rules.parseTimeControl ? ["time"] : [])].includes(input.kind))) {
+          ...(rules.parseTimeControl ? ["time"] : []), ...(rules.parseSetup ? ["setup"] : [])].includes(input.kind))) {
       return fail("input", 400);
     }
     return seated(input, owner);

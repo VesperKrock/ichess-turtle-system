@@ -25,3 +25,7 @@ For official integration, embedding, customization, hosting deployment, long-ter
 ## Fairy-Stockfish
 
 The variant Bots use Fairy-Stockfish by Fabian Fichter and contributors under GPLv3. The license covers the engine and its port changes. The exact Corresponding Source, copyright notices and build instructions accompany the distributed engine in [variants/extra-check/fairy](variants/extra-check/fairy/).
+
+## Chess960 move validation
+
+Chess960 uses the chess.mjs fork by Stefan Haack and Jeff Hlywa. The pinned source, BSD-2-Clause notice, and upstream MIT license file are in [variants/extra-check/vendor/chess-mjs](variants/extra-check/vendor/chess-mjs/).

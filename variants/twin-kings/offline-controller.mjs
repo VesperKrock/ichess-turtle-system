@@ -547,6 +547,12 @@ export function createOfflineController({ preferences, translate, renderMaterial
   });
 
   return {
+    previewOtherGame(active) {
+      board.hidden = active;
+      clearInput();
+      if (active) cancelBot();
+      else scheduleBot();
+    },
     activate(next, save) {
       if (save || next.online && session && !session.online) {
         try {

@@ -12,5 +12,6 @@ if (!url || !serverKey || !origins.length || typeof browserKey !== "string" ||
     !/^sb_publishable_[A-Za-z0-9_-]+$/.test(browserKey)) throw new Error("8×8 variants online configuration incomplete");
 
 const allowAdmission = (Deno.env.get("EXTRA_8X8_ACCEPT_NEW_ROOMS") ?? (defaultOrigin ? "true" : "false")) === "true";
-const handle = variantOnlineService(supabaseStore(url, serverKey, browserKey, "extra8"), { allowAdmission });
+const allowChess960Admission = (Deno.env.get("EXTRA_8X8_ACCEPT_CHESS960_ROOMS") ?? "true") === "true";
+const handle = variantOnlineService(supabaseStore(url, serverKey, browserKey, "extra8"), { allowAdmission, allowChess960Admission });
 Deno.serve(onlineHTTP(handle, new Set(origins), browserKey));

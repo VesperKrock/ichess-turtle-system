@@ -4,11 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Cờ Vua</title>
-  <link rel="stylesheet" href="style.css?v=8x8-variants-1">
+  <link rel="stylesheet" href="style.css?v=chess960">
   <link rel="stylesheet" href="background.css">
   <link rel="stylesheet" href="variants/extra-check/visual.css?v=final-polish">
   <script src="chess.js" defer></script>
-  <script src="variants/extra-check/rules.js" defer></script>
+  <script type="module" src="variants/extra-check/chess960.mjs"></script>
+  <script src="variants/extra-check/rules.js?v=chess960" defer></script>
   <script src="variants/extra-check/visual.js?v=final-polish" defer></script>
   <script src="variants/extra-check/check-sound.js?v=final-polish" defer></script>
   <script src="bots/turtle1.js" defer></script>
@@ -25,7 +26,7 @@
   <script src="online-firebase.js" defer></script>
   <script src="online-supabase.js" defer></script>
   <script src="board-annotations.js" defer></script>
-  <script src="script.js?v=8x8-final-polish-2" defer></script>
+  <script src="script.js?v=chess960" defer></script>
 </head>
 <body>
   <div id="drag-layer" aria-hidden="true"></div>
@@ -133,8 +134,22 @@
               <option value="twin-kings">Song Vương</option>
               <option value="three-check">Cờ Ba Lần Chiếu</option>
               <option value="king-of-the-hill">Cờ Vua Lên Đồi</option>
+              <option value="chess960">Chess960</option>
             </select>
           </label>
+          <div id="chess960SetupSlot" hidden>
+            <div id="chess960SetupField" hidden>
+              <label>
+                <span id="chess960SetupLabel">Kiểu xáo trộn</span>
+                <select id="chess960SetupMode">
+                  <option value="fixed-king">Vua cố định</option>
+                  <option value="full-960">Chess960 chuẩn</option>
+                </select>
+              </label>
+              <button id="chess960Shuffle" type="button">Xáo trộn</button>
+              <small id="chess960Position" aria-live="polite"></small>
+            </div>
+          </div>
           <label id="standardModeField">
             <span id="modeLabel">Chế độ</span>
             <select id="modeSelect">
@@ -367,6 +382,7 @@
               <strong id="onlineStatusValue">Đang chờ người chơi vào bàn...</strong>
             </div>
           </div>
+          <div id="chess960RoomSetupSlot" hidden></div>
           <div id="onlineTimeProposalPanel" class="online-time-proposal-panel hidden" aria-live="polite">
             <strong id="onlineTimeProposalTitle">Đề xuất đổi thời gian</strong>
             <span id="onlineTimeProposalText">Đối thủ muốn đổi thời gian thành ...</span>

@@ -70,7 +70,7 @@ test("Hill applies only to safe king moves to the four centre squares", () => {
 });
 
 test("Stalemate, fifty moves, repetition, and variant-specific dead positions", () => {
-  for (const id of Object.keys(rules.names)) {
+  for (const id of ["three-check", "king-of-the-hill"]) {
     assert.equal(play(id, "Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8").status().reason, "threefold");
     assert.equal(rules.create(Chess, id, "7k/5K2/6Q1/8/8/8/8/8 b - - 0 1").status().reason, "stalemate");
     assert.equal(rules.create(Chess, id, "7k/8/8/8/8/8/6R1/K7 w - - 100 60").status().reason, "draw");

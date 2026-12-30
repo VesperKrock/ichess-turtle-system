@@ -35,6 +35,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
   let game = new Chess();
   const extraRules = window.IChessExtraRules;
+  let chess960Preview = null;
+  let chess960SetupSubmitting = false;
   const extraVisual = window.IChessExtraVisual;
   const extraCheckSound = window.IChessCheckSound;
   const extraMotion = [];
@@ -69,6 +71,9 @@ document.addEventListener("DOMContentLoaded", function () {
   const modeSelect = document.getElementById("modeSelect");
   const chessTypeSelect = document.getElementById("chessTypeSelect");
   const variantSelect = document.getElementById("variantSelect");
+  const chess960SetupField = document.getElementById("chess960SetupField");
+  const chess960SetupMode = document.getElementById("chess960SetupMode");
+  const chess960Shuffle = document.getElementById("chess960Shuffle");
   const twinModeSelect = document.getElementById("twinKingsModeSelect");
   const twinColorSelect = document.getElementById("twinKingsColorSelect");
   const variantNotice = document.getElementById("variantNotice");
@@ -1410,7 +1415,14 @@ document.addEventListener("DOMContentLoaded", function () {
     extraBot: { vi: "Đấu với Bot", en: "Play vs Bot" },
     extraJoinType: { vi: "Hãy mở link mời hoặc chọn đúng biến thể của phòng.", en: "Open the invite link or select the room’s variant." },
     extraBotThinking: { vi: "Bot đang suy nghĩ…", en: "Bot is thinking…" },
-    extraBotFailed: { vi: "Không thể khởi động Bot. Hãy thử lại.", en: "Could not start the bot. Please try again." }
+    extraBotFailed: { vi: "Không thể khởi động Bot. Hãy thử lại.", en: "Could not start the bot. Please try again." },
+    chess960Mode: { vi: "Kiểu xáo trộn", en: "Starting layout" },
+    chess960Fixed: { vi: "Vua cố định", en: "Fixed King" },
+    chess960Full: { vi: "Chess960 chuẩn", en: "Full 960" },
+    chess960Shuffle: { vi: "Xáo trộn", en: "Shuffle" },
+    chess960Preview: { vi: "Xem trước thế Chess960", en: "Chess960 preview" },
+    chess960Castle: { vi: "Nhập thành: đưa Vua vào ô Xe.", en: "To castle, move the king onto the rook." },
+    chess960SetupFailed: { vi: "Chưa đổi được thế xuất phát. Hãy thử lại.", en: "Could not change the starting position. Please try again." }
   };
 
   function t(key, params) {
@@ -2571,9 +2583,12 @@ document.addEventListener("DOMContentLoaded", function () {
       const move = history[index];
       return move && move.from === row.from_square && move.to === row.to_square && (move.promotion || null) === (row.promotion || null);
     });
-    if (onlineCanonicalGameKey === key && samePrefix && rows.length === history.length && game.fen() === bundle.room.canonical_fen) return;
-    const extension = onlineCanonicalGameKey === key && samePrefix && rows.length === history.length + 1;
+    const incomingSetup = bundle.room.setup;
+    const changedSetup = incomingSetup && (game.setup?.id !== incomingSetup.id || game.setup?.mode !== incomingSetup.mode);
+    if (!changedSetup && onlineCanonicalGameKey === key && samePrefix && rows.length === history.length && game.fen() === bundle.room.canonical_fen) return;
+    const extension = !changedSetup && onlineCanonicalGameKey === key && samePrefix && rows.length === history.length + 1;
     onlineCanonicalGameKey = key;
+    if (changedSetup) game = extraRules.create(Chess, game.variantId, incomingSetup);
     if (extension) {
       const row = rows[rows.length - 1];
       const applied = commitMoveFromSource({ from: row.from_square, to: row.to_square, promotion: row.promotion || "q" }, MOVE_SOURCES.REMOTE_OPPONENT, { skipPremove: true });
@@ -3322,7 +3337,7 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
     appTitle.classList.add("app-title");
-    appTitle.textContent = extraRules.names[game.variantId]?.[language] || t("appTitle");
+    appTitle.textContent = extraRules.names[chess960Preview?.variantId ?? game.variantId]?.[language] || t("appTitle");
     fitAppTitleToOneLine();
   }
 
@@ -4188,7 +4203,7 @@ document.addEventListener("DOMContentLoaded", function () {
       playerColor: playerColor,
       botDifficulty: botDifficulty,
       currentTurn: game.turn(),
-      ...(game.variantId ? { variant: game.variantId, lives: game.lives() } : {}),
+      ...(game.variantId ? { variant: game.variantId, lives: game.lives?.(), setup: game.setup } : {}),
       isGameOver: isTurtle1Mode() ? turtleGameOver : gameOverInfo.isGameOver,
       gameOverInfo: cloneForMainGameStorage(gameOverInfo, null),
       gameOverReviewDismissed: gameOverReviewDismissed,
@@ -4304,7 +4319,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     if (!moves.length) {
       if (savedFen && savedFen !== game.fen()) {
-        return Boolean(game.load(savedFen));
+        return game.variantId === "chess960" ? false : Boolean(game.load(savedFen));
       }
       return true;
     }
@@ -4368,7 +4383,9 @@ document.addEventListener("DOMContentLoaded", function () {
       resetInteractionState();
       clearLearningState();
 
-      game = variant ? extraRules.create(Chess, variant) : new Chess();
+      if (variant === "chess960" && !savedData.setup) throw new Error("Missing Chess960 setup");
+      game = variant ? extraRules.create(Chess, variant, savedData.setup) : new Chess();
+      if (variant === "chess960" && savedData.setup.fen !== game.setup.fen) throw new Error("Mismatched Chess960 setup");
       currentMode = variant && savedData.mode === "bot" ? "bot" : normalizeSelectableMode(savedData.mode || "local");
       if (variant) selectExtraGame(variant, currentMode, savedData.playerColor);
       playerColor = savedData.playerColor === "b" ? "b" : "w";
@@ -4869,7 +4886,13 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function getExtraModeLabel(variant, mode, locale) {
     return extraRules.names[variant][locale] + " · " +
-      (mode === "bot" ? extraText.extraBot[locale] : getModeLabelForHistory(mode, locale));
+      (mode === "bot" ? (variant === "chess960" ? "Bot" : extraText.extraBot[locale]) : getModeLabelForHistory(mode, locale));
+  }
+
+  function getChess960HistoryClock() {
+    const room = getOnlineRoomSnapshot();
+    if (!room?.timeControl) return undefined;
+    return { control: room.timeControl, whiteMs: room.whiteTimeMs, blackMs: room.blackTimeMs };
   }
 
   function createCompletedGameHistoryItem(reason, winnerColor) {
@@ -4887,7 +4910,8 @@ document.addEventListener("DOMContentLoaded", function () {
       : getModeLabelForHistory(currentMode, locale);
 
     return {
-      ...(variant ? { variant, lives: game.lives() } : {}),
+      ...(variant ? { variant, lives: game.lives?.(), setup: game.setup } : {}),
+      ...(game.setup && isOnlineMode() ? { clock: getChess960HistoryClock() } : {}),
       id: (variant && getOnlineRoomSnapshot()?.roomId ? "room-" + getOnlineRoomSnapshot().roomId + "-" + getOnlineRoomSnapshot().gameNumber : null) ||
         mainGameHistoryId || (mainGameHistoryId = crypto.randomUUID()),
       savedAt: savedAt,
@@ -4904,8 +4928,8 @@ document.addEventListener("DOMContentLoaded", function () {
       moveCount: Math.ceil(history.length / 2),
       plyCount: history.length,
       notationLocale: notationLocale,
-      movesTextEn: extraRules.record(variant, buildMoveHistoryTextForLocale("EN", history), variantResult),
-      movesTextVi: extraRules.record(variant, buildMoveHistoryTextForLocale("VI", history), variantResult),
+      movesTextEn: extraRules.record(variant, buildMoveHistoryTextForLocale("EN", history), variantResult, game.setup),
+      movesTextVi: extraRules.record(variant, buildMoveHistoryTextForLocale("VI", history), variantResult, game.setup),
       finalFen: finalFen,
       turtleMoveHistory: isTurtle1Mode() ? cloneForMainGameStorage(turtleMoveHistory, []) : [],
       source: "main"
@@ -5339,6 +5363,11 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function updateStatus() {
+    if (chess960Preview) {
+      status.className = "neutral";
+      status.textContent = t("chess960Preview");
+      return;
+    }
     if (twinKingsActive) {
       twinKingsUi.renderStatus();
       return;
@@ -5700,7 +5729,8 @@ document.addEventListener("DOMContentLoaded", function () {
     resetOnlineGameStartedModalAutoClose();
     const room = getOnlineRoomAdapter().createRoom({
       playerName: getOnlineLocalPlayerName(),
-      timeControl: getOnlineTimeControlCreatePayload()
+      timeControl: getOnlineTimeControlCreatePayload(),
+      setup: game.setup
     });
     updateOnlineRoomModal();
     return room;
@@ -6055,6 +6085,7 @@ document.addEventListener("DOMContentLoaded", function () {
       showTemporaryStatus("onlineEntryStatus", null, 1600);
     }).finally(function () {
       pendingOnlineEntries--;
+      renderChess960Setup();
     });
   }
 
@@ -6779,6 +6810,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function shouldScheduleBotMove() {
+    if (chess960Preview) return false;
     if (awaitingTurtleLastResistance && turtleLastResistanceState) {
       return !isReplayMode && turtleLastResistanceState.loserColor !== playerColor;
     }
@@ -7053,7 +7085,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function requestExtraBot() {
-    const workerUrl = new URL("variants/extra-check/bot-worker.js", document.baseURI);
+    const workerUrl = new URL("variants/extra-check/bot-worker.js" + (game.setup ? "?v=chess960" : ""), document.baseURI);
     const position = game;
     const fen = game.fen();
     const failed = () => {
@@ -7082,7 +7114,7 @@ document.addEventListener("DOMContentLoaded", function () {
       };
       extraBotTimeout = setTimeout(failed, 8000);
       const mobile = matchMedia("(pointer: coarse)").matches;
-      worker.postMessage({ variant: game.variantId, moves: game.history({ verbose: true }),
+      worker.postMessage({ variant: game.variantId, initialFen: game.setup?.fen, moves: game.history({ verbose: true }),
         time: mobile ? 700 : 1300, hash: mobile ? 12 : 24 });
       updateStatus();
     } catch {
@@ -7174,7 +7206,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function buildReplayGameToPly(ply) {
-    const nextReplayGame = game.variantId ? extraRules.create(Chess, game.variantId) : new Chess();
+    const nextReplayGame = game.variantId ? extraRules.create(Chess, game.variantId, game.setup) : new Chess();
     const sourceHistory = getReplaySourceHistory();
     const safePly = Math.max(0, Math.min(ply, sourceHistory.length));
 
@@ -7201,7 +7233,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function getDisplayGame() {
-    return isReplayMode && replayGame ? replayGame : game;
+    return chess960Preview || (isReplayMode && replayGame ? replayGame : game);
   }
 
   function getReplayMoveLabel(ply) {
@@ -7254,6 +7286,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function enterReplayMode(ply) {
+    if (chess960Preview) return;
     const historyLength = getReplaySourceHistory().length;
 
     if (ply >= historyLength && !getGameOverInfo(game).isGameOver) {
@@ -8359,6 +8392,90 @@ document.addEventListener("DOMContentLoaded", function () {
     return chessTypeSelect.value === "variants" && extraRules.isVariant(variantSelect.value) ? variantSelect.value : null;
   }
 
+  function setChess960Preview(setup, resume = true) {
+    const wasPreviewing = Boolean(chess960Preview);
+    chess960Preview = setup ? extraRules.chess960().create(setup) : null;
+    document.body.classList.toggle("chess960-preview", Boolean(setup));
+    if (!wasPreviewing && setup) {
+      cancelPendingBee3Move();
+      isBotThinking = false;
+      cancelActiveDrag(false);
+      clearSelection();
+      clearPremove();
+      if (twinKingsActive) twinKingsUi.previewOtherGame(true);
+    }
+    if (twinKingsActive) {
+      board.hidden = !setup;
+      if (wasPreviewing && !setup && resume) twinKingsUi.previewOtherGame(false);
+    }
+    if (!setup && resume) scheduleBotMove();
+    renderBoard();
+    updateAppHeaderTitle();
+  }
+
+  function chess960SetupEditable(room) {
+    if (variantRestoring || chess960SetupSubmitting || pendingOnlineEntries > 0) return false;
+    if (room) return Boolean(room.canEditSetup);
+    return Boolean(chess960Preview || game.variantId === "chess960" && isOnlineMode());
+  }
+
+  function renderChess960Setup() {
+    if (!chess960SetupField) return;
+    const room = game.variantId === "chess960" && isOnlineMode() ? getOnlineRoomSnapshot() : null;
+    const setup = room?.setup ?? chess960Preview?.setup ?? (game.variantId === "chess960" ? game.setup : null);
+    const settingsSlot = document.getElementById("chess960SetupSlot");
+    const roomSlot = document.getElementById("chess960RoomSetupSlot");
+    const slot = room ? roomSlot : settingsSlot;
+    const visible = Boolean(setup && (room || choosingExtraGame() === "chess960"));
+    if (chess960SetupField.parentElement !== slot) slot.append(chess960SetupField);
+    settingsSlot.hidden = !visible || slot !== settingsSlot;
+    roomSlot.hidden = !visible || slot !== roomSlot;
+    chess960SetupField.hidden = !visible;
+    if (!visible) return;
+    const editable = chess960SetupEditable(room);
+    document.getElementById("chess960SetupLabel").textContent = t("chess960Mode");
+    document.getElementById("chess960Position").textContent = "#" + setup.id +
+      (!editable && !room ? " · " + t("chess960Castle") : "");
+    updateSelectOptionText(chess960SetupMode, { "fixed-king": t("chess960Fixed"), "full-960": t("chess960Full") });
+    chess960SetupMode.value = setup.mode;
+    chess960SetupMode.disabled = !editable;
+    chess960Shuffle.textContent = t("chess960Shuffle");
+    chess960Shuffle.disabled = !editable;
+  }
+
+  async function shuffleChess960(mode) {
+    const room = game.variantId === "chess960" && isOnlineMode() ? getOnlineRoomSnapshot() : null;
+    if (!chess960SetupEditable(room)) return;
+    const old = room?.setup ?? chess960Preview?.setup ?? game.setup;
+    const next = extraRules.chess960().shuffle(mode, old?.id);
+    if (room) {
+      chess960SetupSubmitting = true;
+      renderChess960Setup();
+      try {
+        const result = await extraOnlineAdapter.updateSetup(next);
+        if (!result.ok) showTemporaryStatus("chess960SetupFailed", null, 2000);
+      } catch {
+        showTemporaryStatus("chess960SetupFailed", null, 2000);
+      } finally {
+        chess960SetupSubmitting = false;
+      }
+    } else if (chess960Preview) {
+      setChess960Preview(next);
+    } else {
+      game = extraRules.create(Chess, "chess960", next);
+      renderBoard();
+    }
+    renderChess960Setup();
+  }
+
+  function restartChess960() {
+    if (chess960Preview || !archiveMainGame()) return;
+    selectExtraGame("chess960", currentMode, playerColor);
+    setChess960Preview(game.setup);
+    setApplySettingsPending(true);
+    updateModeControls();
+  }
+
   function selectExtraGame(variant, mode, color) {
     chessTypeSelect.value = "variants";
     variantSelect.value = variant;
@@ -8400,13 +8517,13 @@ document.addEventListener("DOMContentLoaded", function () {
     restoreStandardAfterExit();
   }
 
-  async function activateExtraOnline(variant) {
+  async function activateExtraOnline(variant, setup) {
     if (!extraOnlineConfig?.enabled) return false;
-    const module = extraOnlineModule ??= await import("./variants/extra-check/online/adapter.mjs");
+    const module = extraOnlineModule ??= await import("./variants/extra-check/online/adapter.mjs?v=chess960");
     const adapter = module.createExtraAdapter(extraOnlineConfig, variant, extraRules, Chess, t);
     if (!adapter) return false;
     cancelPendingBee3Move();
-    game = extraRules.create(Chess, variant);
+    game = extraRules.create(Chess, variant, setup);
     currentMode = "online";
     modeSelect.value = "online";
     boardFlipped = false;
@@ -8429,7 +8546,7 @@ document.addEventListener("DOMContentLoaded", function () {
   async function restoreExtraOnline() {
     if (!extraOnlineConfig?.enabled || fourInvite || fourPlayerRemembered() || twinOnlineUi?.remembered() ||
         getInviteRoomCodeFromUrl() || getSavedOnlineRestoreRoomCode() || new URL(location.href).searchParams.has("tk")) return false;
-    const module = extraOnlineModule ??= await import("./variants/extra-check/online/adapter.mjs");
+    const module = extraOnlineModule ??= await import("./variants/extra-check/online/adapter.mjs?v=chess960");
     const params = new URL(location.href).searchParams;
     const inviteVariant = params.get("variant");
     const code = params.get("room");
@@ -8451,16 +8568,18 @@ document.addEventListener("DOMContentLoaded", function () {
   async function applyExtraGame(variant) {
     if (variantBlockedByOnline()) { reportVariant("online"); return; }
     const draft = twinDraftSettings();
+    const setup = variant === "chess960" ? chess960Preview?.setup ?? game.setup : undefined;
     const hadTwin = twinKingsActive;
     if (!deactivateTwinKings() || !hadTwin && !archiveMainGame()) return;
     if (!hadTwin && !isOnlineMode()) saveMainGameSession();
     clearTimeout(mainGameSaveTimer);
     mainGameSaveTimer = null;
+    if (chess960Preview) setChess960Preview(null, false);
     if (draft.mode === "online") {
       variantLoading = true;
       updateModeControls();
       try {
-        if (!await activateExtraOnline(variant)) reportVariant("load");
+        if (!await activateExtraOnline(variant, setup)) reportVariant("load");
       } catch {
         reportVariant("load");
       } finally {
@@ -8471,7 +8590,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
     extraOnlineAdapter = null;
     cancelPendingBee3Move();
-    game = extraRules.create(Chess, variant);
+    game = extraRules.create(Chess, variant, setup);
     currentMode = draft.mode === "bot" ? "bot" : "local";
     playerColor = draft.playerColor === "random" ? (Math.random() < .5 ? "w" : "b") : draft.playerColor || "w";
     boardFlipped = currentMode === "bot" && playerColor === "b";
@@ -8515,7 +8634,7 @@ document.addEventListener("DOMContentLoaded", function () {
       "king-of-the-hill": extraRules.names["king-of-the-hill"][language] });
     updateSelectOptionText(twinModeSelect, {
       local: vi ? "2 người cùng máy" : "Local Multiplayer",
-      bot: extraDraft ? t("extraBot") : vi ? "Người chơi vs Bot" : "Player vs Bot",
+      bot: extraDraft === "chess960" ? "Bot" : extraDraft ? t("extraBot") : vi ? "Người chơi vs Bot" : "Player vs Bot",
       online: vi ? "2 người chơi Online" : "Online Multiplayer"
     });
     updateSelectOptionText(twinColorSelect, { w: t("white"), b: t("black"), random: t("randomPlayer") });
@@ -8534,6 +8653,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const message = variantMessage || ((draft || fourDraft) && isInOnlineRoom() ? "online" : null);
     variantNotice.textContent = text[message] || "";
     variantNotice.hidden = !message;
+    renderChess960Setup();
     twinOnlineUi?.render();
   }
 
@@ -8547,6 +8667,12 @@ document.addEventListener("DOMContentLoaded", function () {
     variantRequest++;
     variantLoading = false;
     variantMessage = null;
+    if (choosingExtraGame() !== "chess960") {
+      if (chess960Preview) setChess960Preview(null);
+    } else if (!chess960Preview && game.variantId !== "chess960" && !variantBlockedByOnline() &&
+        !twinOnlineUi?.hasSeat() && !fourPlayerUi && extraRules.chess960()) {
+      setChess960Preview(extraRules.chess960().shuffle("fixed-king"));
+    }
     const draft = twinDraftSettings();
     setApplySettingsPending(Boolean(choosingExtraGame() || game.variantId || choosingFourPlayer()) || (choosingTwinKings()
       ? !twinKingsActive || draft.mode !== appliedTwinDraft?.mode || draft.playerColor !== appliedTwinDraft?.playerColor
@@ -9045,10 +9171,17 @@ document.addEventListener("DOMContentLoaded", function () {
       return fileDelta === 0 || rankDelta === 0 || absFile === absRank;
     }
     if (piece.type === "k") {
-      return absFile <= 1 && absRank <= 1;
+      return absFile <= 1 && absRank <= 1 || isChess960RookTarget(from, to);
     }
 
     return false;
+  }
+
+  function isChess960RookTarget(from, to) {
+    if (game.variantId !== "chess960" || !from || !to || from[1] !== to[1]) return false;
+    const king = game.get(from);
+    const rook = game.get(to);
+    return king?.type === "k" && rook?.type === "r" && king.color === rook.color;
   }
 
   function setOnlinePremove(from, to) {
@@ -9225,7 +9358,8 @@ document.addEventListener("DOMContentLoaded", function () {
       parts[3] = "-";
 
       const tempFen = parts.join(" ");
-      const tempGame = new Chess(tempFen);
+      const tempGame = game.variantId === "chess960" ? extraRules.create(Chess, game.variantId, game.setup) : new Chess(tempFen);
+      if (game.variantId === "chess960" && !tempGame.load(tempFen)) return false;
       const move = tempGame.move({
         from: from,
         to: to,
@@ -10130,7 +10264,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function makeMove(moveData, options) {
-    if (twinKingsActive) return false;
+    if (twinKingsActive || chess960Preview) return false;
     if (DEBUG_CLICK_TO_MOVE) {
       console.log("[ClickMove] makeMove attempt", moveData.from, moveData.to, moveData);
     }
@@ -10283,6 +10417,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function undoMove() {
+    if (chess960Preview) return;
     if (isExtraBotMode()) {
       clearPremove();
       cancelActiveDrag(false);
@@ -10426,6 +10561,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function redoMove() {
+    if (chess960Preview) return;
     if (isExtraBotMode()) {
       clearPremove();
       cancelActiveDrag(false);
@@ -10821,6 +10957,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const history = isTurtle1Mode() ? turtleMoveHistory : game.history({ verbose: true });
     const locale = getCurrentNotationLocale();
     moveHistory.innerHTML = "";
+    if (chess960Preview) return;
 
     for (let index = 0; index < history.length; index += 2) {
       const row = document.createElement("div");
@@ -10903,10 +11040,11 @@ document.addEventListener("DOMContentLoaded", function () {
     const info = isOnlineMode() && getOnlineGameOverInfoFromRoom(getOnlineRoomSnapshot());
     const result = info ? { winner: getWinnerColorFromGameOverInfo(info), state: info.winner ? "win" : "draw",
       reason: info.reasonKey } : game.status?.();
-    return extraRules.record(game.variantId, text, result);
+    return extraRules.record(game.variantId, text, result, game.setup);
   }
 
   function copyMoveHistoryToClipboard() {
+    if (chess960Preview) return;
     const button = twinKingsActive ? twinKingsCopyHistoryButton : copyHistoryButton;
     const text = twinKingsActive ? twinKingsUi.copyMoves() : buildMoveHistoryCopyText();
     const onSuccess = function () {
@@ -11053,7 +11191,7 @@ document.addEventListener("DOMContentLoaded", function () {
       fourPlayerUi.render();
       return;
     }
-    if (twinKingsActive) {
+    if (twinKingsActive && !chess960Preview) {
       twinKingsUi.render();
       return;
     }
@@ -11082,19 +11220,19 @@ document.addEventListener("DOMContentLoaded", function () {
           extraVisual.decorate(square, name, piece, displayGame, isReplayMode ? [] : extraMotion, extraLifeLabel);
         }
 
-        if (name === selectedSquare || name === premoveSource || name === onlinePremoveSource) {
+        if (!chess960Preview && (name === selectedSquare || name === premoveSource || name === onlinePremoveSource)) {
           square.classList.add("selected");
         }
 
-        if (!isReplayMode && getLearningSettings().showLegalMoves && isLegalTarget(name)) {
+        if (!chess960Preview && !isReplayMode && getLearningSettings().showLegalMoves && isLegalTarget(name)) {
           square.classList.add(piece ? "legal-capture" : "legal-move");
         }
 
-        if (!isReplayMode && lastMove && (name === lastMove.from || name === lastMove.to)) {
+        if (!chess960Preview && !isReplayMode && lastMove && (name === lastMove.from || name === lastMove.to)) {
           square.classList.add("last-move");
         }
 
-        if (!isReplayMode && (isPremoveSquare(name) || isOnlinePremoveSquare(name))) {
+        if (!chess960Preview && !isReplayMode && (isPremoveSquare(name) || isOnlinePremoveSquare(name))) {
           square.classList.add("premove");
         }
 
@@ -11135,7 +11273,7 @@ document.addEventListener("DOMContentLoaded", function () {
     updateReplayBanner();
     if (isExtraBotMode() && isDragging && dragGhostElement) hideOriginPiece();
 
-    if (!isReplayMode) {
+    if (!isReplayMode && !chess960Preview) {
       resolveTurtle1CheckmateWithoutKingCaptureFallback();
       checkAndShowGameOver();
     }
@@ -11153,7 +11291,7 @@ document.addEventListener("DOMContentLoaded", function () {
       });
     }
 
-    if (isReplayMode) {
+    if (isReplayMode || chess960Preview) {
       return;
     }
 
@@ -11163,7 +11301,7 @@ document.addEventListener("DOMContentLoaded", function () {
         if (onlinePremoveSource) {
           if (square === onlinePremoveSource || isOnlinePremoveSquare(square)) {
             clearOnlinePremove();
-          } else if (canQueueOnlinePremoveFrom(square)) {
+          } else if (canQueueOnlinePremoveFrom(square) && !isChess960RookTarget(onlinePremoveSource, square)) {
             onlinePremoveSource = square;
           } else {
             setOnlinePremove(onlinePremoveSource, square);
@@ -11216,7 +11354,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (isBotTurn() && !turtle1HumanKingCaptureTurn) {
       if (!isExtraBotMode()) return;
       if (isPremoveSquare(square) || square === premoveSource) clearPremove();
-      else if (piece?.color === playerColor) {
+      else if (piece?.color === playerColor && !isChess960RookTarget(premoveSource, square)) {
         clearPremove();
         selectPremoveSource(square);
       } else if (premoveSource) setPremove(premoveSource, square);
@@ -11252,6 +11390,12 @@ document.addEventListener("DOMContentLoaded", function () {
         selectSquare(square);
       }
 
+      renderBoard();
+      return;
+    }
+
+    if (isChess960RookTarget(selectedSquare, square) && isLegalTarget(square)) {
+      makeMove({ from: selectedSquare, to: square });
       renderBoard();
       return;
     }
@@ -11417,6 +11561,7 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 
   board.addEventListener("pointerdown", function (event) {
+    if (chess960Preview) return;
     if (isExtraBotMode()) {
       if (event.button === 0) suppressNextClick = false;
       if (event.button === 2 && !hasActiveDrag()) rightClickCanceledDrag = false;
@@ -11662,6 +11807,7 @@ document.addEventListener("DOMContentLoaded", function () {
   onlineBackendRetry.addEventListener("click", retryOnlineBackendConnection);
 
   undoButton.addEventListener("click", function () {
+    if (chess960Preview) return;
     if (twinKingsActive) {
       twinKingsUi.undo();
       return;
@@ -11674,6 +11820,7 @@ document.addEventListener("DOMContentLoaded", function () {
     undoMove();
   });
   redoButton.addEventListener("click", function () {
+    if (chess960Preview) return;
     if (twinKingsActive) twinKingsUi.redo();
     else redoMove();
   });
@@ -11681,6 +11828,8 @@ document.addEventListener("DOMContentLoaded", function () {
   applySettingsButton.addEventListener("click", applySelectedGame);
   chessTypeSelect.addEventListener("change", changeChessType);
   variantSelect.addEventListener("change", changeChessType);
+  chess960SetupMode?.addEventListener("change", () => shuffleChess960(chess960SetupMode.value));
+  chess960Shuffle?.addEventListener("click", () => shuffleChess960(chess960SetupMode.value));
   twinModeSelect.addEventListener("change", changeChessType);
   twinColorSelect.addEventListener("change", changeChessType);
   modeSelect.addEventListener("change", function () {
@@ -11944,6 +12093,11 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   resetButton.addEventListener("click", function () {
+    if (chess960Preview) return;
+    if (game.variantId === "chess960" && !isOnlineMode() && !twinKingsActive) {
+      restartChess960();
+      return;
+    }
     if (twinKingsActive) {
       twinKingsUi.restart();
       updateFlipButtonText();
@@ -11967,6 +12121,10 @@ document.addEventListener("DOMContentLoaded", function () {
       if (isOnlineMode() && room && room.backend === "supabase" && room.status === "finished") {
         if (!archiveMainGame(room)) return;
         requestOnlineRematch();
+        return;
+      }
+      if (game.variantId === "chess960" && !isOnlineMode()) {
+        restartChess960();
         return;
       }
 

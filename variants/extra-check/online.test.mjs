@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { Chess } from "../../chess.js";
 import rules from "./rules.js";
 import { variantOnlineService, version } from "./online/service.mjs";
+import { chess960 } from "./chess960.mjs";
 
 const module = process.env.ICHESS_PGLITE_MODULE;
 const { PGlite } = await import(module ? pathToFileURL(module).href : "@electric-sql/pglite");
@@ -22,6 +23,7 @@ async function harness() {
   const db = new PGlite();
   await db.exec("create role anon; create role authenticated; create role service_role bypassrls;");
   await db.exec(await readFile(new URL("../../supabase/migrations/20261229160000_extra_8x8_online.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../../supabase/migrations/20261230131851_chess960_extra_8x8.sql", import.meta.url), "utf8"));
   let now = 1_000_000;
   let nextCode = 769450;
 
@@ -46,6 +48,76 @@ async function harness() {
   const service = variantOnlineService(store, { allocate: () => String(++nextCode) });
   const handle = async (variant, params, credential) => (await service(protocol(variant, params), credential)).body;
   return { db, handle, as, advance: ms => { now += ms; } };
+}
+
+for (const [mode, id, moves] of [
+  ["fixed-king", 518, ["e2e4", "a7a6", "g1f3", "a6a5", "f1e2", "a5a4", "e1h1"]],
+  ["full-960", 3, ["f1g1", "f8g8"]]
+]) {
+  test("Chess960 " + mode + " canonical lobby setup, castling, clock, reload and rematch", async () => {
+    const h = await harness();
+    try {
+      const call = (credential, args) => h.handle("chess960", args, credential);
+      const createArgs = { op: "create", seat: "w", name: "White", preset: "custom",
+        custom: { type: "increment", baseMinutes: 5, incrementSeconds: 3, delaySeconds: 0 } };
+      assert.equal((await call(white, { ...createArgs, setup: { mode: "fixed-king", id: 3 } })).reason, "input");
+      assert.equal((await call(white, { ...createArgs, setup: { mode, id, fen: "arbitrary" } })).reason, "input");
+      let room = (await call(white, { ...createArgs, setup: { mode: "fixed-king", id: 518 } })).snapshot;
+      const code = room.roomCode;
+      const act = async (credential, args) => {
+        const reply = await call(credential, { op: "action", code, gameNumber: room.gameNumber,
+          revision: room.revision, id: crypto.randomUUID(), ...args });
+        room = reply.snapshot ?? room;
+        return reply;
+      };
+      assert.equal(room.canEditSetup, true);
+      assert.equal(room.setupHost, undefined);
+      assert.equal((await h.handle("three-check", { op: "join", code }, black)).reason, "not-found");
+      assert.equal((await h.handle("king-of-the-hill", { op: "join", code }, black)).reason, "not-found");
+      const joined = await call(black, { op: "join", code, seat: "b" });
+      assert.equal(joined.snapshot.canEditSetup, false);
+      room = joined.snapshot;
+      assert.equal((await act(black, { kind: "setup", setup: { mode, id } })).reason, "wrong-seat");
+      assert.equal((await act(black, { kind: "ready" })).ok, true);
+      assert.equal((await act(white, { kind: "setup", setup: { mode, id } })).ok, true);
+      const setup = chess960.setup(mode, id);
+      assert.deepEqual(room.engine.setup, setup);
+      assert.equal(room.engine.fen, setup.fen);
+      assert.deepEqual(room.ready, { w: false, b: false });
+      assert.equal((await act(white, { kind: "ready" })).ok, true);
+      assert.equal((await act(black, { kind: "ready" })).ok, true);
+      assert.equal((await act(white, { kind: "setup", setup: { mode, id } })).reason, "setup-locked");
+      h.advance(3100);
+      room = (await call(white, { op: "snapshot", code })).snapshot;
+      assert.equal(room.phase, "playing");
+      assert.equal(await h.as("service_role", "select count(*)::int as n from extra_8x8_online.rooms").then(rows => rows[0].n), 1);
+      await assert.rejects(h.as("authenticated", "select * from extra_8x8_online.rooms"), /permission denied/i);
+      assert.equal((await act(black, moveArgs("a7a6"))).reason, "not-your-turn");
+      assert.equal((await act(white, moveArgs("a1a8"))).reason, "illegal-move");
+      const game = chess960.create(setup);
+      for (const [i, path] of moves.entries()) {
+        h.advance(100);
+        const args = moveArgs(path);
+        assert.ok(game.makeMove(args));
+        assert.equal((await act(i % 2 ? black : white, args)).ok, true, path);
+        assert.equal(room.engine.fen, game.fen());
+      }
+      assert.match(room.engine.moves.at(-1).san, /^O-O/);
+      assert.ok(room.clockState.balance.w > 300000);
+      assert.deepEqual((await call(black, { op: "snapshot", code })).snapshot.engine, room.engine);
+      assert.equal((await act(black, { kind: "resign", confirm: true })).ok, true);
+      assert.equal(room.result.winner, "w");
+      assert.equal((await act(white, { kind: "rematch", swap: true })).ok, true);
+      assert.equal((await act(black, { kind: "accept", offerId: room.offer.id })).ok, true);
+      assert.equal(room.gameNumber, 2);
+      assert.deepEqual(room.engine.setup, setup);
+      assert.equal(room.engine.fen, setup.fen);
+      assert.equal(room.canEditSetup, false);
+      assert.equal((await call(white, { op: "snapshot", code })).snapshot.canEditSetup, true);
+    } finally {
+      await h.db.close();
+    }
+  });
 }
 
 async function open(h, variant, time = { type: "none" }) {

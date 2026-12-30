@@ -436,6 +436,7 @@
       currentPlyIndex: state.currentPlyIndex,
       isInputCollapsed: Boolean(state.isInputCollapsed),
       variant: state.extraVariant,
+      setup: state.extraSetup,
       variantResult: state.extraResult,
       parsedMoves: state.parsedMoves.map(serializeReplayMove)
     };
@@ -528,6 +529,7 @@
       state.boardTheme = BOARD_THEMES[saved.boardTheme] ? saved.boardTheme : "classic";
       state.outputLocale = saved.outputLocale === "VI" ? "VI" : "EN";
       state.extraVariant = extraRules.isVariant(saved.variant) ? saved.variant : null;
+      state.extraSetup = state.extraVariant === "chess960" ? extraRules.chess960().fromText(saved.inputText) : null;
       state.extraResult = state.extraVariant ? saved.variantResult : null;
       state.parsedMoves = moves;
       state.currentPlyIndex = Math.max(0, Math.min(Number(saved.currentPlyIndex) || 0, moves.length));
@@ -1140,7 +1142,8 @@
   function parseMoveText(inputText, locale) {
     const selectedLocale = locale === "AUTO" ? detectNotationLocale(inputText) : locale;
     const variant = extraRules.variantFromText(inputText);
-    const game = variant ? extraRules.create(root.Chess, variant) : new root.Chess();
+    const setup = variant === "chess960" ? extraRules.chess960().fromText(inputText) : null;
+    const game = variant ? extraRules.create(root.Chess, variant, setup) : new root.Chess();
     const tokens = tokenizeMoveText(inputText);
     const commentLines = extractRoundTripCommentLines(inputText);
     const moves = [];
@@ -1187,6 +1190,7 @@
     return {
       locale: selectedLocale,
       variant,
+      setup,
       result: variant ? variantRecordResult(inputText, game) : null,
       moves: moves,
       unmatchedComments: unmatchedComments
@@ -1195,7 +1199,7 @@
 
   function buildGameToPly(ply) {
     if (state.twin) return twinReview.replayPosition(state.twin, ply, state.language);
-    const game = state.extraVariant ? extraRules.create(root.Chess, state.extraVariant) : new root.Chess();
+    const game = state.extraVariant ? extraRules.create(root.Chess, state.extraVariant, state.extraSetup) : new root.Chess();
     const safePly = Math.max(0, Math.min(ply, state.parsedMoves.length));
 
     if (safePly <= 0) {
@@ -2104,6 +2108,7 @@
       const parsed = parseMoveText(text, selectedLocale);
       clearReplayBoardAnnotations();
       state.extraVariant = parsed.variant;
+      state.extraSetup = parsed.setup;
       state.extraResult = parsed.result;
       state.parsedMoves = parsed.moves;
       state.currentPlyIndex = 0;
@@ -2220,7 +2225,7 @@
       const black = state.parsedMoves[index + 1] ? formatMoveWithAnnotation(state.parsedMoves[index + 1]) : "";
       lines.push((Math.floor(index / 2) + 1) + ". " + white + (black ? " " + black : ""));
     }
-    return extraRules.record(state.extraVariant, lines.join("\n"), state.extraResult);
+    return extraRules.record(state.extraVariant, lines.join("\n"), state.extraResult, state.extraSetup);
   }
 
   function buildCommentLine(move) {
@@ -2246,7 +2251,7 @@
         }
       });
     }
-    return extraRules.record(state.extraVariant, lines.join("\n"), state.extraResult);
+    return extraRules.record(state.extraVariant, lines.join("\n"), state.extraResult, state.extraSetup);
   }
 
   function copyAnnotatedMoves() {

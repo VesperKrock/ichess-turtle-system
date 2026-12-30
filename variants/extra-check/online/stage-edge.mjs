@@ -6,7 +6,8 @@ if (!output) throw new Error("Pass an isolated staging directory");
 const dir = resolve(output, "supabase/functions/extra-8x8-online");
 const files = [
   "chess.js",
-  ...["rules.js", "online/edge-entry.ts", "online/service.mjs"].map(file => "variants/extra-check/" + file),
+  ...["rules.js", "chess960-setup.js", "chess960.mjs", "vendor/chess-mjs/Chess.mjs", "vendor/chess-mjs/LICENSE.txt",
+    "online/edge-entry.ts", "online/service.mjs"].map(file => "variants/extra-check/" + file),
   ...["engine.mjs", "online/clock.mjs", "online/match.mjs", "online/service.mjs", "online/postgres-store.mjs"]
     .map(file => "variants/twin-kings/" + file)
 ];

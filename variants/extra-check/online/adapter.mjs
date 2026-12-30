@@ -57,6 +57,7 @@ export function createExtraAdapter(value, variant, rules, Chess, translate) {
         gameStarted: ["playing", "finished"].includes(room.phase),
         gameNumber: room.gameNumber, historyRevision: room.revision, version: room.revision,
         moveCount: room.engine.moves.length, canonicalFen: room.engine.fen, lives: room.engine.lives,
+        setup: room.engine.setup, canEditSetup: connected && !busy && room.canEditSetup,
         positionVerified: connected, syncRequired: !connected, moveSubmitPending: busy,
         serverTimeOffsetMs: serverNow() - Date.now(), timeControl, timeControlType: timeControl.type,
         ...timeControl, whiteTimeMs: clockState.balance.w, blackTimeMs: clockState.balance.b,
@@ -93,7 +94,8 @@ export function createExtraAdapter(value, variant, rules, Chess, translate) {
           from_square: move.from, to_square: move.to, promotion: move.promotion
         }));
         bundle = {
-          room: { room_code: room.roomCode, game_number: room.gameNumber, canonical_fen: room.engine.fen, variant, lives: room.engine.lives },
+          room: { room_code: room.roomCode, game_number: room.gameNumber, canonical_fen: room.engine.fen, variant,
+            lives: room.engine.lives, setup: room.engine.setup },
           moves
         };
         notifiedPosition = room.engine;
@@ -139,8 +141,9 @@ export function createExtraAdapter(value, variant, rules, Chess, translate) {
     onConnectionStatus: fn => connections.add(fn),
     refreshSnapshot: () => transport.sync(),
     retryConnection: () => transport.sync(),
-    createRoom: ({ playerName, timeControl }) => enter("create", null, {
-      seat: "w", name: playerName, preset: "custom", custom: timeControl
+    createRoom: ({ playerName, timeControl, setup }) => enter("create", null, {
+      seat: "w", name: playerName, preset: "custom", custom: timeControl,
+      ...(variant === "chess960" ? { setup: { mode: setup.mode, id: setup.id } } : {})
     }),
     joinRoom: (code, { playerName }) => enter("join", code, { seat: "b", name: playerName }),
     restoreRoom: () => enter("restore"),
@@ -160,6 +163,15 @@ export function createExtraAdapter(value, variant, rules, Chess, translate) {
       return result;
     },
     switchSeat: color => transport.send("seat", { seat: color === "black" ? "b" : "w" }),
+    async updateSetup({ mode, id }) {
+      const gameNumber = snapshot?.gameNumber;
+      const args = { setup: { mode, id } };
+      const result = await transport.send("setup", args);
+      if (result.reason === "stale" && result.snapshot?.gameNumber === gameNumber && result.snapshot.canEditSetup) {
+        return transport.send("setup", args);
+      }
+      return result;
+    },
     sendMove: ({ move }) => transport.send("move", { from: move.from, to: move.to, promotion: move.promotion }),
     flagTimeout: () => transport.sync(),
     async updateTimeControl(control) {

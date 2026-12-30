@@ -1,10 +1,16 @@
 ﻿import * as chessModule from "../../../chess.js";
 import * as rulesModule from "../rules.js";
+import { chess960 } from "../chess960.mjs";
 import { onlineService } from "../../twin-kings/online/service.mjs";
 
 const Chess = chessModule.Chess ?? globalThis.Chess;
 const rules = rulesModule.default ?? globalThis.IChessExtraRules;
 export const version = "extra-8x8.v1";
+
+function parseSetup(input) {
+  if (typeof input !== "object" || !input || Object.keys(input).length !== 2) return null;
+  try { return chess960.setup(input.mode, input.id); } catch { return null; }
+}
 
 function parseTimeControl(preset, value) {
   if (preset !== "custom" || !value) return null;
@@ -24,10 +30,12 @@ function parseTimeControl(preset, value) {
 export function variantOnlineService(store, options = {}) {
   const services = Object.fromEntries(Object.keys(rules.names).map(id => [id, onlineService(store, {
     ...options,
+    allowAdmission: options.allowAdmission !== false && (id !== "chess960" || options.allowChess960Admission !== false),
     rules: {
       variantId: id,
       rulesVersion: version,
-      createGame: () => rules.create(Chess, id),
+      createGame: setup => rules.create(Chess, id, setup),
+      ...(id === "chess960" ? { parseSetup } : {}),
       fromState: state => rules.fromState(Chess, id, state),
       promotion: ["q", "r", "b", "n", undefined],
       parseTimeControl: input => parseTimeControl("custom", input)

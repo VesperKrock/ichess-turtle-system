@@ -11,10 +11,11 @@ export const twinRules = {
   fromState: state => TwinKings.fromState(state), promotion: ["r", "b", "n", undefined]
 };
 
-export function makeRoom(roomCode, owner, control, seat, rules = twinRules) {
+export function makeRoom(roomCode, owner, control, seat, rules = twinRules, setup) {
   return {
     variantId: rules.variantId, rulesVersion: rules.rulesVersion, roomCode, roomId: crypto.randomUUID(),
-    gameNumber: 1, revision: 0, phase: "lobby", engine: rules.createGame().exportState(),
+    gameNumber: 1, revision: 0, phase: "lobby", engine: rules.createGame(setup).exportState(),
+    ...(rules.parseSetup ? { setupHost: owner } : {}),
     seats: { w: null, b: null, [seat]: owner }, ready: { w: false, b: false },
     departed: { w: false, b: false }, startAt: null, control, clockState: resetClock(control),
     result: null, finishedAt: null, offer: null, notice: null, limits: { w: [], b: [] }, delayHistory: [], carry: {},
@@ -72,6 +73,8 @@ export function snapshot(state, seat, now) {
     variantId, rulesVersion, roomId, roomCode, gameNumber, revision, phase, engine,
     sideToMove: engine.fen.split(" ")[1], seat, occupied: { w: Boolean(state.seats.w), b: Boolean(state.seats.b) },
     ready, departed, startAt, clockState, control, result, finishedAt,
+    ...(state.setupHost ? { canEditSetup: seat != null && state.seats[seat] === state.setupHost &&
+      state.phase === "lobby" && startAt === null && !offer } : {}),
     offer: offer && { id: offer.id, kind: offer.kind, by: offer.by, expiresAt: offer.expiresAt,
       plies: offer.plies, swap: offer.swap, ...(offer.control ? { control: offer.control } : {}) },
     notice, completed, serverTime: now, ...(state.names ? { names: { ...state.names } } : {})
@@ -89,7 +92,7 @@ function resetForRematch(state, swap, rules) {
   state.phase = "lobby";
   state.ready = { w: false, b: false };
   state.startAt = null;
-  state.engine = rules.createGame().exportState();
+  state.engine = rules.createGame(state.engine.setup).exportState();
   state.result = null;
   state.finishedAt = null;
   state.delayHistory = [];
@@ -102,6 +105,15 @@ function resetForRematch(state, swap, rules) {
 export function action(state, side, input, now, rules = twinRules) {
   const { kind, id } = input;
   if (state.departed[side]) return "left";
+  if (kind === "setup") {
+    if (state.seats[side] !== state.setupHost) return "wrong-seat";
+    if (state.phase !== "lobby" || state.startAt !== null || state.offer) return "setup-locked";
+    const setup = rules.parseSetup?.(input.setup);
+    if (!setup) return "input";
+    state.engine = rules.createGame(setup).exportState();
+    state.ready = { w: false, b: false };
+    return null;
+  }
   if (kind === "leave" && state.phase === "lobby") {
     state.seats[side] = null;
     if (state.names) state.names[side] = null;

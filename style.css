@@ -3607,6 +3607,25 @@ body.dark-theme button:disabled {
   display: none !important;
 }
 
+#chess960SetupField:not([hidden]) {
+  display: grid;
+  gap: 6px;
+}
+
+#chess960SetupField label {
+  display: grid;
+  gap: 4px;
+}
+
+#chess960SetupField small {
+  line-height: 1.35;
+}
+
+body.chess960-preview #gameOverOverlay,
+body.chess960-preview #promotionModal {
+  display: none;
+}
+
 .tko-dialog::backdrop {
   background: rgba(15, 23, 42, 0.52);
 }
