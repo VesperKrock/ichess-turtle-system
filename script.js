@@ -36,8 +36,10 @@ document.addEventListener("DOMContentLoaded", function () {
   let game = new Chess();
   const extraRules = window.IChessExtraRules;
   const extraVisual = window.IChessExtraVisual;
+  const extraCheckSound = window.IChessCheckSound;
   const extraMotion = [];
   let extraMotionId = 0;
+  let extraResultTimer = null;
   let extraBotWorker = null;
   let extraBotTimeout = null;
   let extraOnlineModule;
@@ -1405,10 +1407,10 @@ document.addEventListener("DOMContentLoaded", function () {
   const extraText = {
     "third-check": { vi: "Chiến thắng bằng ba lần chiếu!", en: "Victory by third check!" },
     "hill-win": { vi: "Vua đã chiếm ngọn đồi!", en: "The king reached the hill!" },
-    extraBot: { vi: "Đấu với Fairy-Stockfish", en: "Play Fairy-Stockfish" },
+    extraBot: { vi: "Đấu với Bot", en: "Play vs Bot" },
     extraJoinType: { vi: "Hãy mở link mời hoặc chọn đúng biến thể của phòng.", en: "Open the invite link or select the room’s variant." },
-    extraBotThinking: { vi: "Fairy-Stockfish đang suy nghĩ…", en: "Fairy-Stockfish is thinking…" },
-    extraBotFailed: { vi: "Chưa tải được Fairy-Stockfish. Hãy chơi lại hoặc hoàn tác để thử lại.", en: "Fairy-Stockfish could not load. Restart or undo to try again." }
+    extraBotThinking: { vi: "Bot đang suy nghĩ…", en: "Bot is thinking…" },
+    extraBotFailed: { vi: "Không thể khởi động Bot. Hãy thử lại.", en: "Could not start the bot. Please try again." }
   };
 
   function t(key, params) {
@@ -2842,7 +2844,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     onlineFinishedOverlayKey = overlayKey;
-    showGameOverOverlay(info);
+    if (game.variantId !== "three-check" || !isReplayMode) showGameOverOverlay(info);
     updateStatus();
   }
 
@@ -4865,6 +4867,11 @@ document.addEventListener("DOMContentLoaded", function () {
     return lines.join("\n");
   }
 
+  function getExtraModeLabel(variant, mode, locale) {
+    return extraRules.names[variant][locale] + " · " +
+      (mode === "bot" ? extraText.extraBot[locale] : getModeLabelForHistory(mode, locale));
+  }
+
   function createCompletedGameHistoryItem(reason, winnerColor) {
     const history = isTurtle1Mode() ? turtleMoveHistory.slice() : game.history({ verbose: true });
     const resultLabels = getResultLabelsForHistory(reason, winnerColor);
@@ -4876,7 +4883,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const variantResult = variant ? { winner: winnerColor, state: reason === "unfinished" ? "ongoing" :
       winnerColor ? "win" : "draw", reason } : null;
     const modeLabel = locale => variant
-      ? extraRules.names[variant][locale] + " · " + (currentMode === "bot" ? "Fairy-Stockfish" : getModeLabelForHistory(currentMode, locale))
+      ? getExtraModeLabel(variant, currentMode, locale)
       : getModeLabelForHistory(currentMode, locale);
 
     return {
@@ -4997,6 +5004,11 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   }
 
+  function getHistoryModeLabel(item) {
+    if (extraRules.isVariant(item.variant) && item.mode === "bot") return getExtraModeLabel(item.variant, item.mode, language);
+    return language === "vi" ? item.modeLabelVi || item.mode : item.modeLabelEn || item.mode;
+  }
+
   function copyHistoryItemNotation(item) {
     const text = getCurrentNotationLocale() === "VI" ? item.movesTextVi || item.movesTextEn : item.movesTextEn || item.movesTextVi;
 
@@ -5006,7 +5018,7 @@ document.addEventListener("DOMContentLoaded", function () {
   function openHistoryItemInReplay(item) {
     const outputNotation = getCurrentNotationLocale();
     const inputText = outputNotation === "VI" ? item.movesTextVi || item.movesTextEn : item.movesTextEn || item.movesTextVi;
-    const modeLabel = language === "vi" ? item.modeLabelVi || item.mode : item.modeLabelEn || item.mode;
+    const modeLabel = getHistoryModeLabel(item);
     const resultLabel = language === "vi" ? item.resultVi || item.result : item.resultEn || item.result;
     const profile = getHistoryItemProfile(item);
     const handoff = {
@@ -5088,7 +5100,7 @@ document.addEventListener("DOMContentLoaded", function () {
       const reviewButton = document.createElement("button");
       const copyButton = document.createElement("button");
       const deleteButton = document.createElement("button");
-      const modeLabel = language === "vi" ? item.modeLabelVi || item.mode : item.modeLabelEn || item.mode;
+      const modeLabel = getHistoryModeLabel(item);
       const resultLabel = language === "vi" ? item.resultVi || item.result : item.resultEn || item.result;
       const profile = getHistoryItemProfile(item);
       const profileName = profile.id === "default" ? t("defaultProfileName") : profile.name;
@@ -5310,7 +5322,7 @@ document.addEventListener("DOMContentLoaded", function () {
     return Boolean(dragFromSquare || draggedPiece || isDragging);
   }
 
-  function cancelActiveDrag() {
+  function cancelActiveDrag(redraw = true) {
     if (!hasActiveDrag()) {
       return false;
     }
@@ -5322,7 +5334,7 @@ document.addEventListener("DOMContentLoaded", function () {
     isDragging = false;
     dragPointerId = null;
     removeDragGhost();
-    renderBoard();
+    if (redraw) renderBoard();
     return true;
   }
 
@@ -6643,6 +6655,10 @@ document.addEventListener("DOMContentLoaded", function () {
     };
   }
 
+  function isExtraBotMode() {
+    return Boolean(game.variantId && currentMode === "bot");
+  }
+
   function isBotTurn() {
     const learningOver = isTurtle1Mode() && turtleGameOver;
     const turtle2Over = isTurtle2Mode() && turtle2PenaltyGameOver;
@@ -7043,6 +7059,9 @@ document.addEventListener("DOMContentLoaded", function () {
     const failed = () => {
       stopExtraBot();
       isBotThinking = false;
+      clearPremove();
+      cancelActiveDrag(false);
+      renderBoard();
       showTemporaryStatus("extraBotFailed", null, 5500);
     };
     try {
@@ -7055,7 +7074,11 @@ document.addEventListener("DOMContentLoaded", function () {
         clearTimeout(extraBotTimeout);
         if (!data.move || !isLegalBotMoveObject(data.move)) { failed(); return; }
         isBotThinking = false;
-        if (commitMoveFromSource(data.move, MOVE_SOURCES.BOT)) renderBoard();
+        if (commitMoveFromSource(data.move, MOVE_SOURCES.BOT)) {
+          const origin = dragFromSquare && game.get(dragFromSquare);
+          if (!origin || origin.color !== playerColor || game.status().state !== "ongoing") cancelActiveDrag(false);
+          renderBoard();
+        }
       };
       extraBotTimeout = setTimeout(failed, 8000);
       const mobile = matchMedia("(pointer: coarse)").matches;
@@ -7067,7 +7090,14 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   }
 
+  function clearExtraCheckEffects() {
+    extraMotion.length = 0;
+    extraCheckSound.stop();
+  }
+
   function hideGameOverOverlay() {
+    clearTimeout(extraResultTimer);
+    extraResultTimer = null;
     if (gameOverOverlay) {
       gameOverOverlay.classList.add("hidden");
     }
@@ -7078,9 +7108,22 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
+    const hit = extraMotion.at(-1);
+    if (game.variantId === "three-check" && info.reasonKey === "third-check" && hit?.final && extraVisual.motionEnabled()) {
+      const delay = extraVisual.fallDuration - (performance.now() - hit.started);
+      if (delay > 0) {
+        if (extraResultTimer === null) {
+          const position = game;
+          extraResultTimer = setTimeout(function () {
+            extraResultTimer = null;
+            if (game === position && !isReplayMode && extraMotion.at(-1) === hit) showGameOverOverlay(info);
+          }, Math.ceil(delay));
+        }
+        return;
+      }
+    }
+
     gameOverOverlay.dataset.variant = game.variantId || "";
-    const checked = game.variantId === "three-check" ? findCheckedKingSquare(game) : null;
-    gameOverOverlay.classList.toggle("variant-result-bottom", Boolean(checked && squareToDisplay(checked)?.row < 4));
     gameOverTitle.textContent = t(info.titleKey);
     gameOverReason.textContent = t(info.reasonKey);
     if (newGameOverlayButton) {
@@ -7193,12 +7236,18 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function exitReplayMode(skipBotSchedule) {
+    const wasReviewing = isReplayMode;
     isReplayMode = false;
     replayPly = null;
     replayGame = null;
+    const showOnlineCheckResult = wasReviewing && game.variantId === "three-check" && isOnlineMode() && !gameOverReviewDismissed;
     updateReplayBanner();
     renderBoard();
     scheduleSaveMainGameSession();
+    if (showOnlineCheckResult) {
+      onlineFinishedOverlayKey = null;
+      handleOnlineFinishedSnapshot();
+    }
     if (!skipBotSchedule) {
       scheduleBotMove();
     }
@@ -7212,6 +7261,9 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
+    stopExtraBot();
+    clearExtraCheckEffects();
+    if (game.variantId) cancelActiveDrag(false);
     isReplayMode = true;
     replayPly = Math.max(0, Math.min(ply, historyLength));
     replayGame = buildReplayGameToPly(replayPly);
@@ -8166,7 +8218,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function resetInteractionState() {
     stopExtraBot();
-    extraMotion.length = 0;
+    clearExtraCheckEffects();
     gameOverReviewDismissed = false;
     savedCurrentGameHistoryId = null;
     mainGameHistoryId = null;
@@ -10098,6 +10150,8 @@ document.addEventListener("DOMContentLoaded", function () {
     const settings = options || {};
     const moveSource = settings.source || MOVE_SOURCES.LOCAL_HUMAN;
 
+    if (moveSource === MOVE_SOURCES.LOCAL_HUMAN && isExtraBotMode() && game.turn() !== playerColor) return false;
+
     if (moveSource === MOVE_SOURCES.LOCAL_HUMAN && shouldBlockOnlineLocalMove()) {
       const reason = getOnlineLocalMoveBlockReason();
       if (reason) {
@@ -10145,10 +10199,13 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     const hit = game.lastHit?.();
-    if (hit && (moveSource === MOVE_SOURCES.LOCAL_HUMAN || moveSource === MOVE_SOURCES.BOT || moveSource === MOVE_SOURCES.REMOTE_OPPONENT)) {
+    const liveCheck = hit && (moveSource === MOVE_SOURCES.LOCAL_HUMAN ||
+      moveSource === MOVE_SOURCES.BOT || moveSource === MOVE_SOURCES.REMOTE_OPPONENT);
+    const finalCheck = liveCheck && hit.heart === 0;
+    if (liveCheck) {
       const now = performance.now();
-      while (extraMotion.length && now - extraMotion[0].started >= extraVisual.duration) extraMotion.shift();
-      extraMotion.push({ ...hit, id: ++extraMotionId, started: now });
+      while (extraMotion.length && now - extraMotion[0].started >= extraVisual.fallDuration) extraMotion.shift();
+      extraMotion.push({ ...hit, final: finalCheck, id: ++extraMotionId, started: now });
     }
 
     clearTemporaryStatus();
@@ -10176,11 +10233,12 @@ document.addEventListener("DOMContentLoaded", function () {
     if (moveSource === MOVE_SOURCES.LOCAL_HUMAN) {
       clearOnlinePremove();
     }
-    if (!settings.suppressSound) {
+    if (!settings.suppressSound && (!liveCheck || soundEnabled && !extraCheckSound.play(finalCheck, extraVisual.impactDelay))) {
       playMoveSound(game.in_check() ? "check" : move.captured ? "capture" : "move");
     }
 
-    if (!settings.skipPremove) {
+    const extraBotCommit = moveSource === MOVE_SOURCES.BOT && isExtraBotMode();
+    if (!settings.skipPremove && !extraBotCommit) {
       tryExecutePremove();
     }
 
@@ -10203,6 +10261,8 @@ document.addEventListener("DOMContentLoaded", function () {
       return true;
     }
 
+    if (extraBotCommit && !settings.skipPremove && tryExecutePremove()) cancelActiveDrag(false);
+
     if (!settings.skipBotSchedule && shouldScheduleBotAfterStandardMove(moveSource)) {
       scheduleBotMove();
     }
@@ -10213,20 +10273,23 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function tryExecutePremove() {
     if (!premove || premove.color !== game.turn()) {
-      return;
+      return false;
     }
 
     const storedPremove = premove;
     clearPremove();
 
-    if (!makeMove(storedPremove, { skipPremove: true })) {
-      clearPremove();
-    }
+    return makeMove(storedPremove, { skipPremove: true });
   }
 
   function undoMove() {
+    if (isExtraBotMode()) {
+      clearPremove();
+      cancelActiveDrag(false);
+      if (!game.history().length) { renderBoard(); return; }
+    }
     cancelPendingBee3Move();
-    extraMotion.length = 0;
+    clearExtraCheckEffects();
 
     if (isReplayMode) {
       exitReplayMode(true);
@@ -10363,6 +10426,11 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function redoMove() {
+    if (isExtraBotMode()) {
+      clearPremove();
+      cancelActiveDrag(false);
+      if (!redoStack.length) { renderBoard(); return; }
+    }
     cancelPendingBee3Move();
 
     if (isReplayMode) {
@@ -10437,6 +10505,7 @@ document.addEventListener("DOMContentLoaded", function () {
       });
       markUndoDebtRepaid();
       renderBoard();
+      if (isExtraBotMode()) scheduleBotMove();
       scheduleSaveMainGameSession();
       return;
     }
@@ -10450,6 +10519,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }, MOVE_SOURCES.REDO, { keepRedo: true, skipPremove: true, skipBotSchedule: true, suppressSound: true });
     markUndoDebtRepaid();
     renderBoard();
+    if (isExtraBotMode()) scheduleBotMove();
     scheduleSaveMainGameSession();
   }
 
@@ -11063,6 +11133,7 @@ document.addEventListener("DOMContentLoaded", function () {
     updateMaterialAdvantage();
     renderMoveHistory();
     updateReplayBanner();
+    if (isExtraBotMode() && isDragging && dragGhostElement) hideOriginPiece();
 
     if (!isReplayMode) {
       resolveTurtle1CheckmateWithoutKingCaptureFallback();
@@ -11137,9 +11208,19 @@ document.addEventListener("DOMContentLoaded", function () {
 
     if (pendingPromotion ||
       turtle1KingCaptureInfo.pending && !turtle1HumanKingCaptureTurn ||
-      isBotTurn() && !turtle1HumanKingCaptureTurn ||
       turtleGameOver ||
       turtle2PenaltyGameOver) {
+      return;
+    }
+
+    if (isBotTurn() && !turtle1HumanKingCaptureTurn) {
+      if (!isExtraBotMode()) return;
+      if (isPremoveSquare(square) || square === premoveSource) clearPremove();
+      else if (piece?.color === playerColor) {
+        clearPremove();
+        selectPremoveSource(square);
+      } else if (premoveSource) setPremove(premoveSource, square);
+      renderBoard();
       return;
     }
 
@@ -11240,7 +11321,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function handleRightClickAnnotation(event) {
     event.preventDefault();
-    clearPremove();
+    if (!isExtraBotMode()) clearPremove();
     clearOnlinePremove();
 
     if (annotations.finish(squareFromEvent(event))) renderBoard();
@@ -11286,6 +11367,8 @@ document.addEventListener("DOMContentLoaded", function () {
           from: dragFromSquare,
           to: targetSquare
         });
+      } else if (isExtraBotMode() && isBotTurn() && draggedPiece.color === playerColor) {
+        setPremove(dragFromSquare, targetSquare);
       } else if (isOnlineMode() && canQueueOnlinePremoveFrom(dragFromSquare)) {
         setOnlinePremove(dragFromSquare, targetSquare);
       }
@@ -11299,6 +11382,17 @@ document.addEventListener("DOMContentLoaded", function () {
     removeDragGhost();
     renderBoard();
   }
+
+  function cancelExtraDragForRightClick(event) {
+    if (event.button !== 2 || !isExtraBotMode() || !hasActiveDrag()) return;
+    event.preventDefault();
+    rightClickCanceledDrag = cancelActiveDrag();
+    suppressNextClick = true;
+    annotations.cancel();
+  }
+
+  // A mouse pressing a second button while dragging emits mousedown but no second pointerdown.
+  board.addEventListener("mousedown", cancelExtraDragForRightClick);
 
   board.addEventListener("contextmenu", function (event) {
     if (hasActiveDrag()) {
@@ -11323,6 +11417,10 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 
   board.addEventListener("pointerdown", function (event) {
+    if (isExtraBotMode()) {
+      if (event.button === 0) suppressNextClick = false;
+      if (event.button === 2 && !hasActiveDrag()) rightClickCanceledDrag = false;
+    }
     if (isReplayMode) {
       if (event.button === 2) {
         const replaySquare = squareFromEvent(event);
@@ -11353,16 +11451,17 @@ document.addEventListener("DOMContentLoaded", function () {
         }
         event.preventDefault();
         rightClickCanceledDrag = cancelActiveDrag();
+        if (isExtraBotMode()) suppressNextClick = true;
         annotations.cancel();
         return;
       }
 
-      if (!square || pendingPromotion || !endedPosition && isBotTurn()) {
+      if (!square || pendingPromotion || !endedPosition && isBotTurn() && !isExtraBotMode()) {
         return;
       }
 
       event.preventDefault();
-      clearPremove();
+      if (!isExtraBotMode()) clearPremove();
       annotations.start(square);
       return;
     }
@@ -11375,7 +11474,7 @@ document.addEventListener("DOMContentLoaded", function () {
       pendingPromotion ||
       endedPositionForMove ||
       turtle1KingCaptureInfo.pending && !turtle1HumanKingCaptureTurn ||
-      isBotTurn() && !turtle1HumanKingCaptureTurn ||
+      isBotTurn() && !turtle1HumanKingCaptureTurn && !isExtraBotMode() ||
       turtleGameOver) {
       return;
     }
@@ -11389,7 +11488,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const piece = game.get(square);
 
     if (!piece) {
-      clearPremove();
+      if (!isExtraBotMode() || !isBotTurn()) clearPremove();
       return;
     }
 
@@ -11548,6 +11647,11 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   });
 
+  function unlockExtraSound(event) {
+    if (event.isTrusted && game.variantId === "three-check" && soundEnabled) extraCheckSound.unlock();
+  }
+  board.addEventListener("pointerup", unlockExtraSound, true);
+  document.addEventListener("click", unlockExtraSound, true);
   document.addEventListener("click", handleUiButtonClickSound, true);
 
   onlineTakebackAccept.addEventListener("click", function () { const o = getLiveOnlineOffer(getOnlineRoomSnapshot(), "takeback"); if (o) submitOnlineOfferAction(function () { return getOnlineRoomAdapter().acceptUndo(o.id); }); });
@@ -11620,6 +11724,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
   soundButton.addEventListener("click", function () {
     soundEnabled = !soundEnabled;
+    if (!soundEnabled) extraCheckSound.stop();
+    else if (game.variantId === "three-check") extraCheckSound.unlock();
     updateIconControls();
     if (twinKingsActive) twinKingsUi.savePreferences();
     scheduleSaveMainGameSession();

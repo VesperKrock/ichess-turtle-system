@@ -89,6 +89,7 @@ try {
   await desktop.click("#resetButton");
   for (const path of ["e2e4", "d7d5", "f1b5", "c7c6", "b5c6", "b8d7", "c6d7"]) await move(desktop, path);
   assert.equal(await spent(desktop, "e8"), 3);
+  await desktop.locator("#gameOverOverlay").waitFor();
   assert.match(await desktop.locator("#gameOverReason").innerText(), /ba lần chiếu/i);
   await screen(desktop, "three-check-win");
   const saved = await desktop.evaluate(() => {
