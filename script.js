@@ -5352,15 +5352,15 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
-    if (temporaryStatusMessage) {
-      status.textContent = t(temporaryStatusMessage.key, temporaryStatusMessage.params);
-      status.classList.add("warning");
-      return;
-    }
-
     if (isBotThinking && game.variantId) {
       status.textContent = t("extraBotThinking");
       status.classList.add("neutral");
+      return;
+    }
+
+    if (temporaryStatusMessage) {
+      status.textContent = t(temporaryStatusMessage.key, temporaryStatusMessage.params);
+      status.classList.add("warning");
       return;
     }
 
