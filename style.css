@@ -1816,6 +1816,41 @@ body.twin-kings-active #premoveButton {
   line-height: 1;
 }
 
+.square .duck-piece {
+  transition: filter 180ms ease-out;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .square .duck-piece.duck-pressed {
+    transform: rotate(-2deg) scale(1.07, .9);
+  }
+
+  .square .duck-piece.duck-releasing {
+    animation: duck-release 190ms ease-out;
+  }
+}
+
+@keyframes duck-release {
+  0% { transform: rotate(-2deg) scale(1.07, .9); }
+  48% { transform: rotate(1deg) scale(.977, 1.055); }
+  75% { transform: scale(1.012, .985); }
+  100% { transform: none; }
+}
+
+#board.duck-angry .duck-piece {
+  filter: sepia(1) saturate(6) hue-rotate(325deg) drop-shadow(0 0 6px #fa2e20);
+  transition: none;
+}
+
+.duck-audio-summary {
+  margin: 0.5rem 0;
+  font-size: 0.85em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .square .duck-piece { transition: none; }
+}
+
 .duck-placement-target::before {
   content: "";
   position: absolute;

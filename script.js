@@ -51,6 +51,11 @@ document.addEventListener("DOMContentLoaded", function () {
   const extraOnlineConfig = window.IChessExtraOnlineConfig;
   const EXTRA_ACTIVE_KEY = "ichessVariants.active-8x8.v1";
   const board = document.getElementById("board");
+  const duckAudio = window.IChessDuckAudio.create({
+    board,
+    base: new URL("assets/sounds/duck/", document.baseURI),
+    setAngry: active => board.classList.toggle("duck-angry", active)
+  });
   const boardArea = document.querySelector(".board-area");
   const status = document.getElementById("status");
   const appTitle = document.getElementById("appTitle");
@@ -153,6 +158,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const promotionModal = document.getElementById("promotionModal");
   const promotionPicker = document.getElementById("promotionPicker");
   const gameOverOverlay = document.getElementById("gameOverOverlay");
+  const duckAudioSummary = document.getElementById("duckAudioSummary");
   const gameOverTitle = document.getElementById("gameOverTitle");
   const gameOverReason = document.getElementById("gameOverReason");
   const newGameOverlayButton = document.getElementById("newGameOverlayButton");
@@ -5981,7 +5987,7 @@ document.addEventListener("DOMContentLoaded", function () {
     game.reset();
     exitReplayMode(true);
     hideGameOverOverlay();
-    resetInteractionState();
+    resetInteractionState({ preserveDuckAudio: true });
     clearLearningState();
     redoStack = [];
     turtle2WarningRedoStack = [];
@@ -7238,6 +7244,11 @@ document.addEventListener("DOMContentLoaded", function () {
     gameOverOverlay.dataset.variant = game.variantId || "";
     gameOverTitle.textContent = t(info.titleKey);
     gameOverReason.textContent = t(info.reasonKey);
+    const duckClicks = isDuckGame() ? duckAudio.count() : 0;
+    duckAudioSummary.hidden = !duckClicks;
+    duckAudioSummary.textContent = duckClicks ? (language === "vi"
+      ? `Bạn đã nghịch Vịt ${duckClicks} lần trong ván này. Nhớ tập trung đánh cờ nghen! :Đ`
+      : `You played with the duck ${duckClicks} ${duckClicks === 1 ? "time" : "times"} this game. Keep your eyes on the board! :D`) : "";
     if (newGameOverlayButton) {
       const room = getOnlineRoomSnapshot();
       const isOnlineFinished = isOnlineMode() && room && room.backend === "supabase" && room.status === "finished";
@@ -8192,8 +8203,9 @@ document.addEventListener("DOMContentLoaded", function () {
     renderBoard();
   }
 
-  function resetInteractionState() {
+  function resetInteractionState({ preserveDuckAudio = false } = {}) {
     stopExtraBot();
+    if (!preserveDuckAudio) duckAudio.reset();
     duckDraft = null;
     clearExtraCheckEffects();
     gameOverReviewDismissed = false;
@@ -11178,7 +11190,7 @@ document.addEventListener("DOMContentLoaded", function () {
           if (DEBUG_CLICK_TO_MOVE) {
             console.log("[ClickMove] square click", name);
           }
-          if (!placement) clearAnnotations();
+          if (!placement && (!isDuckGame() || game.duckSquare() !== name)) clearAnnotations();
           handleSquareClick(name);
         });
 
@@ -11212,6 +11224,10 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     if (isReplayMode || chess960Preview) {
+      return;
+    }
+    if (isDuckGame() && game.duckSquare() === square) {
+      if (soundEnabled && !pendingPromotion) duckAudio.play();
       return;
     }
     if (duckDraft) {
@@ -11554,7 +11570,8 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
-    if (duckDraft && square !== game.duckSquare() || isDuckGame() && isBotTurn()) return;
+    if (duckDraft && square !== game.duckSquare() || isDuckGame() &&
+        (isBotTurn() || !duckDraft && square === game.duckSquare())) return;
     if (!duckDraft) clearAnnotations();
 
     const piece = duckDraft ? { type: "duck", color: "neutral" } : game.get(square);
@@ -11683,6 +11700,8 @@ document.addEventListener("DOMContentLoaded", function () {
     cancelActiveDrag();
   });
 
+  window.addEventListener("pagehide", duckAudio.stop);
+
   document.addEventListener("visibilitychange", function () {
     if (document.hidden) {
       cancelActiveDrag();
@@ -11802,7 +11821,10 @@ document.addEventListener("DOMContentLoaded", function () {
 
   soundButton.addEventListener("click", function () {
     soundEnabled = !soundEnabled;
-    if (!soundEnabled) extraCheckSound.stop();
+    if (!soundEnabled) {
+      extraCheckSound.stop();
+      duckAudio.stop();
+    }
     else if (game.variantId === "three-check") extraCheckSound.unlock();
     updateIconControls();
     if (twinKingsActive) twinKingsUi.savePreferences();

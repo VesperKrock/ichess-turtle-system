@@ -4,12 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Cờ Vua</title>
-  <link rel="stylesheet" href="style.css?v=duck">
+  <link rel="stylesheet" href="style.css?v=duck-audio">
   <link rel="stylesheet" href="background.css">
   <link rel="stylesheet" href="variants/extra-check/visual.css?v=final-polish">
   <script src="chess.js" defer></script>
   <script src="variants/extra-check/capture-rules.js" defer></script>
   <script src="variants/extra-check/duck.js" defer></script>
+  <script src="variants/extra-check/duck-audio.js?v=final" defer></script>
   <script type="module" src="variants/extra-check/chess960.mjs"></script>
   <script src="variants/extra-check/rules.js?v=duck" defer></script>
   <script src="variants/extra-check/visual.js?v=final-polish" defer></script>
@@ -28,7 +29,7 @@
   <script src="online-firebase.js" defer></script>
   <script src="online-supabase.js" defer></script>
   <script src="board-annotations.js" defer></script>
-  <script src="script.js?v=duck" defer></script>
+  <script src="script.js?v=duck-audio" defer></script>
 </head>
 <body>
   <div id="drag-layer" aria-hidden="true"></div>
@@ -97,6 +98,7 @@
           <div class="game-over-card">
             <div id="gameOverTitle" class="game-over-title"></div>
             <div id="gameOverReason" class="game-over-reason"></div>
+            <p id="duckAudioSummary" class="duck-audio-summary" hidden></p>
             <div class="game-over-actions">
               <button id="newGameOverlayButton" type="button">Chơi ván mới</button>
               <button id="reviewGameButton" type="button">Xem lại ván đấu</button>
