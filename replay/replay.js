@@ -409,6 +409,12 @@
   }
 
   const extraRules = root.IChessExtraRules ?? (typeof require === "function" ? require("../variants/extra-check/rules.js") : null);
+  const captureRules = root.IChessCaptureRules ?? (typeof require === "function" ? require("../variants/extra-check/capture-rules.js") : null);
+  const turtleRecord = "turtle-1";
+  const isTurtleRecord = text => /^\s*\[Variant\s+"Turtle1"\]\s*$/im.test(text);
+  const recordFen = text => /^\s*\[FEN\s+"([^"\r\n]+)"\]\s*$/im.exec(text)?.[1];
+  let duckReplayFrame = null;
+  let duckReplayTimer = null;
   const externalResults = new Set(["timeout", "resign", "draw-agreement", "leave-forfeit"]);
 
   function variantRecordResult(text, game) {
@@ -528,8 +534,9 @@
       state.language = saved.language === "en" ? "en" : "vi";
       state.boardTheme = BOARD_THEMES[saved.boardTheme] ? saved.boardTheme : "classic";
       state.outputLocale = saved.outputLocale === "VI" ? "VI" : "EN";
-      state.extraVariant = extraRules.isVariant(saved.variant) ? saved.variant : null;
-      state.extraSetup = state.extraVariant === "chess960" ? extraRules.chess960().fromText(saved.inputText) : null;
+      state.extraVariant = saved.variant === turtleRecord || extraRules.isVariant(saved.variant) ? saved.variant : null;
+      state.extraSetup = state.extraVariant === "chess960" ? extraRules.chess960().fromText(saved.inputText) :
+        [turtleRecord, "duck-chess"].includes(state.extraVariant) ? recordFen(saved.inputText) : null;
       state.extraResult = state.extraVariant ? saved.variantResult : null;
       state.parsedMoves = moves;
       state.currentPlyIndex = Math.max(0, Math.min(Number(saved.currentPlyIndex) || 0, moves.length));
@@ -1131,6 +1138,7 @@
   }
 
   function applyReplayMove(game, sanEnInput) {
+    if (game.turtleRecord) return applyTaggedTurtleMove(game, sanEnInput);
     const standardMove = game.move(sanEnInput, { sloppy: true });
 
     if (standardMove) {
@@ -1139,11 +1147,48 @@
 
     return game.variantId ? null : tryTurtleReplayMove(game, sanEnInput);
   }
+
+  function createReplayGame(variant, setup) {
+    if (variant !== turtleRecord) return variant ? extraRules.create(root.Chess, variant, setup) : new root.Chess();
+    const game = new root.Chess();
+    if (!setup || !game.load(setup)) throw new Error(t("chessLoadError"));
+    game.turtleRecord = true;
+    return game;
+  }
+
+  function applyTaggedTurtleMove(game, token) {
+    const position = captureRules.parse(game.fen());
+    const query = token.replace(/[+#]+$/g, "").replace(/^0-0(-0)?$/, value => value.replaceAll("0", "O"));
+    function candidates(color) {
+      const moves = captureRules.moves(position, { color });
+      return moves.filter(move => captureRules.san(position, move, true, moves) === query);
+    }
+    let legal = candidates(position.turn);
+    if (legal.length === 0 && /xK(?:=[NBRQ])?$/.test(query)) legal = candidates(oppositeColor(position.turn));
+    if (legal.length === 0) {
+      const forced = /^([NBRQK])([a-h][1-8])xK(?:=([NBRQ]))?$/.exec(query);
+      if (forced) {
+        const piece = game.get(forced[2]);
+        const to = piece && getKingSquare(game, oppositeColor(piece.color));
+        if (to && piece.type === forced[1].toLowerCase()) legal = [{
+          from: forced[2], to, piece: piece.type, color: piece.color, captured: "k",
+          promotion: forced[3]?.toLowerCase(), flags: "c", forcedKingCapture: true
+        }];
+      }
+    }
+    if (legal.length !== 1) return null;
+    const move = legal[0];
+    const next = captureRules.advance(position, move);
+    if (!next || !game.load(captureRules.fen(next))) return null;
+    return { ...move, san: query, turtleReplay: true, kingCaptured: move.captured === "k" };
+  }
+
   function parseMoveText(inputText, locale) {
     const selectedLocale = locale === "AUTO" ? detectNotationLocale(inputText) : locale;
-    const variant = extraRules.variantFromText(inputText);
-    const setup = variant === "chess960" ? extraRules.chess960().fromText(inputText) : null;
-    const game = variant ? extraRules.create(root.Chess, variant, setup) : new root.Chess();
+    const variant = isTurtleRecord(inputText) ? turtleRecord : extraRules.variantFromText(inputText);
+    const setup = variant === "chess960" ? extraRules.chess960().fromText(inputText) :
+      [turtleRecord, "duck-chess"].includes(variant) ? recordFen(inputText) : null;
+    const game = createReplayGame(variant, setup);
     const tokens = tokenizeMoveText(inputText);
     const commentLines = extractRoundTripCommentLines(inputText);
     const moves = [];
@@ -1191,7 +1236,7 @@
       locale: selectedLocale,
       variant,
       setup,
-      result: variant ? variantRecordResult(inputText, game) : null,
+      result: game.variantId ? variantRecordResult(inputText, game) : null,
       moves: moves,
       unmatchedComments: unmatchedComments
     };
@@ -1199,7 +1244,7 @@
 
   function buildGameToPly(ply) {
     if (state.twin) return twinReview.replayPosition(state.twin, ply, state.language);
-    const game = state.extraVariant ? extraRules.create(root.Chess, state.extraVariant, state.extraSetup) : new root.Chess();
+    const game = createReplayGame(state.extraVariant, state.extraSetup);
     const safePly = Math.max(0, Math.min(ply, state.parsedMoves.length));
 
     if (safePly <= 0) {
@@ -1208,7 +1253,7 @@
 
     const savedFen = state.parsedMoves[safePly - 1] && state.parsedMoves[safePly - 1].fenAfter;
 
-    if (!state.extraVariant && savedFen && game.load(savedFen)) {
+    if ((!state.extraVariant || game.turtleRecord) && savedFen && game.load(savedFen)) {
       return game;
     }
 
@@ -1581,7 +1626,8 @@
     }
     board.classList.remove("fp-board");
 
-    const game = buildGameToPly(state.currentPlyIndex);
+    const frame = duckReplayFrame?.record === state.parsedMoves && duckReplayFrame.ply === state.currentPlyIndex ? duckReplayFrame : null;
+    const game = frame?.view ?? buildGameToPly(state.currentPlyIndex);
     const lastMove = state.currentPlyIndex > 0 ? state.parsedMoves[state.currentPlyIndex - 1] : null;
     board.innerHTML = "";
 
@@ -1608,6 +1654,14 @@
         squareEl.appendChild(pieceEl);
       }
 
+      if (game.duckSquare?.() === square) {
+        const duck = document.createElement("span");
+        duck.className = "replay-duck";
+        duck.setAttribute("role", "img");
+        duck.setAttribute("aria-label", twinText("Vịt", "Duck"));
+        duck.textContent = "🦆";
+        squareEl.appendChild(duck);
+      }
       if (game.variantId) {
         root.IChessExtraVisual.decorate(squareEl, square, piece, game, [],
           lives => twinText(lives + "/3 mạng", lives + "/3 lives"));
@@ -1773,6 +1827,8 @@
         const reasons = {
           "third-check": twinText("Ba lần chiếu", "Third check"),
           "hill-win": twinText("Chiếm ngọn đồi", "Reached the hill"),
+          "capture-king": twinText("Bắt Vua", "King captured"),
+          fowling: twinText("Thắng vì hết nước đi", "Win by fowling"),
           checkmate: twinText("Chiếu bí", "Checkmate"),
           stalemate: twinText("Hết nước đi", "Stalemate"),
           threefold: twinText("Lặp thế ba lần", "Threefold repetition"),
@@ -1892,6 +1948,21 @@
 
   function goToPly(ply) {
     const nextPly = Math.max(0, Math.min(ply, state.parsedMoves.length));
+    clearTimeout(duckReplayTimer);
+    duckReplayFrame = null;
+    if (state.extraVariant === "duck-chess" && nextPly === state.currentPlyIndex + 1 &&
+        !root.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const previous = buildGameToPly(state.currentPlyIndex);
+      const move = buildGameToPly(nextPly).history({ verbose: true }).at(-1);
+      const draft = move && previous.preview(move);
+      if (draft?.targets.length) {
+        duckReplayFrame = { record: state.parsedMoves, ply: nextPly, view: draft.view };
+        duckReplayTimer = setTimeout(function () {
+          duckReplayFrame = null;
+          renderBoard();
+        }, 240);
+      }
+    }
     if (nextPly !== state.currentPlyIndex) {
       clearReplayBoardAnnotations();
     }
@@ -2225,7 +2296,12 @@
       const black = state.parsedMoves[index + 1] ? formatMoveWithAnnotation(state.parsedMoves[index + 1]) : "";
       lines.push((Math.floor(index / 2) + 1) + ". " + white + (black ? " " + black : ""));
     }
-    return extraRules.record(state.extraVariant, lines.join("\n"), state.extraResult, state.extraSetup);
+    return recordReplay(lines.join("\n"));
+  }
+
+  function recordReplay(text) {
+    return state.extraVariant === turtleRecord ? captureRules.turtleRecord(text, state.extraSetup) :
+      extraRules.record(state.extraVariant, text, state.extraResult, state.extraSetup);
   }
 
   function buildCommentLine(move) {
@@ -2251,7 +2327,7 @@
         }
       });
     }
-    return extraRules.record(state.extraVariant, lines.join("\n"), state.extraResult, state.extraSetup);
+    return recordReplay(lines.join("\n"));
   }
 
   function copyAnnotatedMoves() {

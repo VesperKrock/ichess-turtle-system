@@ -1,8 +1,9 @@
 ﻿"use strict";
 
 importScripts("fairy/stockfish.js");
+importScripts("duck-uci.js");
 const engine = Stockfish({ locateFile: file => new URL("fairy/" + file, self.location.href).href });
-const variants = { "three-check": "3check", "king-of-the-hill": "kingofthehill", chess960: "chess" };
+const variants = { "three-check": "3check", "king-of-the-hill": "kingofthehill", chess960: "chess", "duck-chess": "duck" };
 let lastVariant;
 let configuredHash;
 
@@ -10,9 +11,13 @@ self.onmessage = async ({ data }) => {
   try {
     const { variant, moves, time, hash, initialFen } = data;
     if (!Object.hasOwn(variants, variant) || !Array.isArray(moves)) throw new Error("Invalid Bot request");
-    const uci = moves.map(({ from, to, promotion }) => from + to + (promotion ?? "")).join(" ");
+    const duck = variant === "duck-chess";
+    const uci = moves.map(duck ? IChessDuckUci.encode : ({ from, to, promotion }) => from + to + (promotion ?? "")).join(" ");
     const chess960 = variant === "chess960";
     if (chess960 && !/^[a-z0-9/]+ w [A-H]{2}[a-h]{2} - 0 1$/i.test(initialFen ?? "")) throw new Error("Invalid Chess960 start");
+    if (duck && !/^[pnbrqk1-8*/]+ [wb] (?:-|K?Q?k?q?) (?:-|[a-h][36]) \d+ [1-9]\d*$/i.test(initialFen ?? "")) {
+      throw new Error("Invalid Duck Chess start");
+    }
     const bot = await engine;
     let report;
     const listen = line => {
@@ -22,6 +27,10 @@ self.onmessage = async ({ data }) => {
       }
       if (!line.startsWith("bestmove ")) return;
       bot.removeMessageListener(listen);
+      if (duck) {
+        self.postMessage({ move: IChessDuckUci.decode(line), report });
+        return;
+      }
       const move = /^bestmove ([a-h][1-8])([a-h][1-8])([qrbn])?\b/.exec(line);
       self.postMessage({ move: move ? { from: move[1], to: move[2], promotion: move[3] } : null, report });
     };
@@ -37,7 +46,7 @@ self.onmessage = async ({ data }) => {
       bot.postMessage("setoption name Hash value " + hash);
       configuredHash = hash;
     }
-    bot.postMessage((chess960 ? "position fen " + initialFen : "position startpos") + (uci ? " moves " + uci : ""));
+    bot.postMessage((chess960 || duck ? "position fen " + initialFen : "position startpos") + (uci ? " moves " + uci : ""));
     bot.postMessage("go movetime " + time + " depth 24");
   } catch {
     self.postMessage({ move: null });

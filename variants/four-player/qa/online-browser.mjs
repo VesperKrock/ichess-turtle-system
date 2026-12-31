@@ -211,8 +211,8 @@ try {
   assert.deepEqual(rematch.seats.map(x=>x.name),["QA Red","QA Blue","QA Yellow","QA Green"]);
   pages[1].once("dialog",dialog=>dialog.accept());
   await control(pages[1],"switch").first().click();
-  await pages[1].locator("body.four-player-chooser #chessTypeSelect").waitFor();
-  assert.equal(await pages[1].locator("#board").isVisible(),false);
+  await pages[1].waitForFunction(() => document.querySelector("#chessTypeSelect").value === "standard");
+  assert.equal(await pages[1].locator("#board").isVisible(),true);
   assert.equal(new URL(pages[1].url()).searchParams.has("4pcRoom"),false);
   runs.push({rules:"FFA",moves:ended.state.ply,result:ended.state.result,points:ended.state.points,rematch:true,contexts:4});
   await Promise.all(contexts.map(context=>context.close()));

@@ -6,6 +6,8 @@ import { Chess } from "../../chess.js";
 import rules from "./rules.js";
 import { variantOnlineService, version } from "./online/service.mjs";
 import { chess960 } from "./chess960.mjs";
+import duck from "./duck.js";
+import { onlineService } from "../twin-kings/online/service.mjs";
 
 const module = process.env.ICHESS_PGLITE_MODULE;
 const { PGlite } = await import(module ? pathToFileURL(module).href : "@electric-sql/pglite");
@@ -24,6 +26,7 @@ async function harness() {
   await db.exec("create role anon; create role authenticated; create role service_role bypassrls;");
   await db.exec(await readFile(new URL("../../supabase/migrations/20261229160000_extra_8x8_online.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../../supabase/migrations/20261230131851_chess960_extra_8x8.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../../supabase/migrations/20261231032141_duck_chess_extra_8x8.sql", import.meta.url), "utf8"));
   let now = 1_000_000;
   let nextCode = 769450;
 
@@ -47,7 +50,7 @@ async function harness() {
   };
   const service = variantOnlineService(store, { allocate: () => String(++nextCode) });
   const handle = async (variant, params, credential) => (await service(protocol(variant, params), credential)).body;
-  return { db, handle, as, advance: ms => { now += ms; } };
+  return { db, handle, as, store, advance: ms => { now += ms; } };
 }
 
 for (const [mode, id, moves] of [
@@ -150,6 +153,120 @@ async function open(h, variant, time = { type: "none" }) {
   assert.equal(room.phase, "playing");
   return { refresh: () => room, act, code };
 }
+
+test("Duck Online stores complete turns atomically, with seat clocks and exact idempotence", async () => {
+  const h = await harness();
+  try {
+    const variant = "duck-chess";
+    const { act, code, refresh } = await open(h, variant, { type: "increment", baseMinutes: 1, incrementSeconds: 2, delaySeconds: 0 });
+    const initial = refresh();
+    const read = seat => h.handle(variant, { op: "snapshot", code }, seat).then(reply => reply.snapshot);
+    h.advance(400);
+    assert.equal((await act(white, moveArgs("e2e4"))).reason, "illegal-move");
+    assert.equal((await act(white, { ...moveArgs("e2e4"), duck: "e4" })).reason, "illegal-move");
+    const pending = await read(black);
+    assert.equal(pending.revision, initial.revision);
+    assert.deepEqual(pending.engine, initial.engine);
+    assert.equal(pending.clockState.anchor, initial.clockState.anchor);
+    assert.equal(pending.clockState.side, "w");
+    const { request, snapshot } = await act(white, { ...moveArgs("e2e4"), duck: "e3", winner: "b" });
+    assert.equal(snapshot.revision, initial.revision + 1);
+    assert.equal(snapshot.sideToMove, "b");
+    assert.equal(snapshot.engine.phase, "piece-move");
+    assert.equal(snapshot.engine.duck, "e3");
+    assert.equal(snapshot.engine.moves[0].san, "e4@e3");
+    assert.equal(snapshot.result, null);
+    assert.equal(snapshot.clockState.balance.w, 61500);
+    assert.equal((await h.handle(variant, request, white)).ok, true);
+    assert.equal((await h.handle(variant, { ...request, duck: "e2" }, white)).ok, false);
+    assert.equal((await act(black, { ...moveArgs("e7e5"), duck: "e3" })).reason, "illegal-move");
+    const competing = ["a3", "b3"].map(duck => h.handle(variant, {
+      op: "action", code, id: crypto.randomUUID(), gameNumber: snapshot.gameNumber,
+      revision: snapshot.revision, ...moveArgs("e7e5"), duck
+    }, black));
+    assert.equal((await Promise.all(competing)).filter(reply => reply.ok).length, 1);
+    const current = await read(white);
+    assert.equal(current.engine.moves.length, 2);
+    assert.equal(current.revision, snapshot.revision + 1);
+    const dark = await read(black);
+    assert.deepEqual(dark.engine, current.engine);
+    assert.equal(dark.seat, "b");
+    assert.equal((await act(white, { kind: "finish", result: "white-win" })).reason, "input");
+    await assert.rejects(h.as("authenticated", "select * from extra_8x8_online.rooms"), /permission denied/i);
+    const disabled = variantOnlineService(h.store, { allowDuckAdmission: false });
+    assert.equal((await disabled(protocol(variant, { op: "create", seat: "w", preset: "custom", custom: { type: "none" } }), other)).body.ok, false);
+    assert.equal((await disabled(protocol(variant, { op: "snapshot", code }), white)).body.ok, true);
+    h.advance(70000);
+    const flagged = await read(black);
+    assert.equal(flagged.result.reason, "timeout");
+    assert.equal(flagged.result.winner, "b");
+    assert.equal(flagged.engine.moves.length, 2);
+  } finally { await h.db.close(); }
+});
+
+test("Duck Online ends on king capture before a placement and rebuilds the same canonical result", async () => {
+  const h = await harness();
+  try {
+    const { act, code } = await open(h, "duck-chess");
+    const sequence = ["e2e4@a3", "f7f6@b3", "d1h5@c3", "g7g5@a3"];
+    for (const [index, turn] of sequence.entries()) {
+      const [path, duck] = turn.split("@");
+      assert.equal((await act(index % 2 ? black : white, { ...moveArgs(path), duck })).ok, true);
+    }
+    assert.equal((await act(white, { ...moveArgs("h5e8"), duck: "b3" })).reason, "illegal-move");
+    const result = await act(white, moveArgs("h5e8"));
+    assert.equal(result.snapshot.phase, "finished");
+    assert.deepEqual(result.snapshot.result, { state: "win", winner: "w", reason: "capture-king" });
+    assert.equal(result.snapshot.engine.duck, "a3");
+    assert.equal(result.snapshot.engine.moves.at(-1).san, "Qxe8");
+    assert.deepEqual(rules.fromState(Chess, "duck-chess", result.snapshot.engine).status(), result.snapshot.result);
+    assert.deepEqual((await h.handle("duck-chess", { op: "snapshot", code }, black)).snapshot.result, result.snapshot.result);
+  } finally { await h.db.close(); }
+});
+
+test("Duck Online commits the fowling winner, final position and stopped clock in PostgreSQL", async () => {
+  const fen = "K7/PP6/8/8/8/8/8/7k b - - 0 1";
+  const fixture = {
+    variantId: "duck-chess", rulesVersion: version, compoundMove: true,
+    promotion: ["q", "r", "b", "n", undefined], createGame: () => duck.create(fen),
+    fromState(state) {
+      const game = duck.create(fen);
+      for (const move of state.moves) assert.ok(game.makeMove(move));
+      assert.equal(game.fen(), state.fen);
+      return game;
+    }
+  };
+  const h = await harness();
+  try {
+    const variant = fixture.variantId;
+    const service = onlineService(h.store, { rules: fixture, namedSeats: true,
+      allocate: () => "123456", timeControl: () => ({ baseMs: 60000, incrementMs: 0, delayMs: 0 }) });
+    const handle = async (id, params, token) => id === variant
+      ? (await service(protocol(id, params), token)).body
+      : h.handle(id, params, token);
+    const { act, code, refresh } = await open({ ...h, handle }, variant);
+    const before = refresh();
+    assert.equal(before.clockState.side, "b");
+    h.advance(100);
+    assert.equal((await act(black, moveArgs("h1h2"))).reason, "illegal-move");
+    assert.equal((await h.store.read(code)).state.revision, before.revision);
+
+    const turn = { ...moveArgs("h1h2"), duck: "b8" };
+    const local = duck.create(fen);
+    assert.ok(local.makeMove(turn));
+    const committed = await act(black, turn);
+    assert.equal(committed.ok, true);
+    const { state } = await h.store.read(code);
+    assert.equal(state.revision, before.revision + 1);
+    assert.equal(state.phase, "finished");
+    assert.deepEqual(state.result, { state: "win", winner: "w", reason: "fowling" });
+    assert.deepEqual(state.result, local.status());
+    assert.deepEqual(state.engine, JSON.parse(JSON.stringify(local.exportState())));
+    assert.equal(state.clockState.side, null);
+    assert.equal(state.clockState.balance.b, before.clockState.balance.b - 200);
+    assert.deepEqual((await handle(variant, { op: "snapshot", code }, white)).snapshot.engine, state.engine);
+  } finally { await h.db.close(); }
+});
 
 for (const variant of Object.keys(sequences)) {
   test(variant + " uses private seats, CAS, server validation, resume and rematch", async () => {

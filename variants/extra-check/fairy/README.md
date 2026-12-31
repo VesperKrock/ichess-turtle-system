@@ -8,7 +8,7 @@ Fairy-Stockfish by Fabian Fichter and contributors is distributed under GPLv3. T
 - [Upstream WASM port at the exact revision](https://github.com/fairy-stockfish/fairy-stockfish.wasm/tree/b2e693ef1e111233ce3fb40685921708b3276ed6)
 - [iChess changes to the upstream port](single-worker.patch)
 
-The build uses UCI variants `3check` and `kingofthehill` and Fairy-Stockfish's classical variant evaluations. It includes no external weights. It uses one search thread inside the dedicated browser Worker, so GitHub Pages and mobile browsers can load it with ordinary cross-origin isolation settings.
+The build uses UCI variants `3check`, `kingofthehill`, `chess` with `UCI_Chess960`, and `duck`, with Fairy-Stockfish's classical variant evaluations. For Duck Chess the Worker sends and receives paired piece and duck moves in one UCI command. It includes no external weights. It uses one search thread inside the dedicated browser Worker, so GitHub Pages and mobile browsers can load it with ordinary cross-origin isolation settings.
 
 To rebuild, extract the corresponding source and run from its root in a Docker-capable shell. The exact Docker image is `emscripten/emsdk@sha256:af45409f3199d88db4b1b03af0098532c8fb33a375ac257463eeb0a622870d06`.
 

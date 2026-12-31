@@ -193,7 +193,8 @@ export function action(state, side, input, now, rules = twinRules) {
     if (estimate.side !== side) return "not-your-turn";
     if (!rules.promotion.includes(input.promotion)) return "illegal-move";
     const game = rules.fromState(state.engine);
-    const move = game.makeMove({ from: input.from, to: input.to, promotion: input.promotion });
+    const move = game.makeMove({ from: input.from, to: input.to, promotion: input.promotion,
+      ...(rules.compoundMove ? { duck: input.duck } : {}) });
     if (!move) return "illegal-move";
     state.engine = game.exportState();
     state.delayHistory.push(estimate.used);

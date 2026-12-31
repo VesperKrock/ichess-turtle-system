@@ -91,7 +91,8 @@ export function createExtraAdapter(value, variant, rules, Chess, translate) {
       if (room.engine !== notifiedPosition) {
         const moves = room.engine.moves.map((move, index) => ({
           id: room.gameNumber + ":" + (index + 1), ply: index + 1,
-          from_square: move.from, to_square: move.to, promotion: move.promotion
+          from_square: move.from, to_square: move.to, promotion: move.promotion,
+          ...(variant === "duck-chess" ? { duck: move.duck } : {})
         }));
         bundle = {
           room: { room_code: room.roomCode, game_number: room.gameNumber, canonical_fen: room.engine.fen, variant,
@@ -172,7 +173,8 @@ export function createExtraAdapter(value, variant, rules, Chess, translate) {
       }
       return result;
     },
-    sendMove: ({ move }) => transport.send("move", { from: move.from, to: move.to, promotion: move.promotion }),
+    sendMove: ({ move }) => transport.send("move", { from: move.from, to: move.to, promotion: move.promotion,
+      ...(variant === "duck-chess" ? { duck: move.duck } : {}) }),
     flagTimeout: () => transport.sync(),
     async updateTimeControl(control) {
       const result = await transport.send("time", { control });

@@ -32,9 +32,7 @@
 
   function isSquareAttackedBasic(square, byColor) {
     const ctx = getContext();
-    return ctx.getAllTurtlePseudoMoves(byColor).some(function (move) {
-      return move.to === square;
-    });
+    return ctx.isAttacked(square, byColor);
   }
 
   function isKingUnderBasicThreat(color) {
@@ -46,29 +44,7 @@
   // Dùng thử một nước rồi phục hồi FEN ngay lập tức. Cách này cho bot nhìn hậu quả
   // của nước đi mà không làm bẩn ván thật, đặc biệt quan trọng khi chấm điểm an toàn.
   function applyTemporaryMove(move, callback) {
-    const ctx = getContext();
-    const game = ctx.game;
-    const movingPiece = game.get(move.from);
-    const capturedPiece = game.get(move.to);
-    const fenBefore = game.fen();
-
-    if (!movingPiece) {
-      return null;
-    }
-
-    game.remove(move.from);
-
-    if (capturedPiece) {
-      game.remove(move.to);
-    }
-
-    game.put({ type: move.promotion || movingPiece.type, color: movingPiece.color }, move.to);
-
-    try {
-      return callback(movingPiece, capturedPiece);
-    } finally {
-      game.load(fenBefore);
-    }
+    return getContext().simulateMove(move, callback);
   }
 
   function doesMoveExposeKingToCapture(move, color) {
@@ -206,6 +182,11 @@
     return 0;
   }
 
+  function specialMoveBonus(move) {
+    if (move.promotion) return 140;
+    return move.rookFrom ? 12 : 0;
+  }
+
   function scoreTurtle1PromotionTestMove(move) {
     const ctx = getContext();
     const game = ctx.game;
@@ -227,7 +208,7 @@
     const kingSafetyAfter = getKingSafetyScoreAfterMove(move, attacker.color);
     const highValueThreats = findHighValuePiecesUnderAttack(attacker.color);
     const lastBotMove = ctx.getLastBotMove();
-    let score = centerBonus(move.to);
+    let score = centerBonus(move.to) + specialMoveBonus(move);
 
     // Trong biến thể Turtle cũ, bắt Vua được xem là mục tiêu tối thượng.
     // Gặp nước này thì khỏi cần so sánh các điểm nhỏ phía sau.
@@ -376,7 +357,7 @@
       const targetValue = ctx.pieceValues[move.captured] || 0;
       const safe = moveLooksSafe(move);
       const exposesKing = doesMoveExposeKingToCapture(move, piece.color);
-      let score = centerBonus(move.to);
+      let score = centerBonus(move.to) + specialMoveBonus(move);
 
       // Turtle 1 sơ sinh dùng bảng điểm rút gọn: thích bắt quân an toàn,
       // né treo Hậu/Xe, và ưu tiên phát triển quân nhẹ.

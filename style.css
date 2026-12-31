@@ -1807,6 +1807,36 @@ body.twin-kings-active #premoveButton {
   height: 100%;
 }
 
+.square .duck-piece,
+.drag-ghost .duck-piece {
+  display: grid;
+  place-items: center;
+  font: inherit;
+  font-variant-emoji: emoji;
+  line-height: 1;
+}
+
+.duck-placement-target::before {
+  content: "";
+  position: absolute;
+  width: 19%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #105d55;
+  border: 1px solid #e3fff5;
+  box-shadow: 0 0 2px #163d37;
+  pointer-events: none;
+}
+
+.duck-placement-target:focus-visible {
+  outline: 2px solid #e3fff5;
+  outline-offset: -4px;
+}
+
+#premoveButton[hidden] {
+  display: none;
+}
+
 @supports (-webkit-touch-callout: none) {
   .square.white-piece,
   .square.black-piece,

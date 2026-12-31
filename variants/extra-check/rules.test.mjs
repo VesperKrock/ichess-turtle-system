@@ -43,8 +43,8 @@ for (const [name, fen, san] of [
   });
 }
 
-test("Ordinary mate wins in both variants", () => {
-  for (const id of Object.keys(rules.names)) assert.equal(play(id, "f3 e5 g4 Qh4#").status().reason, "checkmate");
+test("Ordinary mate wins in Three-Check, King of the Hill and Chess960", () => {
+  for (const id of ["three-check", "king-of-the-hill", "chess960"]) assert.equal(play(id, "f3 e5 g4 Qh4#").status().reason, "checkmate");
 });
 
 test("A third check takes precedence over checkmate", () => {

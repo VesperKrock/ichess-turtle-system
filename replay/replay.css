@@ -1199,3 +1199,10 @@ button:disabled {
 .replay-checked-king {
   box-shadow: inset 0 0 0 3px #d83f4b;
 }
+.replay-duck {
+  font-size: clamp(16px, 4.8vmin, 42px);
+  line-height: 1;
+  font-variant-emoji: emoji;
+  pointer-events: none;
+  user-select: none;
+}

@@ -11,7 +11,7 @@ const types = { ".html":"text/html; charset=utf-8", ".js":"text/javascript; char
 const rootFiles = new Set(["index.html","script.js","style.css","background.css","board-annotations.js","chess.js",
   "online-firebase.js","online-supabase.js","supabase-config.public.js","supabase-config.js"]);
 
-export async function serveGameplay(port = 0, online = null) {
+export async function serveGameplay(port = 0, online = null, { extra8x8 = false } = {}) {
   const server = createServer(async (request,response) => {
     try {
       const route = new URL(request.url,"http://localhost").pathname;
@@ -38,7 +38,8 @@ export async function serveGameplay(port = 0, online = null) {
         return;
       }
       const bytes = asset.startsWith("supabase-config.") || asset === "supabase-config.js" ?
-        'window.IChessOnlineBackendMode="mock";'+(online ? 'window.IChessFourPlayerOnlineConfig={enabled:true,url:"/four-player-qa"};' : '') :
+        'window.IChessOnlineBackendMode="mock";' + (extra8x8 ? 'window.IChessExtraOnlineConfig={enabled:true,url:"/extra-8x8-qa"};' :
+          online ? 'window.IChessFourPlayerOnlineConfig={enabled:true,url:"/four-player-qa"};' : '') :
         asset === "index.html" ? (await readFile(path.join(root,asset), "utf8")).replace(/<script src="https:\/\/cdn\.jsdelivr\.net\/npm\/@supabase\/supabase-js@2" defer><\/script>/, "") :
         await readFile(path.join(root,asset));
       response.writeHead(200,{"Content-Type":type,"Cache-Control":"no-store",

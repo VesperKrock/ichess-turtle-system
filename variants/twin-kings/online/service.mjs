@@ -10,7 +10,7 @@ const ok = data => ({ status: 200, body: { ok: true, ...data } });
 
 function intent(input) {
   const { kind, from, to, promotion, offerId, seat, swap, confirm } = input;
-  if (kind === "move") return JSON.stringify([from, to, promotion]);
+  if (kind === "move") return JSON.stringify(input.variantId === "duck-chess" ? [from, to, promotion, input.duck] : [from, to, promotion]);
   if (["accept", "decline", "cancel"].includes(kind)) return JSON.stringify(offerId ?? null);
   if (kind === "seat") return JSON.stringify(seat ?? null);
   if (kind === "rematch") return String(swap === true);

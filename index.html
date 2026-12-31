@@ -4,15 +4,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Cờ Vua</title>
-  <link rel="stylesheet" href="style.css?v=chess960">
+  <link rel="stylesheet" href="style.css?v=duck">
   <link rel="stylesheet" href="background.css">
   <link rel="stylesheet" href="variants/extra-check/visual.css?v=final-polish">
   <script src="chess.js" defer></script>
+  <script src="variants/extra-check/capture-rules.js" defer></script>
+  <script src="variants/extra-check/duck.js" defer></script>
   <script type="module" src="variants/extra-check/chess960.mjs"></script>
-  <script src="variants/extra-check/rules.js?v=chess960" defer></script>
+  <script src="variants/extra-check/rules.js?v=duck" defer></script>
   <script src="variants/extra-check/visual.js?v=final-polish" defer></script>
   <script src="variants/extra-check/check-sound.js?v=final-polish" defer></script>
-  <script src="bots/turtle1.js" defer></script>
+  <script src="bots/turtle1.js?v=special-moves" defer></script>
   <script src="bots/turtle2.js" defer></script>
   <script src="bots/turtle3.js" defer></script>
   <script src="bots/bee-vision.js" defer></script>
@@ -26,7 +28,7 @@
   <script src="online-firebase.js" defer></script>
   <script src="online-supabase.js" defer></script>
   <script src="board-annotations.js" defer></script>
-  <script src="script.js?v=chess960" defer></script>
+  <script src="script.js?v=duck" defer></script>
 </head>
 <body>
   <div id="drag-layer" aria-hidden="true"></div>
@@ -135,6 +137,7 @@
               <option value="three-check">Cờ Ba Lần Chiếu</option>
               <option value="king-of-the-hill">Cờ Vua Lên Đồi</option>
               <option value="chess960">Chess960</option>
+              <option value="duck-chess">Cờ Vịt</option>
             </select>
           </label>
           <div id="chess960SetupSlot" hidden>

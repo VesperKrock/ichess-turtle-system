@@ -34,6 +34,8 @@ document.addEventListener("DOMContentLoaded", function () {
   console.log("chess.js loaded");
 
   let game = new Chess();
+  const captureRules = window.IChessCaptureRules;
+  let duckDraft = null;
   const extraRules = window.IChessExtraRules;
   let chess960Preview = null;
   let chess960SetupSubmitting = false;
@@ -1381,6 +1383,15 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function setPieceContent(container, piece) {
+    if (piece?.type === "duck") {
+      const token = document.createElement("span");
+      token.className = "piece-image duck-piece";
+      token.setAttribute("role", "img");
+      token.setAttribute("aria-label", t("duckPiece"));
+      token.textContent = "🦆";
+      container.replaceChildren(token);
+      return;
+    }
     const pieceCode = getPieceCode(piece);
     const fallbackSymbol = pieces[pieceCode] || "";
 
@@ -1422,14 +1433,18 @@ document.addEventListener("DOMContentLoaded", function () {
     chess960Shuffle: { vi: "Xáo trộn", en: "Shuffle" },
     chess960Preview: { vi: "Xem trước thế Chess960", en: "Chess960 preview" },
     chess960Castle: { vi: "Nhập thành: đưa Vua vào ô Xe.", en: "To castle, move the king onto the rook." },
-    chess960SetupFailed: { vi: "Chưa đổi được thế xuất phát. Hãy thử lại.", en: "Could not change the starting position. Please try again." }
+    chess960SetupFailed: { vi: "Chưa đổi được thế xuất phát. Hãy thử lại.", en: "Could not change the starting position. Please try again." },
+    duckPiece: { vi: "Vịt", en: "Duck" },
+    duckPlace: { vi: "Hãy đặt Vịt", en: "Place the duck" },
+    duckPlaceSquare: { vi: "Đặt Vịt ở {square}", en: "Place the duck on {square}" },
+    "capture-king": { vi: "Đã bắt Vua!", en: "King captured!" },
+    fowling: { vi: "Thắng vì hết nước đi (fowling).", en: "Win by fowling: no piece move available." }
   };
 
   function t(key, params) {
-    if (extraText[key]) return extraText[key][language];
     const dictionary = translations[language] || translations.vi;
     const extraDictionary = extraTranslations[language] || extraTranslations.vi;
-    let text = extraDictionary[key] || dictionary[key] || translations.en[key] || key;
+    let text = extraText[key]?.[language] || extraDictionary[key] || dictionary[key] || translations.en[key] || key;
     const values = params || {};
 
     Object.keys(values).forEach(function (name) {
@@ -1648,6 +1663,7 @@ document.addEventListener("DOMContentLoaded", function () {
     setToolbarIconButton(soundButton, soundEnabled ? "\ud83d\udd0a" : "\ud83d\udd07", t("soundShort"), soundEnabled ? t("onShort") : t("offShort"), false, soundEnabled);
     setToolbarIconButton(languageButton, "", t("languageShort"), language === "vi" ? "VI" : "EN");
     setToolbarIconButton(themeButton, theme === "dark" ? "\u263e" : "\u2600", t("themeShort"), theme === "dark" ? t("darkShort") : t("lightShort"), false, theme === "dark");
+    if (premoveButton) premoveButton.hidden = isDuckGame();
     setToolbarIconButton(premoveButton, "\u26a1", t("premoveShort"), onlinePremoveEnabled ? t("onShort") : t("offShort"), false, onlinePremoveEnabled);
     setToolbarIconButton(clearSavedMainGameButton, "\ud83d\uddd1", t("clearSavedShort"), "", true);
     updateCustomBackgroundUI();
@@ -2581,7 +2597,8 @@ document.addEventListener("DOMContentLoaded", function () {
     const history = game.history({ verbose: true });
     const samePrefix = rows.slice(0, history.length).every(function (row, index) {
       const move = history[index];
-      return move && move.from === row.from_square && move.to === row.to_square && (move.promotion || null) === (row.promotion || null);
+      return move && move.from === row.from_square && move.to === row.to_square && (move.promotion || null) === (row.promotion || null) &&
+        (!isDuckGame() || (duckMoveInput(move).duck ?? null) === (row.duck ?? null));
     });
     const incomingSetup = bundle.room.setup;
     const changedSetup = incomingSetup && (game.setup?.id !== incomingSetup.id || game.setup?.mode !== incomingSetup.mode);
@@ -2591,7 +2608,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (changedSetup) game = extraRules.create(Chess, game.variantId, incomingSetup);
     if (extension) {
       const row = rows[rows.length - 1];
-      const applied = commitMoveFromSource({ from: row.from_square, to: row.to_square, promotion: row.promotion || "q" }, MOVE_SOURCES.REMOTE_OPPONENT, { skipPremove: true });
+      const applied = commitMoveFromSource(onlineRowMove(row), MOVE_SOURCES.REMOTE_OPPONENT, { skipPremove: true });
       if (applied && game.fen() === bundle.room.canonical_fen) { renderBoard(); return; }
     }
     // Rollback, divergent optimistic move, reconnect gap or a new game: rebuild from legal move rows.
@@ -2845,6 +2862,11 @@ document.addEventListener("DOMContentLoaded", function () {
         hideGameOverOverlay();
       }
       return;
+    }
+    if (duckDraft) {
+      duckDraft = null;
+      cancelActiveDrag(false);
+      renderBoard();
     }
 
     clearOnlinePremove();
@@ -4204,6 +4226,7 @@ document.addEventListener("DOMContentLoaded", function () {
       botDifficulty: botDifficulty,
       currentTurn: game.turn(),
       ...(game.variantId ? { variant: game.variantId, lives: game.lives?.(), setup: game.setup } : {}),
+      ...(isDuckGame() ? { duckInitialFen: game.initialFen(), duckDraft: duckDraft?.move } : {}),
       isGameOver: isTurtle1Mode() ? turtleGameOver : gameOverInfo.isGameOver,
       gameOverInfo: cloneForMainGameStorage(gameOverInfo, null),
       gameOverReviewDismissed: gameOverReviewDismissed,
@@ -4212,6 +4235,7 @@ document.addEventListener("DOMContentLoaded", function () {
       history: cloneForMainGameStorage(game.history({ verbose: true }), []),
       redoStack: cloneForMainGameStorage(redoStack, []),
       turtleMoveHistory: cloneForMainGameStorage(turtleMoveHistory, []),
+      ...(isTurtle1Mode() ? { turtleStateVersion: 1 } : {}),
       turtleRedoStack: cloneForMainGameStorage(turtleRedoStack, []),
       turtleGameOver: turtleGameOver,
       turtleWinner: turtleWinner,
@@ -4326,7 +4350,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     for (let index = 0; index < moves.length; index++) {
       const move = moves[index];
-      const appliedMove = game.move({
+      const appliedMove = game.move(isDuckGame() ? duckMoveInput(move) : {
         from: move.from,
         to: move.to,
         promotion: move.promotion || "q"
@@ -4343,7 +4367,33 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function restoreTurtleGameState(savedData) {
     const restoredHistory = Array.isArray(savedData.turtleMoveHistory) ? cloneForMainGameStorage(savedData.turtleMoveHistory, []) : [];
-    const targetFen = savedData.fen || (restoredHistory.length ? restoredHistory[restoredHistory.length - 1].fenAfter : null);
+    const restoredRedo = Array.isArray(savedData.turtleRedoStack) ? cloneForMainGameStorage(savedData.turtleRedoStack, []) : [];
+    let targetFen = savedData.fen || restoredHistory.at(-1)?.fenAfter;
+    if (!savedData.turtleStateVersion && targetFen) {
+      const future = restoredRedo.slice().reverse().flatMap(group => Array.isArray(group) ? group.slice().reverse() : [group]);
+      let previous = captureRules.parse(restoredHistory[0]?.fenBefore ?? future[0]?.fenBefore ?? targetFen);
+      function upgrade(move) {
+        const before = captureRules.parse(move.fenBefore);
+        previous = { ...previous, board: before.board, turn: before.turn };
+        const from = captureRules.squares.indexOf(move.from);
+        const to = captureRules.squares.indexOf(move.to);
+        const captured = before.board[to]?.toLowerCase();
+        const flags = move.piece === "p" && Math.abs(to - from) === 16 ? "b" : captured ? "c" : "n";
+        const enriched = { ...move, flags, ...(captured ? { captured, capturedSquare: move.to } : {}) };
+        const next = captureRules.advance(previous, enriched);
+        if (!next) return;
+        const after = captureRules.parse(move.fenAfter);
+        Object.assign(move, enriched, { fenBefore: captureRules.fen(previous) });
+        previous = { ...next, board: after.board, turn: after.turn, fullmove: after.fullmove };
+        move.fenAfter = captureRules.fen(previous);
+      }
+      restoredHistory.forEach(upgrade);
+      if (restoredHistory.length) {
+        const position = captureRules.parse(targetFen);
+        targetFen = captureRules.fen({ ...position, castling: previous.castling, ep: previous.ep, halfmove: previous.halfmove });
+      }
+      future.forEach(upgrade);
+    }
 
     game.reset();
     if (targetFen && !game.load(targetFen)) {
@@ -4351,7 +4401,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     turtleMoveHistory = restoredHistory;
-    turtleRedoStack = Array.isArray(savedData.turtleRedoStack) ? cloneForMainGameStorage(savedData.turtleRedoStack, []) : [];
+    turtleRedoStack = restoredRedo;
     return true;
   }
 
@@ -4384,7 +4434,7 @@ document.addEventListener("DOMContentLoaded", function () {
       clearLearningState();
 
       if (variant === "chess960" && !savedData.setup) throw new Error("Missing Chess960 setup");
-      game = variant ? extraRules.create(Chess, variant, savedData.setup) : new Chess();
+      game = variant ? extraRules.create(Chess, variant, savedData.setup ?? savedData.duckInitialFen) : new Chess();
       if (variant === "chess960" && savedData.setup.fen !== game.setup.fen) throw new Error("Mismatched Chess960 setup");
       currentMode = variant && savedData.mode === "bot" ? "bot" : normalizeSelectableMode(savedData.mode || "local");
       if (variant) selectExtraGame(variant, currentMode, savedData.playerColor);
@@ -4411,6 +4461,10 @@ document.addEventListener("DOMContentLoaded", function () {
 
       if (!restoredBoard || variant && game.fen() !== savedData.fen) {
         throw new Error("Could not restore saved board position.");
+      }
+      if (isDuckGame() && savedData.duckDraft && (currentMode !== "bot" || game.turn() === playerColor)) {
+        const draft = game.preview(savedData.duckDraft);
+        if (draft?.targets.length) duckDraft = draft;
       }
 
       redoStack = Array.isArray(savedData.redoStack) ? cloneForMainGameStorage(savedData.redoStack, []) : [];
@@ -4889,7 +4943,7 @@ document.addEventListener("DOMContentLoaded", function () {
       (mode === "bot" ? (variant === "chess960" ? "Bot" : extraText.extraBot[locale]) : getModeLabelForHistory(mode, locale));
   }
 
-  function getChess960HistoryClock() {
+  function getVariantHistoryClock() {
     const room = getOnlineRoomSnapshot();
     if (!room?.timeControl) return undefined;
     return { control: room.timeControl, whiteMs: room.whiteTimeMs, blackMs: room.blackTimeMs };
@@ -4904,14 +4958,20 @@ document.addEventListener("DOMContentLoaded", function () {
 
     const variant = game.variantId;
     const variantResult = variant ? { winner: winnerColor, state: reason === "unfinished" ? "ongoing" :
-      winnerColor ? "win" : "draw", reason } : null;
+      winnerColor ? "win" : "draw", reason: reason === "drawAgreement" ? "draw-agreement" : reason } : null;
     const modeLabel = locale => variant
       ? getExtraModeLabel(variant, currentMode, locale)
       : getModeLabelForHistory(currentMode, locale);
+    const notation = locale => {
+      const text = buildMoveHistoryTextForLocale(locale, history);
+      return isTurtle1Mode() ? captureRules.turtleRecord(text, history[0]?.fenBefore ?? game.fen()) :
+        extraRules.record(variant, text, variantResult, game.setup ?? game.initialFen?.());
+    };
 
     return {
       ...(variant ? { variant, lives: game.lives?.(), setup: game.setup } : {}),
-      ...(game.setup && isOnlineMode() ? { clock: getChess960HistoryClock() } : {}),
+      ...(isDuckGame() ? { initialFen: game.initialFen(), duck: game.duckSquare(), turns: history } : {}),
+      ...((game.setup || isDuckGame()) && isOnlineMode() ? { clock: getVariantHistoryClock() } : {}),
       id: (variant && getOnlineRoomSnapshot()?.roomId ? "room-" + getOnlineRoomSnapshot().roomId + "-" + getOnlineRoomSnapshot().gameNumber : null) ||
         mainGameHistoryId || (mainGameHistoryId = crypto.randomUUID()),
       savedAt: savedAt,
@@ -4928,8 +4988,8 @@ document.addEventListener("DOMContentLoaded", function () {
       moveCount: Math.ceil(history.length / 2),
       plyCount: history.length,
       notationLocale: notationLocale,
-      movesTextEn: extraRules.record(variant, buildMoveHistoryTextForLocale("EN", history), variantResult, game.setup),
-      movesTextVi: extraRules.record(variant, buildMoveHistoryTextForLocale("VI", history), variantResult, game.setup),
+      movesTextEn: notation("EN"),
+      movesTextVi: notation("VI"),
       finalFen: finalFen,
       turtleMoveHistory: isTurtle1Mode() ? cloneForMainGameStorage(turtleMoveHistory, []) : [],
       source: "main"
@@ -5318,7 +5378,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     dragGhostElement = document.createElement("div");
     dragGhostElement.className = "drag-ghost";
-    dragGhostElement.classList.add(draggedPiece.color === "w" ? "white-piece" : "black-piece");
+    if (draggedPiece.type !== "duck") dragGhostElement.classList.add(draggedPiece.color === "w" ? "white-piece" : "black-piece");
     setPieceContent(dragGhostElement, draggedPiece);
     if (game.variantId === "three-check" && draggedPiece.type === "k") {
       extraVisual.decorate(dragGhostElement, dragFromSquare, draggedPiece, game, extraMotion, extraLifeLabel);
@@ -5390,6 +5450,11 @@ document.addEventListener("DOMContentLoaded", function () {
     if (temporaryStatusMessage) {
       status.textContent = t(temporaryStatusMessage.key, temporaryStatusMessage.params);
       status.classList.add("warning");
+      return;
+    }
+    if (duckDraft && !isReplayMode) {
+      status.textContent = t("duckPlace");
+      status.classList.add(game.turn() === "w" ? "white-turn" : "black-turn");
       return;
     }
 
@@ -5931,11 +5996,7 @@ document.addEventListener("DOMContentLoaded", function () {
     rows.sort(function (a, b) {
       return (Number(a.ply) || 0) - (Number(b.ply) || 0);
     }).forEach(function (moveRow) {
-      const applied = commitMoveFromSource({
-        from: moveRow.from_square,
-        to: moveRow.to_square,
-        promotion: moveRow.promotion || "q"
-      }, MOVE_SOURCES.RESTORE, {
+      const applied = commitMoveFromSource(onlineRowMove(moveRow), MOVE_SOURCES.RESTORE, {
         skipPremove: true,
         skipBotSchedule: true,
         suppressSound: true
@@ -6690,6 +6751,19 @@ document.addEventListener("DOMContentLoaded", function () {
     return Boolean(game.variantId && currentMode === "bot");
   }
 
+  function isDuckGame() {
+    return game.variantId === "duck-chess";
+  }
+
+  function duckMoveInput(move) {
+    return { from: move.from, to: move.to, promotion: move.promotion, duck: move.captured === "k" ? undefined : move.duckAfter };
+  }
+
+  function onlineRowMove(row) {
+    return { from: row.from_square, to: row.to_square, promotion: isDuckGame() ? row.promotion : row.promotion || "q",
+      ...(isDuckGame() ? { duck: row.duck } : {}) };
+  }
+
   function isBotTurn() {
     const learningOver = isTurtle1Mode() && turtleGameOver;
     const turtle2Over = isTurtle2Mode() && turtle2PenaltyGameOver;
@@ -6810,7 +6884,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function shouldScheduleBotMove() {
-    if (chess960Preview) return false;
+    if (chess960Preview || duckDraft) return false;
     if (awaitingTurtleLastResistance && turtleLastResistanceState) {
       return !isReplayMode && turtleLastResistanceState.loserColor !== playerColor;
     }
@@ -7085,7 +7159,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function requestExtraBot() {
-    const workerUrl = new URL("variants/extra-check/bot-worker.js" + (game.setup ? "?v=chess960" : ""), document.baseURI);
+    const workerUrl = new URL("variants/extra-check/bot-worker.js" + (isDuckGame() ? "?v=duck" : game.setup ? "?v=chess960" : ""), document.baseURI);
     const position = game;
     const fen = game.fen();
     const failed = () => {
@@ -7104,9 +7178,15 @@ document.addEventListener("DOMContentLoaded", function () {
       worker.onmessage = ({ data }) => {
         if (worker !== extraBotWorker || token !== botThinkToken || game !== position || game.fen() !== fen) return;
         clearTimeout(extraBotTimeout);
-        if (!data.move || !isLegalBotMoveObject(data.move)) { failed(); return; }
+        const move = data.move;
+        if (isDuckGame()) {
+          const draft = game.preview(move);
+          if (!draft) { failed(); return; }
+          if (draft.move.captured === "k") delete move.duck;
+          else if (!draft.targets.includes(move.duck)) { failed(); return; }
+        } else if (!move || !isLegalBotMoveObject(move)) { failed(); return; }
         isBotThinking = false;
-        if (commitMoveFromSource(data.move, MOVE_SOURCES.BOT)) {
+        if (commitMoveFromSource(move, MOVE_SOURCES.BOT)) {
           const origin = dragFromSquare && game.get(dragFromSquare);
           if (!origin || origin.color !== playerColor || game.status().state !== "ongoing") cancelActiveDrag(false);
           renderBoard();
@@ -7114,7 +7194,7 @@ document.addEventListener("DOMContentLoaded", function () {
       };
       extraBotTimeout = setTimeout(failed, 8000);
       const mobile = matchMedia("(pointer: coarse)").matches;
-      worker.postMessage({ variant: game.variantId, initialFen: game.setup?.fen, moves: game.history({ verbose: true }),
+      worker.postMessage({ variant: game.variantId, initialFen: game.setup?.fen ?? game.initialFen?.(), moves: game.history({ verbose: true }),
         time: mobile ? 700 : 1300, hash: mobile ? 12 : 24 });
       updateStatus();
     } catch {
@@ -7206,7 +7286,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function buildReplayGameToPly(ply) {
-    const nextReplayGame = game.variantId ? extraRules.create(Chess, game.variantId, game.setup) : new Chess();
+    const nextReplayGame = game.variantId ? extraRules.create(Chess, game.variantId, game.setup ?? game.initialFen?.()) : new Chess();
     const sourceHistory = getReplaySourceHistory();
     const safePly = Math.max(0, Math.min(ply, sourceHistory.length));
 
@@ -7218,7 +7298,7 @@ document.addEventListener("DOMContentLoaded", function () {
     for (let index = 0; index < safePly; index++) {
       const move = sourceHistory[index];
 
-      const appliedMove = nextReplayGame.move({
+      const appliedMove = nextReplayGame.move(isDuckGame() ? duckMoveInput(move) : {
         from: move.from,
         to: move.to,
         promotion: move.promotion || "q"
@@ -7233,7 +7313,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function getDisplayGame() {
-    return chess960Preview || (isReplayMode && replayGame ? replayGame : game);
+    return chess960Preview || (isReplayMode && replayGame ? replayGame : duckDraft?.view ?? game);
   }
 
   function getReplayMoveLabel(ply) {
@@ -7371,138 +7451,15 @@ document.addEventListener("DOMContentLoaded", function () {
     return findKingSquare(color);
   }
 
-  function addTurtleMove(moves, from, to, promotion) {
-    const movingPiece = game.get(from);
-    const targetPiece = game.get(to);
-
-    if (!movingPiece || targetPiece && targetPiece.color === movingPiece.color) {
-      return;
-    }
-
-    moves.push({
-      from: from,
-      to: to,
-      piece: movingPiece.type,
-      color: movingPiece.color,
-      captured: targetPiece ? targetPiece.type : undefined,
-      capturedColor: targetPiece ? targetPiece.color : undefined,
-      promotion: promotion
-    });
-  }
-
   function getTurtlePseudoMovesFrom(from) {
     const piece = game.get(from);
-
-    if (!piece) {
-      return [];
-    }
-
-    const moves = [];
-    const coords = coordsFromSquare(from);
-    const direction = piece.color === "w" ? 1 : -1;
-
-    if (piece.type === "p") {
-      const oneRank = coords.rank + direction;
-      const startRank = piece.color === "w" ? 2 : 7;
-      const promotionRank = piece.color === "w" ? 8 : 1;
-
-      if (isInsideBoard(coords.file, oneRank)) {
-        const oneSquare = squareFromCoords(coords.file, oneRank);
-
-        if (!game.get(oneSquare)) {
-          addTurtleMove(moves, from, oneSquare, oneRank === promotionRank ? "q" : undefined);
-
-          const twoRank = coords.rank + direction * 2;
-          const twoSquare = squareFromCoords(coords.file, twoRank);
-
-          if (coords.rank === startRank && isInsideBoard(coords.file, twoRank) && !game.get(twoSquare)) {
-            addTurtleMove(moves, from, twoSquare);
-          }
-        }
-      }
-
-      [-1, 1].forEach(function (fileOffset) {
-        const targetFile = coords.file + fileOffset;
-        const targetRank = coords.rank + direction;
-
-        if (!isInsideBoard(targetFile, targetRank)) {
-          return;
-        }
-
-        const targetSquare = squareFromCoords(targetFile, targetRank);
-        const targetPiece = game.get(targetSquare);
-
-        if (targetPiece && targetPiece.color !== piece.color) {
-          addTurtleMove(moves, from, targetSquare, targetRank === promotionRank ? "q" : undefined);
-        }
-      });
-
-      return moves;
-    }
-
-    const leaperOffsets = {
-      n: [[1, 2], [2, 1], [2, -1], [1, -2], [-1, -2], [-2, -1], [-2, 1], [-1, 2]],
-      k: [[1, 1], [1, 0], [1, -1], [0, 1], [0, -1], [-1, 1], [-1, 0], [-1, -1]]
-    };
-
-    if (leaperOffsets[piece.type]) {
-      leaperOffsets[piece.type].forEach(function (offset) {
-        const file = coords.file + offset[0];
-        const rank = coords.rank + offset[1];
-
-        if (isInsideBoard(file, rank)) {
-          addTurtleMove(moves, from, squareFromCoords(file, rank));
-        }
-      });
-
-      return moves;
-    }
-
-    const sliderOffsets = {
-      b: [[1, 1], [1, -1], [-1, 1], [-1, -1]],
-      r: [[1, 0], [-1, 0], [0, 1], [0, -1]],
-      q: [[1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]]
-    };
-
-    sliderOffsets[piece.type].forEach(function (offset) {
-      let file = coords.file + offset[0];
-      let rank = coords.rank + offset[1];
-
-      while (isInsideBoard(file, rank)) {
-        const targetSquare = squareFromCoords(file, rank);
-        const targetPiece = game.get(targetSquare);
-
-        if (targetPiece && targetPiece.color === piece.color) {
-          break;
-        }
-
-        addTurtleMove(moves, from, targetSquare);
-
-        if (targetPiece) {
-          break;
-        }
-
-        file += offset[0];
-        rank += offset[1];
-      }
-    });
-
-    return moves;
+    return piece ? captureRules.moves(captureRules.parse(game.fen()), { from, color: piece.color }) : [];
   }
 
   function getAllTurtlePseudoMoves(color) {
-    const moves = [];
-    const rows = game.board();
-
-    rows.forEach(function (row, rowIndex) {
-      row.forEach(function (piece, colIndex) {
-        if (piece && piece.color === color) {
-          moves.push.apply(moves, getTurtlePseudoMovesFrom(boardArraySquare(rowIndex, colIndex)));
-        }
-      });
-    });
-
-    return moves;
+    return captureRules.moves(captureRules.parse(game.fen()), { color })
+      .filter(move => !move.promotion || move.promotion === "q")
+      .sort((a, b) => Number(b.from[1]) - Number(a.from[1]) || a.from[0].localeCompare(b.from[0]));
   }
 
   function getTurtle1KingCaptureAttackerColor() {
@@ -7699,37 +7656,21 @@ document.addEventListener("DOMContentLoaded", function () {
     return Math.max(Math.abs(leftCoords.file - rightCoords.file), Math.abs(leftCoords.rank - rightCoords.rank));
   }
 
-  function turtle1PseudoMoveAllowsKingCaptureAfter(move, state) {
-    if (!move || !state) {
-      return false;
-    }
-
-    const movingPiece = game.get(move.from);
-    const capturedPiece = game.get(move.to);
-    const promotion = move.promotion || (movingPiece && movingPiece.type);
-
-    if (!movingPiece) {
-      return false;
-    }
-
-    game.remove(move.from);
-    if (capturedPiece) {
-      game.remove(move.to);
-    }
-    game.put({ type: promotion, color: movingPiece.color }, move.to);
-
-    let canCapture = false;
+  function simulateTurtleMove(move, callback) {
+    const current = game;
+    const next = captureRules.advance(captureRules.parse(current.fen()), move);
+    if (!next) return null;
     try {
-      canCapture = getTurtle1KingCaptureCandidates(state.winnerColor, state.loserColor).length > 0;
+      game = new Chess(captureRules.fen(next));
+      return callback(current.get(move.from), move.captured ? current.get(move.capturedSquare || move.to) : null);
     } finally {
-      game.remove(move.to);
-      if (capturedPiece) {
-        game.put(capturedPiece, move.to);
-      }
-      game.put(movingPiece, move.from);
+      game = current;
     }
+  }
 
-    return canCapture;
+  function turtle1PseudoMoveAllowsKingCaptureAfter(move, state) {
+    return Boolean(move && state && simulateTurtleMove(move,
+      () => getTurtle1KingCaptureCandidates(state.winnerColor, state.loserColor).length > 0));
   }
 
   function getTurtle1LastResistancePseudoMoves(state) {
@@ -7818,12 +7759,14 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   window.Turtle1BotContext = {
-    game: game,
+    get game() { return game; },
     pieceValues: pieceValues,
     oppositeColor: oppositeColor,
     getKingSquare: getKingSquare,
     getTurtlePseudoMovesFrom: getTurtlePseudoMovesFrom,
     getAllTurtlePseudoMoves: getAllTurtlePseudoMoves,
+    simulateMove: simulateTurtleMove,
+    isAttacked: (square, color) => captureRules.attacked(captureRules.parse(game.fen()), square, color),
     getLastBotMove: function () {
       return lastBotMove;
     }
@@ -8251,6 +8194,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function resetInteractionState() {
     stopExtraBot();
+    duckDraft = null;
     clearExtraCheckEffects();
     gameOverReviewDismissed = false;
     savedCurrentGameHistoryId = null;
@@ -9103,7 +9047,7 @@ document.addEventListener("DOMContentLoaded", function () {
   function canQueueOnlinePremove(room) {
     const snapshot = room || getOnlineRoomSnapshot();
 
-    return Boolean(isOnlineMode() &&
+    return Boolean(isOnlineMode() && !isDuckGame() &&
       snapshot &&
       snapshot.backend === "supabase" &&
       snapshot.positionVerified &&
@@ -9940,68 +9884,7 @@ document.addEventListener("DOMContentLoaded", function () {
     return true;
   }
 
-  function getTurtleSanDisambiguation(move, fenBefore) {
-    if (!move || move.piece === "p" || move.piece === "k" || !fenBefore) {
-      return "";
-    }
 
-    const currentFen = game.fen();
-    let ambiguousMoves = [];
-
-    try {
-      game.load(fenBefore);
-      ambiguousMoves = getAllTurtlePseudoMoves(move.color).filter(function (candidate) {
-        return candidate.from !== move.from &&
-          candidate.to === move.to &&
-          candidate.piece === move.piece &&
-          candidate.color === move.color;
-      });
-    } finally {
-      game.load(currentFen);
-    }
-
-    if (!ambiguousMoves.length) {
-      return "";
-    }
-
-    const sameFile = ambiguousMoves.some(function (candidate) {
-      return candidate.from[0] === move.from[0];
-    });
-    const sameRank = ambiguousMoves.some(function (candidate) {
-      return candidate.from[1] === move.from[1];
-    });
-
-    if (sameFile && sameRank) {
-      return move.from;
-    }
-
-    if (sameFile) {
-      return move.from[1];
-    }
-
-    return move.from[0];
-  }
-
-  function buildTurtleSan(move, capturedPiece, fenBefore) {
-    const pieceLetter = {
-      p: "",
-      n: "N",
-      b: "B",
-      r: "R",
-      q: "Q",
-      k: "K"
-    }[move.piece] || "";
-    const captureText = capturedPiece ? "x" : "";
-    const pawnFile = move.piece === "p" && capturedPiece ? move.from[0] : "";
-    const disambiguation = getTurtleSanDisambiguation(move, fenBefore);
-    const promotionText = move.promotion ? "=" + move.promotion.toUpperCase() : "";
-
-    if (capturedPiece && capturedPiece.type === "k") {
-      return pieceLetter + pawnFile + disambiguation + "xK";
-    }
-
-    return pieceLetter + pawnFile + disambiguation + captureText + move.to + promotionText;
-  }
 
   function makeTurtleMove(moveData, options) {
     const settings = options || {};
@@ -10021,54 +9904,33 @@ document.addEventListener("DOMContentLoaded", function () {
 
     const pendingKingCaptureInfo = getTurtle1PendingKingCaptureInfo();
     const forcedKingCaptureMove = pendingKingCaptureInfo.pending ? pendingKingCaptureInfo.candidates.find(function (move) {
-      return move.from === moveData.from && move.to === moveData.to;
+      return move.from === moveData.from && move.to === moveData.to && (!moveData.promotion || move.promotion === moveData.promotion || move.forcedKingCapture);
     }) : null;
     const legalMove = forcedKingCaptureMove || getTurtlePseudoMovesFrom(moveData.from).find(function (move) {
-      return move.to === moveData.to;
+      return move.color === game.turn() && move.to === moveData.to && (!moveData.promotion || move.promotion === moveData.promotion);
     });
 
     if (!legalMove) {
       return false;
     }
 
-    const movingPiece = game.get(moveData.from);
-    const capturedPiece = game.get(moveData.to);
     const fenBefore = game.fen();
-    const nextColor = oppositeColor(movingPiece.color);
-    const promotion = moveData.promotion || legalMove.promotion;
-
-    game.remove(moveData.from);
-    if (capturedPiece) {
-      game.remove(moveData.to);
+    const position = captureRules.parse(fenBefore);
+    const promotes = isPromotionMove(legalMove.from, legalMove.to);
+    if (promotes && !moveData.promotion && moveSource === MOVE_SOURCES.LOCAL_HUMAN) {
+      showPromotionPicker(legalMove.from, legalMove.to, promotionOptions);
+      return false;
     }
-    game.put({ type: promotion || movingPiece.type, color: movingPiece.color }, moveData.to);
-
-    const parts = game.fen().split(" ");
-    parts[1] = nextColor;
-    parts[3] = "-";
-    parts[4] = "0";
-
-    if (movingPiece.color === "b") {
-      parts[5] = String(Number(parts[5]) + 1);
-    }
-
-    game.load(parts.join(" "));
+    if (moveData.promotion && (!promotes || !captureRules.promotions.includes(moveData.promotion))) return false;
+    const promotion = promotes ? moveData.promotion || legalMove.promotion || "q" : undefined;
+    const move = { ...legalMove, promotion, flags: legalMove.flags || (promotion ? "cp" : "c") };
+    const next = captureRules.advance(position, move);
+    if (!next || !game.load(captureRules.fen(next))) return false;
 
     const historyItem = {
-      from: moveData.from,
-      to: moveData.to,
-      piece: movingPiece.type,
-      color: movingPiece.color,
-      captured: capturedPiece ? capturedPiece.type : undefined,
-      promotion: promotion,
+      ...move,
       isLastResistance: Boolean(settings.isLastResistance),
-      san: buildTurtleSan({
-        from: moveData.from,
-        to: moveData.to,
-        piece: movingPiece.type,
-        color: movingPiece.color,
-        promotion: promotion
-      }, capturedPiece, fenBefore),
+      san: captureRules.san(position, move, true),
       fenBefore: fenBefore,
       fenAfter: game.fen()
     };
@@ -10085,16 +9947,16 @@ document.addEventListener("DOMContentLoaded", function () {
     clearSelection();
     clearPremove();
     if (!settings.suppressSound) {
-      playMoveSound(capturedPiece && capturedPiece.type === "k" ? "check" : capturedPiece ? "capture" : "move");
+      playMoveSound(move.captured === "k" ? "check" : move.captured ? "capture" : "move");
     }
 
-    if (capturedPiece && capturedPiece.type === "k") {
+    if (move.captured === "k") {
       clearTurtle1KingCaptureFlow();
-      endByKingCapture(movingPiece.color);
+      endByKingCapture(move.color);
     } else if (settings.isLastResistance) {
       const state = turtleLastResistanceState || {
-        loserColor: movingPiece.color,
-        winnerColor: nextColor
+        loserColor: move.color,
+        winnerColor: next.turn
       };
       enterTurtle1KingCaptureState(state.winnerColor, state.loserColor);
       const captureInfo = getTurtle1PendingKingCaptureInfo();
@@ -10263,6 +10125,20 @@ document.addEventListener("DOMContentLoaded", function () {
       moveSource !== MOVE_SOURCES.SYSTEM;
   }
 
+  function placeDuck(square) {
+    if (!duckDraft?.targets.includes(square)) return false;
+    return makeMove({ ...duckDraft.move, duck: square });
+  }
+
+  function cancelDuckDraft() {
+    if (!duckDraft || isReplayMode || onlineMoveSubmitLocked) return false;
+    duckDraft = null;
+    cancelActiveDrag(false);
+    renderBoard();
+    scheduleSaveMainGameSession();
+    return true;
+  }
+
   function makeMove(moveData, options) {
     if (twinKingsActive || chess960Preview) return false;
     if (DEBUG_CLICK_TO_MOVE) {
@@ -10294,9 +10170,26 @@ document.addEventListener("DOMContentLoaded", function () {
       return false;
     }
 
+    const duck = isDuckGame();
+    const humanDuck = duck && moveSource === MOVE_SOURCES.LOCAL_HUMAN;
+    if (humanDuck && duckDraft && moveData.duck === undefined) return false;
     if (!moveData.promotion && isPromotionMove(moveData.from, moveData.to)) {
+      if (duck && !game.moves({ square: moveData.from }).some(move => move.to === moveData.to)) return false;
       showPromotionPicker(moveData.from, moveData.to, promotionOptions);
       return false;
+    }
+
+    if (humanDuck) {
+      const draft = game.preview(moveData);
+      if (!draft) return false;
+      if (draft.move.captured !== "k" && moveData.duck === undefined) {
+        duckDraft = draft;
+        clearSelection();
+        clearTemporaryStatus();
+        scheduleSaveMainGameSession();
+        return true;
+      }
+      if (draft.move.captured !== "k" && !draft.targets.includes(moveData.duck)) return false;
     }
 
     const onlineRoom = isOnlineMode() && getOnlineRoomSnapshot();
@@ -10308,13 +10201,13 @@ document.addEventListener("DOMContentLoaded", function () {
       clearSelection();
       clearOnlinePremove();
       hidePromotionPicker();
-      notifyOnlineMoveCommitted(candidate, { source: moveSource });
+      notifyOnlineMoveCommitted(duck ? { ...candidate, duck: moveData.duck } : candidate, { source: moveSource });
       renderBoard();
       updateOnlineBackendPanel();
       return true; // Board and PGN change only when the canonical server response arrives.
     }
 
-    const move = game.move({
+    const move = game.move(duck ? moveData : {
       from: moveData.from,
       to: moveData.to,
       promotion: moveData.promotion || "q"
@@ -10332,6 +10225,7 @@ document.addEventListener("DOMContentLoaded", function () {
       return false;
     }
 
+    if (duck) duckDraft = null;
     const hit = game.lastHit?.();
     const liveCheck = hit && (moveSource === MOVE_SOURCES.LOCAL_HUMAN ||
       moveSource === MOVE_SOURCES.BOT || moveSource === MOVE_SOURCES.REMOTE_OPPONENT);
@@ -10418,6 +10312,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function undoMove() {
     if (chess960Preview) return;
+    if (cancelDuckDraft()) return;
     if (isExtraBotMode()) {
       clearPremove();
       cancelActiveDrag(false);
@@ -10561,7 +10456,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function redoMove() {
-    if (chess960Preview) return;
+    if (chess960Preview || duckDraft) return;
     if (isExtraBotMode()) {
       clearPremove();
       cancelActiveDrag(false);
@@ -10633,7 +10528,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     if (Array.isArray(redoItem)) {
       redoItem.slice().reverse().forEach(function (move) {
-        commitMoveFromSource({
+        commitMoveFromSource(isDuckGame() ? duckMoveInput(move) : {
           from: move.from,
           to: move.to,
           promotion: move.promotion
@@ -10648,7 +10543,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     const move = redoItem;
 
-    commitMoveFromSource({
+    commitMoveFromSource(isDuckGame() ? duckMoveInput(move) : {
       from: move.from,
       to: move.to,
       promotion: move.promotion
@@ -11037,10 +10932,11 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function buildMoveHistoryCopyText() {
     const text = buildMoveHistoryTextForLocale(getCurrentNotationLocale());
+    if (isTurtle1Mode()) return captureRules.turtleRecord(text, turtleMoveHistory[0]?.fenBefore ?? game.fen());
     const info = isOnlineMode() && getOnlineGameOverInfoFromRoom(getOnlineRoomSnapshot());
     const result = info ? { winner: getWinnerColorFromGameOverInfo(info), state: info.winner ? "win" : "draw",
-      reason: info.reasonKey } : game.status?.();
-    return extraRules.record(game.variantId, text, result, game.setup);
+      reason: info.reasonKey === "drawAgreement" ? "draw-agreement" : info.reasonKey } : game.status?.();
+    return extraRules.record(game.variantId, text, result, game.setup ?? game.initialFen?.());
   }
 
   function copyMoveHistoryToClipboard() {
@@ -11196,6 +11092,7 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
     const displayGame = getDisplayGame();
+    const placement = isReplayMode ? null : duckDraft;
 
     board.innerHTML = "";
     renderCoordinates();
@@ -11214,6 +11111,29 @@ document.addEventListener("DOMContentLoaded", function () {
         if (piece) {
           setPieceContent(square, piece);
           square.classList.add(piece.color === "w" ? "white-piece" : "black-piece");
+        } else if (displayGame.duckSquare?.() === name) {
+          setPieceContent(square, { type: "duck", color: "neutral" });
+        }
+
+        if (placement?.targets.includes(name)) {
+          square.classList.add("duck-placement-target");
+          square.tabIndex = placement.targets[0] === name ? 0 : -1;
+          square.setAttribute("role", "button");
+          square.setAttribute("aria-label", t("duckPlaceSquare", { square: name }));
+          square.addEventListener("keydown", event => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              if (placeDuck(name)) renderBoard();
+            } else if (event.key.startsWith("Arrow")) {
+              event.preventDefault();
+              const next = placement.targets.indexOf(name) + (event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1);
+              const target = placement.targets.at(next % placement.targets.length);
+              square.tabIndex = -1;
+              const button = getSquareElement(target);
+              button.tabIndex = 0;
+              button.focus();
+            }
+          });
         }
 
         if (displayGame.variantId) {
@@ -11258,7 +11178,7 @@ document.addEventListener("DOMContentLoaded", function () {
           if (DEBUG_CLICK_TO_MOVE) {
             console.log("[ClickMove] square click", name);
           }
-          clearAnnotations();
+          if (!placement) clearAnnotations();
           handleSquareClick(name);
         });
 
@@ -11271,7 +11191,7 @@ document.addEventListener("DOMContentLoaded", function () {
     updateMaterialAdvantage();
     renderMoveHistory();
     updateReplayBanner();
-    if (isExtraBotMode() && isDragging && dragGhostElement) hideOriginPiece();
+    if ((isExtraBotMode() || isDuckGame()) && isDragging && dragGhostElement) hideOriginPiece();
 
     if (!isReplayMode && !chess960Preview) {
       resolveTurtle1CheckmateWithoutKingCaptureFallback();
@@ -11292,6 +11212,10 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     if (isReplayMode || chess960Preview) {
+      return;
+    }
+    if (duckDraft) {
+      if (placeDuck(square)) renderBoard();
       return;
     }
 
@@ -11352,7 +11276,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     if (isBotTurn() && !turtle1HumanKingCaptureTurn) {
-      if (!isExtraBotMode()) return;
+      if (!isExtraBotMode() || isDuckGame()) return;
       if (isPremoveSquare(square) || square === premoveSource) clearPremove();
       else if (piece?.color === playerColor && !isChess960RookTarget(premoveSource, square)) {
         clearPremove();
@@ -11506,12 +11430,14 @@ document.addEventListener("DOMContentLoaded", function () {
     if (targetSquare) {
       const turtle1KingCaptureInfo = getTurtle1PendingKingCaptureInfo();
       const turtle1HumanKingCaptureTurn = turtle1KingCaptureInfo.pending && turtle1KingCaptureInfo.attackerColor === playerColor;
-      if (draggedPiece.color === game.turn() || turtle1HumanKingCaptureTurn && draggedPiece.color === turtle1KingCaptureInfo.attackerColor) {
+      if (draggedPiece.type === "duck") {
+        placeDuck(targetSquare);
+      } else if (draggedPiece.color === game.turn() || turtle1HumanKingCaptureTurn && draggedPiece.color === turtle1KingCaptureInfo.attackerColor) {
         makeMove({
           from: dragFromSquare,
           to: targetSquare
         });
-      } else if (isExtraBotMode() && isBotTurn() && draggedPiece.color === playerColor) {
+      } else if (isExtraBotMode() && !isDuckGame() && isBotTurn() && draggedPiece.color === playerColor) {
         setPremove(dragFromSquare, targetSquare);
       } else if (isOnlineMode() && canQueueOnlinePremoveFrom(dragFromSquare)) {
         setOnlinePremove(dragFromSquare, targetSquare);
@@ -11528,7 +11454,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function cancelExtraDragForRightClick(event) {
-    if (event.button !== 2 || !isExtraBotMode() || !hasActiveDrag()) return;
+    if (event.button !== 2 || !(isExtraBotMode() || isDuckGame()) || !hasActiveDrag()) return;
     event.preventDefault();
     rightClickCanceledDrag = cancelActiveDrag();
     suppressNextClick = true;
@@ -11562,7 +11488,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   board.addEventListener("pointerdown", function (event) {
     if (chess960Preview) return;
-    if (isExtraBotMode()) {
+    if (isExtraBotMode() || isDuckGame()) {
       if (event.button === 0) suppressNextClick = false;
       if (event.button === 2 && !hasActiveDrag()) rightClickCanceledDrag = false;
     }
@@ -11596,7 +11522,7 @@ document.addEventListener("DOMContentLoaded", function () {
         }
         event.preventDefault();
         rightClickCanceledDrag = cancelActiveDrag();
-        if (isExtraBotMode()) suppressNextClick = true;
+        if (isExtraBotMode() || isDuckGame()) suppressNextClick = true;
         annotations.cancel();
         return;
       }
@@ -11628,9 +11554,10 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
-    clearAnnotations();
+    if (duckDraft && square !== game.duckSquare() || isDuckGame() && isBotTurn()) return;
+    if (!duckDraft) clearAnnotations();
 
-    const piece = game.get(square);
+    const piece = duckDraft ? { type: "duck", color: "neutral" } : game.get(square);
 
     if (!piece) {
       if (!isExtraBotMode() || !isBotTurn()) clearPremove();
@@ -11638,7 +11565,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     if ((getCurrentMode() === "bot" || isTurtle1Mode() || isTurtle2Mode() || isTurtle3Mode() || isBee1Mode() || isBee2Mode() || isBee3Mode()) &&
-      piece.color !== playerColor &&
+      piece.type !== "duck" && piece.color !== playerColor &&
       !(turtle1HumanKingCaptureTurn && piece.color === turtle1KingCaptureInfo.attackerColor)) {
       return;
     }
@@ -11784,6 +11711,7 @@ document.addEventListener("DOMContentLoaded", function () {
       closeGameHistoryModal();
       closeSettingsPopover();
       hidePromotionPicker();
+      if (cancelDuckDraft()) return;
       cancelActiveDrag();
       clearPremove();
       clearOnlinePremove();
@@ -11808,6 +11736,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   undoButton.addEventListener("click", function () {
     if (chess960Preview) return;
+    if (cancelDuckDraft()) return;
     if (twinKingsActive) {
       twinKingsUi.undo();
       return;
@@ -12261,6 +12190,6 @@ document.addEventListener("DOMContentLoaded", function () {
       reportVariant("load");
     }
   }
-  window.addEventListener("pagehide", () => { if (game.variantId && !isOnlineMode()) saveMainGameSession(); });
+  window.addEventListener("pagehide", () => { if ((game.variantId || isTurtle1Mode()) && !isOnlineMode()) saveMainGameSession(); });
   restoreWithOnline();
 });
