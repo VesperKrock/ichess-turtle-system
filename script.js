@@ -54,7 +54,8 @@ document.addEventListener("DOMContentLoaded", function () {
   const duckAudio = window.IChessDuckAudio.create({
     board,
     base: new URL("assets/sounds/duck/", document.baseURI),
-    setAngry: active => board.classList.toggle("duck-angry", active)
+    setAngry: active => board.classList.toggle("duck-angry", active),
+    onAngryEnd: showDuckReminder
   });
   const boardArea = document.querySelector(".board-area");
   const status = document.getElementById("status");
@@ -274,6 +275,7 @@ document.addEventListener("DOMContentLoaded", function () {
   let suppressNextClick = false;
   let temporaryStatusMessage = null;
   let temporaryStatusTimer = null;
+  let duckReminderTimer = null;
   let pendingPromotion = null;
   let redoStack = [];
   let notationLocale = "EN";
@@ -1442,6 +1444,7 @@ document.addEventListener("DOMContentLoaded", function () {
     chess960SetupFailed: { vi: "Chưa đổi được thế xuất phát. Hãy thử lại.", en: "Could not change the starting position. Please try again." },
     duckPiece: { vi: "Vịt", en: "Duck" },
     duckPlace: { vi: "Hãy đặt Vịt", en: "Place the duck" },
+    duckReminder: { vi: "Thôi đừng chọc bạn Vịt nữa, tập trung đánh cờ đi! 🦆", en: "Stop teasing the duck and focus on your game! 🦆" },
     duckPlaceSquare: { vi: "Đặt Vịt ở {square}", en: "Place the duck on {square}" },
     "capture-king": { vi: "Đã bắt Vua!", en: "King captured!" },
     fowling: { vi: "Thắng vì hết nước đi (fowling).", en: "Win by fowling: no piece move available." }
@@ -5428,6 +5431,31 @@ document.addEventListener("DOMContentLoaded", function () {
     return true;
   }
 
+  function canShowDuckReminder(backendStatusKey) {
+    if (!isDuckGame() || isReplayMode || isBotThinking || duckDraft || pendingPromotion ||
+        backendStatusKey || temporaryStatusMessage || game.status().state !== "ongoing") return false;
+    if (!isOnlineMode()) return true;
+    const room = getOnlineRoomSnapshot();
+    return room?.status === "active" && room.gameStarted && room.localSide &&
+      !onlineMoveSubmitLocked && !room.syncRequired && !room.moveSubmitPending &&
+      !getOnlineClockTimeoutSide(room);
+  }
+
+  function clearDuckReminder() {
+    clearTimeout(duckReminderTimer);
+    duckReminderTimer = null;
+  }
+
+  function showDuckReminder() {
+    if (!canShowDuckReminder(getOnlineBackendStatusKey())) return;
+    clearDuckReminder();
+    duckReminderTimer = setTimeout(() => {
+      clearDuckReminder();
+      updateStatus();
+    }, 3500);
+    updateStatus();
+  }
+
   function updateStatus() {
     if (chess960Preview) {
       status.className = "neutral";
@@ -5441,6 +5469,14 @@ document.addEventListener("DOMContentLoaded", function () {
     status.className = "";
 
     const backendStatusKey = getOnlineBackendStatusKey();
+    if (duckReminderTimer !== null) {
+      if (canShowDuckReminder(backendStatusKey)) {
+        status.textContent = t("duckReminder");
+        status.classList.add("neutral");
+        return;
+      }
+      clearDuckReminder();
+    }
     if (backendStatusKey) {
       status.textContent = t(backendStatusKey);
       status.classList.add("warning");
@@ -8205,7 +8241,10 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function resetInteractionState({ preserveDuckAudio = false } = {}) {
     stopExtraBot();
-    if (!preserveDuckAudio) duckAudio.reset();
+    if (!preserveDuckAudio) {
+      duckAudio.reset();
+      clearDuckReminder();
+    }
     duckDraft = null;
     clearExtraCheckEffects();
     gameOverReviewDismissed = false;
@@ -11700,7 +11739,13 @@ document.addEventListener("DOMContentLoaded", function () {
     cancelActiveDrag();
   });
 
-  window.addEventListener("pagehide", duckAudio.stop);
+  window.addEventListener("pagehide", () => {
+    duckAudio.stop();
+    if (duckReminderTimer !== null) {
+      clearDuckReminder();
+      updateStatus();
+    }
+  });
 
   document.addEventListener("visibilitychange", function () {
     if (document.hidden) {
@@ -11824,6 +11869,10 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!soundEnabled) {
       extraCheckSound.stop();
       duckAudio.stop();
+      if (duckReminderTimer !== null) {
+        clearDuckReminder();
+        updateStatus();
+      }
     }
     else if (game.variantId === "three-check") extraCheckSound.unlock();
     updateIconControls();

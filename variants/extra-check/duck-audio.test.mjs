@@ -5,7 +5,7 @@ import duckAudio from "./duck-audio.js";
 const special = "donald-duck-angry.mp3";
 
 function fixture() {
-  const clips = [], values = [], mood = [];
+  const clips = [], values = [], mood = [], reminders = [];
   let draws = 0;
   class Audio extends EventTarget {
     constructor(url) {
@@ -21,7 +21,7 @@ function fixture() {
     end() { this.dispatchEvent(new Event("ended")); }
   }
   const controller = duckAudio.create({ base: "https://example.invalid/audio/", createAudio: url => new Audio(url),
-    random: () => { draws++; return values.shift() ?? 0; }, setAngry: value => mood.push(value) });
+    random: () => { draws++; return values.shift() ?? 0; }, setAngry: value => mood.push(value), onAngryEnd: () => reminders.push(mood.at(-1)) });
   async function start(...random) {
     values.push(...random);
     controller.play();
@@ -30,7 +30,7 @@ function fixture() {
     await Promise.resolve();
     return clip;
   }
-  return { controller, start, clips, mood, draws: () => draws };
+  return { controller, start, clips, mood, reminders, draws: () => draws };
 }
 
 test("seven sounds are sampled without repeats or an angry clip before click ten", async () => {
@@ -158,4 +158,24 @@ test("failed audio does not advance the probability ramp", async () => {
   await Promise.resolve();
   assert.equal(controller.count(), 9);
   assert.notEqual((await start(.05, 0)).file, special);
+});
+
+test("only natural completion of a started angry clip requests a reminder after clearing the mood", async () => {
+  for (const finish of ["ended", "error", "abort", "stop", "reset", "rejection"]) {
+    const { controller, start, clips, mood, reminders } = fixture();
+    await missUntil(start, 10);
+    if (finish === "rejection") {
+      controller.play();
+      clips.at(-1).reject(Error("blocked playback"));
+      await Promise.resolve();
+    } else {
+      const clip = await start(0);
+      assert.deepEqual(mood, [true]);
+      if (finish === "stop" || finish === "reset") controller[finish]();
+      else clip.dispatchEvent(new Event(finish));
+    }
+    clips.at(-1).end();
+    assert.deepEqual(mood, finish === "rejection" ? [] : [true, false]);
+    assert.deepEqual(reminders, finish === "ended" ? [false] : []);
+  }
 });

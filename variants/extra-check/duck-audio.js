@@ -2,17 +2,18 @@
   "use strict";
 
   const volumes = {
-    "discord-quack-sound-effect.mp3": 0.98,
+    "discord-quack-sound-effect.mp3": 1,
     "quack-reverb.mp3": 0.64,
-    "censor-beep-duck-bird_V2wv2eV.mp3": 0.34,
+    "censor-beep-duck-bird_V2wv2eV.mp3": 1,
     "sms-squeez.mp3": 0.19,
     "duck-toy-sound.mp3": 0.49,
     "duck-sound-meme.mp3": 0.17
   };
   const normal = Object.keys(volumes);
+  const revised = new Set(["discord-quack-sound-effect.mp3", "quack-reverb.mp3", "censor-beep-duck-bird_V2wv2eV.mp3"]);
   const angry = "donald-duck-angry.mp3";
 
-  function installPressFeedback(board) {
+  function installPressFeedback(board, isAngry) {
     const view = board.ownerDocument.defaultView;
     const reducedMotion = view.matchMedia("(prefers-reduced-motion: reduce)");
     let press = null;
@@ -32,7 +33,7 @@
     }
 
     board.addEventListener("pointerdown", event => {
-      if (event.button !== 0 || !event.isPrimary || reducedMotion.matches) return;
+      if (event.button !== 0 || !event.isPrimary || reducedMotion.matches || isAngry()) return;
       const piece = event.target.closest?.(".square")?.querySelector(".duck-piece");
       if (!piece) return;
       reset();
@@ -44,7 +45,7 @@
     }, { capture: true, passive: true });
     view.addEventListener("pointerup", event => {
       if (press?.id !== event.pointerId) return;
-      const bounce = !moved(event) && !reducedMotion.matches;
+      const bounce = !moved(event) && !reducedMotion.matches && !isAngry();
       const { piece } = press;
       clearPress();
       if (bounce && piece.isConnected) piece.classList.add("duck-releasing");
@@ -60,10 +61,10 @@
     return reset;
   }
 
-  function create({ base, board, setAngry = () => {}, random = Math.random,
-      createAudio = url => new Audio(url) } = {}) {
-    const resetFeedback = board && installPressFeedback(board);
+  function create({ base, board, setAngry = () => {}, onAngryEnd = () => {},
+      random = Math.random, createAudio = url => new Audio(url) } = {}) {
     let active = null;
+    const resetFeedback = board && installPressFeedback(board, () => active?.angryStarted);
     let last = null;
     let count = 0;
     let misses = 0;
@@ -75,7 +76,7 @@
       clip.audio.removeEventListener("ended", clip.ended);
       clip.audio.removeEventListener("error", clip.failed);
       clip.audio.removeEventListener("abort", clip.failed);
-      if (clip.file === angry) setAngry(false);
+      if (clip.angryStarted) setAngry(false);
       if (abort) {
         clip.audio.pause();
         clip.audio.removeAttribute("src");
@@ -92,12 +93,23 @@
         choices[Math.floor(random() * choices.length)];
       let audio;
       try {
-        audio = createAudio(new URL(file, base).href);
+        const url = new URL(file, base);
+        if (revised.has(file)) url.searchParams.set("v", "r2");
+        audio = createAudio(url.href);
       } catch {
         return;
       }
       audio.volume = file === angry ? 0.18 : volumes[file];
-      const clip = { file, audio, ended: () => release(clip), failed: () => release(clip, true) };
+      const clip = {
+        audio,
+        angryStarted: false,
+        ended() {
+          if (active !== clip) return;
+          release(clip);
+          if (clip.angryStarted) onAngryEnd();
+        },
+        failed: () => release(clip, true)
+      };
       active = clip;
       audio.addEventListener("ended", clip.ended);
       audio.addEventListener("error", clip.failed);
@@ -110,6 +122,8 @@
           if (file === angry) {
             hasBeenAngry = true;
             misses = 0;
+            clip.angryStarted = true;
+            resetFeedback?.();
             setAngry(true);
           } else if (eligible) {
             misses++;

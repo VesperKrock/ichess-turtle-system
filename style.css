@@ -1828,6 +1828,19 @@ body.twin-kings-active #premoveButton {
   .square .duck-piece.duck-releasing {
     animation: duck-release 190ms ease-out;
   }
+
+  #board.duck-angry .square .duck-piece {
+    animation: duck-angry-shake 350ms ease-in-out infinite;
+  }
+}
+
+@keyframes duck-angry-shake {
+  0%, 100% { transform: translateX(0) rotate(0); }
+  16% { transform: translateX(-3px) rotate(-5deg); }
+  34% { transform: translateX(4px) rotate(5deg); }
+  52% { transform: translateX(-4px) rotate(-4deg); }
+  70% { transform: translateX(3px) rotate(4deg); }
+  85% { transform: translateX(-2px) rotate(-2deg); }
 }
 
 @keyframes duck-release {

@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { serveDuckReview } from "./duck-preview.mjs";
+import duckRules from "./duck.js";
 
 const { chromium, devices } = await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : "playwright");
 const production = process.env.ICHESS_DUCK_AUDIO_LIVE_QA === "1";
@@ -17,16 +18,34 @@ const duck = (page, name) => board(page, name).locator(".duck-piece");
 const ply = (page, n) => page.waitForFunction(n => document.querySelectorAll("#moveHistory [data-ply]").length === n, n);
 const heard = page => page.evaluate(() => qaClips.map(clip => clip.name));
 const draw = (page, values) => page.evaluate(values => qaRandom.push(...values), values);
+const played = (page, count) => page.waitForFunction(count => qaAudioCount() === count, count);
 const ended = page => page.evaluate(() => qaClips.at(-1).player.dispatchEvent(new Event("ended")));
 const modal = page => page.locator("#onlineRoomModal");
 const errors = [];
+const special = "donald-duck-angry.mp3";
+const message = /Thôi đừng chọc bạn Vịt nữa, tập trung đánh cờ đi! 🦆|Stop teasing the duck and focus on your game! 🦆/;
+const status = page => page.locator("#status");
+const reminder = page => status(page).filter({ hasText: message });
+const shake = (page, square) => duck(page, square).evaluate(piece => getComputedStyle(piece).animationName);
 
-async function open(options = {}) {
+async function open({ realNormal = false, mockAngry = false, ...options } = {}) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...options });
-  await context.addInitScript(() => {
+  await context.addInitScript(({ realNormal, mockAngry, special }) => {
     const random = Math.random;
     window.qaRandom = [];
-    Math.random = () => qaRandom.length ? qaRandom.shift() : random();
+    let duckModule;
+    Object.defineProperty(window, "IChessDuckAudio", {
+      get: () => duckModule,
+      set(api) {
+        duckModule = {
+          create(options) {
+            const controller = api.create({ ...options, random: () => qaRandom.length ? qaRandom.shift() : random() });
+            window.qaAudioCount = controller.count;
+            return controller;
+          }
+        };
+      }
+    });
     window.qaClips = [];
     window.qaBounces = 0;
     document.addEventListener("animationstart", event => {
@@ -35,18 +54,18 @@ async function open(options = {}) {
     const NativeAudio = Audio;
     window.Audio = function (url) {
       if (!String(url).includes("/sounds/duck/")) return new NativeAudio(url);
-      const name = String(url).split("/").at(-1);
-      const real = name === "donald-duck-angry.mp3";
+      const name = new URL(url).pathname.split("/").at(-1);
+      const real = name === special ? !mockAngry : realNormal;
       const player = real ? new NativeAudio(url) : Object.assign(new EventTarget(), {
         paused: true, play() { this.paused = false; return Promise.resolve(); },
         pause() { this.paused = true; }, removeAttribute() {}, load() {}
       });
       const trace = { name, player, real, ended: false };
-      player.addEventListener("ended", () => { trace.ended = true; });
+      player.addEventListener("ended", event => { trace.ended = true; trace.naturalEnd = event.isTrusted; });
       qaClips.push(trace);
       return player;
     };
-  });
+  }, { realNormal, mockAngry, special });
   const page = await context.newPage();
   page.setDefaultTimeout(14000);
   page.on("pageerror", error => errors.push(error.message));
@@ -59,28 +78,60 @@ async function choose(page, mode) {
   await page.selectOption("#variantSelect", "duck-chess");
   await page.selectOption("#twinKingsModeSelect", mode);
   await page.click("#applySettingsButton");
+  await page.waitForFunction(() => /Cờ Vịt|Duck Chess/i.test(document.querySelector("#appTitle")?.textContent));
 }
 
 async function move(page, from, to, duck, action = "click") {
   await board(page, from)[action]();
   await board(page, to)[action]();
-  if (duck) await board(page, duck)[action]();
+  if (duck) {
+    await page.locator(`#board [data-square="${duck}"].duck-placement-target`).waitFor();
+    await board(page, duck)[action]();
+  }
+}
+
+async function triggerAngry(page, square, action = "click", alreadyPlayed = 0) {
+  for (let count = alreadyPlayed; count < 9; count++) {
+    await draw(page, [0]);
+    await board(page, square)[action]();
+    await played(page, count + 1);
+    await ended(page);
+  }
+  await draw(page, [0]);
+  await board(page, square)[action]();
+  await played(page, 10);
+  await page.locator("#board.duck-angry").waitFor();
+  assert.equal((await heard(page)).at(-1), special);
+}
+
+async function loadDuckPosition(page) {
+  const game = duckRules.create();
+  assert.ok(game.move({ from: "e2", to: "e4", duck: "d5" }));
+  await page.evaluate(({ fen, history, duckInitialFen }) => {
+    localStorage.setItem("ichessVariants.active-8x8.v1", "duck-chess");
+    localStorage.setItem("ichessVariants.duck-chess.session.v1", JSON.stringify({
+      variant: "duck-chess", version: 1, fen, history, duckInitialFen, playerColor: "w", mode: "local", soundEnabled: true
+    }));
+  }, { fen: game.fen(), history: game.history({ verbose: true }), duckInitialFen: game.initialFen() });
+  await page.reload();
+  await ply(page, 1);
+  await duck(page, "d5").waitFor();
+  await status(page).filter({ hasText: /Đã khôi phục|Restored saved game/ }).waitFor({ state: "hidden" });
 }
 
 async function testTouch(device, reducedMotion = "no-preference") {
-  const { context, page } = await open({ ...devices[device], reducedMotion });
-  await choose(page, "local");
-  await move(page, "e2", "e4", "d5", "tap");
+  const { context, page } = await open({ ...devices[device], reducedMotion, mockAngry: true });
+  await loadDuckPosition(page);
   const cell = board(page, "d5");
   await cell.scrollIntoViewIfNeeded();
   const box = await cell.boundingBox();
-  const client = await context.newCDPSession(page);
-  const point = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
-  await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+  const pointer = { pointerType: "touch", pointerId: 87, isPrimary: true, button: 0,
+    clientX: Math.round(box.x + box.width / 2), clientY: Math.round(box.y + box.height / 2) };
+  await cell.dispatchEvent("pointerdown", pointer);
   if (reducedMotion === "no-preference") await page.locator(".duck-pressed").waitFor();
   else assert.equal(await page.locator(".duck-pressed").count(), 0);
   assert.deepEqual(await cell.boundingBox(), box);
-  await client.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+  await cell.dispatchEvent("pointercancel", pointer);
   assert.equal(await page.locator(".duck-pressed,.duck-releasing").count(), 0);
   assert.deepEqual(await heard(page), []);
   await cell.tap();
@@ -92,9 +143,90 @@ async function testTouch(device, reducedMotion = "no-preference") {
     assert.equal(await page.locator(".duck-releasing").count(), 0);
     assert.equal(await page.evaluate(() => qaBounces), 0);
   }
+  await played(page, 1);
+  await ended(page);
+  await triggerAngry(page, "d5", "tap", 1);
+  assert.equal(await shake(page, "d5"), reducedMotion === "reduce" ? "none" : "duck-angry-shake");
+  assert.notEqual(await duck(page, "d5").evaluate(piece => getComputedStyle(piece).filter), "none");
+  const bounces = await page.evaluate(() => qaBounces);
+  await cell.dispatchEvent("pointerdown", pointer);
+  assert.equal(await page.locator(".duck-pressed,.duck-releasing").count(), 0);
+  await cell.dispatchEvent("pointerup", pointer);
+  await cell.tap();
+  assert.equal(await page.evaluate(() => qaBounces), bounces);
+  assert.deepEqual(await cell.boundingBox(), box);
+  assert.equal((await heard(page)).length, 10);
+  await ended(page);
+  await reminder(page).waitFor();
+  assert.equal(await shake(page, "d5"), "none");
   await ply(page, 1);
+  await page.reload();
+  await ply(page, 1);
+  assert.equal(await reminder(page).count(), 0);
+  assert.deepEqual(await heard(page), []);
   await context.close();
-  console.log(`PASS ${device} Chromium touch emulation, cancel, one tap, unchanged hitbox, motion ${reducedMotion}`);
+  console.log(`PASS ${device} Chromium touch emulation, dispatched pointercancel, real tap, unchanged hitbox, motion ${reducedMotion}`);
+}
+
+async function testRealNormalMedia(device) {
+  const { context, page } = await open({ ...(device && devices[device]), realNormal: true });
+  await loadDuckPosition(page);
+  const clips = [
+    ["discord-quack-sound-effect.mp3", 0, 1.08, 1.13, 1],
+    ["quack-reverb.mp3", 0, 0.99, 1.03, 0.64],
+    ["censor-beep-duck-bird_V2wv2eV.mp3", 0.25, 0.28, 0.34, 1]
+  ];
+  const action = device ? "tap" : "click";
+  const result = [];
+  for (const [index, [file, random, min, max, volume]] of clips.entries()) {
+    await draw(page, [random]);
+    await board(page, "d5")[action]();
+    await played(page, index + 1);
+    await page.waitForFunction(() => qaClips.at(-1).naturalEnd === true);
+    const values = await page.evaluate(() => {
+      const { player, name } = qaClips.at(-1);
+      return { file: name, seconds: player.duration, playedTo: player.currentTime, volume: player.volume,
+        versioned: new URL(player.currentSrc).searchParams.get("v") === "r2" };
+    });
+    assert.equal(values.file, file);
+    assert.ok(values.seconds >= min && values.seconds <= max);
+    assert.ok(values.playedTo >= values.seconds - .02);
+    assert.equal(values.volume, volume);
+    assert.equal(values.versioned, true);
+    result.push(values);
+  }
+  assert.equal((await heard(page)).length, 3);
+  await context.close();
+  console.log(JSON.stringify({ nativePlayback: device || "desktop", clips: result }));
+}
+
+async function testThemesAndMode() {
+  const { context, page } = await open({ mockAngry: true });
+  await loadDuckPosition(page);
+  await triggerAngry(page, "d5");
+  await page.click("#settingsPopoverButton");
+  await page.click("#boardThemeButton");
+  const colors = new Set();
+  for (const theme of ["classic", "iChessRed", "ocean", "forest", "rose", "darkWood"]) {
+    await page.selectOption("#boardThemeSelect", theme);
+    await page.waitForFunction(theme => localStorage.getItem("ichessBoardTheme") === theme, theme);
+    assert.equal(await shake(page, "d5"), "duck-angry-shake");
+    assert.notEqual(await duck(page, "d5").evaluate(piece => getComputedStyle(piece).filter), "none");
+    colors.add(await board(page, "d5").evaluate(cell => getComputedStyle(cell).backgroundColor));
+  }
+  assert.equal(colors.size, 6);
+  await page.click("#settingsPopoverButton");
+  await page.selectOption("#chessTypeSelect", "standard");
+  await page.selectOption("#modeSelect", "local");
+  await page.click("#applySettingsButton");
+  await page.locator("#board.duck-angry").waitFor({ state: "hidden" });
+  assert.equal(await page.evaluate(() => qaClips.at(-1).player.paused), true);
+  assert.equal(await page.evaluate(() => qaAudioCount()), 0);
+  await ended(page);
+  assert.equal(await reminder(page).count(), 0);
+  await ply(page, 0);
+  await context.close();
+  console.log("PASS six board themes keep shake and color, then switch to Standard stops and resets Duck Audio");
 }
 
 try {
@@ -120,27 +252,30 @@ try {
   await choose(page, "local");
   await move(page, "e2", "e4", "d5");
   await ply(page, 1);
-  for (let index = 0; index < 9; index++) {
-    await draw(page, [0]);
-    await board(page, "d5").click();
-    await ended(page);
-  }
-  await draw(page, [0]);
-  await board(page, "d5").click();
-  await page.locator("#board.duck-angry").waitFor();
-  assert.equal((await heard(page)).at(-1), "donald-duck-angry.mp3");
+  await triggerAngry(page, "d5");
   const before = await board(page, "d5").boundingBox();
   await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
   await page.mouse.down();
-  await page.locator("#board.duck-angry .duck-pressed").waitFor();
-  assert.notEqual(await duck(page, "d5").evaluate(piece => getComputedStyle(piece).transform), "none");
+  assert.equal(await page.locator(".duck-pressed,.duck-releasing").count(), 0);
+  assert.equal(await shake(page, "d5"), "duck-angry-shake");
+  const transforms = await duck(page, "d5").evaluate(async piece => {
+    const results = [];
+    for (let i = 0; i < 3; i++) {
+      await new Promise(resolve => setTimeout(resolve, 65));
+      const matrix = new DOMMatrix(getComputedStyle(piece).transform);
+      if (Math.abs(Math.hypot(matrix.a, matrix.b) - 1) > 0.001) throw Error("Angry effect scales artwork");
+      results.push(matrix.e);
+    }
+    return results;
+  });
+  assert.equal(new Set(transforms).size, 3);
   assert.deepEqual(await board(page, "d5").boundingBox(), before);
-  await page.screenshot({ path: resolve(output, "duck-rubber-press.png"), animations: "allow" });
   const bounces = await page.evaluate(() => qaBounces);
   await page.mouse.up();
-  await page.waitForFunction(bounces => qaBounces > bounces, bounces);
-  await page.locator(".duck-releasing").waitFor({ state: "hidden" });
   await board(page, "d5").click({ clickCount: 4 });
+  assert.equal(await page.locator(".duck-pressed,.duck-releasing").count(), 0);
+  assert.equal(await page.evaluate(() => qaBounces), bounces);
+  assert.equal(await reminder(page).count(), 0);
   await ply(page, 1);
   await page.screenshot({ path: resolve(output, "duck-angry-desktop.png") });
   assert.equal((await heard(page)).length, 10);
@@ -153,13 +288,35 @@ try {
   await page.mouse.up();
   await ply(page, 2);
   assert.equal((await heard(page)).length, 10);
-  await page.waitForFunction(() => qaClips.at(-1).ended, null, { timeout: 13000 });
+  await played(page, 10);
+  assert.equal(await shake(page, "g6"), "duck-angry-shake");
+  await page.waitForFunction(() => qaClips.at(-1).player.currentTime > 8.5, null, { timeout: 11000 });
+  assert.equal(await shake(page, "g6"), "duck-angry-shake");
+  assert.equal(await reminder(page).count(), 0);
+  await page.waitForFunction(() => qaClips.at(-1).ended, null, { timeout: 3000 });
+  await reminder(page).waitFor();
+  await page.screenshot({ path: resolve(output, "duck-reminder-desktop.png") });
   assert.equal(await page.locator("#board.duck-angry").count(), 0);
   const duration = await page.evaluate(() => qaClips.at(-1).player.duration);
-  assert.ok(duration > 9 && duration < 10);
+  assert.equal(await page.evaluate(() => qaClips.at(-1).naturalEnd), true);
+  assert.ok(duration > 9.27 && duration < 9.36);
+  assert.equal(await shake(page, "g6"), "none");
+  assert.match(await status(page).textContent(), /Thôi đừng chọc/);
+  await page.click("#settingsPopoverButton");
+  await page.click("#languageButton");
+  await page.click("#settingsPopoverButton");
+  assert.match(await status(page).textContent(), /Stop teasing the duck/);
   await draw(page, [0]);
   await board(page, "g6").click();
-  assert.notEqual((await heard(page)).at(-1), "donald-duck-angry.mp3");
+  await played(page, 11);
+  await page.waitForFunction(bounces => qaBounces > bounces, bounces);
+  assert.notEqual((await heard(page)).at(-1), special);
+  const regularBounces = await page.evaluate(() => qaBounces);
+  await board(page, "g6").click();
+  await page.waitForFunction(bounces => qaBounces > bounces, regularBounces);
+  await played(page, 11);
+  await reminder(page).waitFor({ state: "hidden", timeout: 4000 });
+  assert.match(await status(page).textContent(), /white.*move/i);
   await page.click("#settingsPopoverButton");
   await page.click("#soundButton");
   await page.click("#settingsPopoverButton");
@@ -174,6 +331,10 @@ try {
   await testTouch("Pixel 7");
   await testTouch("iPhone 13");
   await testTouch("iPhone 13", "reduce");
+  await testRealNormalMedia();
+  await testRealNormalMedia("Pixel 7");
+  await testRealNormalMedia("iPhone 13");
+  await testThemesAndMode();
 
   const mobile = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await choose(mobile.page, "bot");
@@ -184,7 +345,7 @@ try {
   await mobile.context.close();
   console.log("PASS mobile tap, no synthetic duplicate, and real Duck Bot continues while the clip is active");
 
-  const host = await open();
+  const host = await open({ mockAngry: true });
   const guest = await open();
   await choose(host.page, "online");
   await host.page.click("#onlineCreateRoomButton");
@@ -206,14 +367,7 @@ try {
   host.page.on("request", request => {
     if (request.url().endsWith(onlinePath) && request.method() === "POST" && request.postDataJSON()?.op === "action") mutations.push(request.postDataJSON().kind);
   });
-  for (let index = 0; index < 9; index++) {
-    await draw(host.page, [0]);
-    await board(host.page, "d5").click();
-    await ended(host.page);
-  }
-  await draw(host.page, [0]);
-  await board(host.page, "d5").click();
-  await host.page.locator("#board.duck-angry").waitFor();
+  await triggerAngry(host.page, "d5");
   await board(host.page, "d5").click();
   assert.equal((await heard(host.page)).length, 10);
   assert.deepEqual(await heard(guest.page), []);
@@ -221,10 +375,35 @@ try {
   assert.deepEqual(mutations, []);
   await ply(host.page, 1);
   await ply(guest.page, 1);
+  await ended(host.page);
+  await reminder(host.page).waitFor();
+  assert.equal(await reminder(guest.page).count(), 0);
+  assert.deepEqual(mutations, []);
+  const disconnect = url => url.pathname === onlinePath;
+  const fail = route => route.abort();
+  await host.page.route(disconnect, fail);
+  await status(host.page).filter({ hasText: /Mất kết nối Online|Online connection lost/ }).waitFor();
+  assert.equal(await reminder(host.page).count(), 0);
+  await host.page.unroute(disconnect, fail);
+  await status(host.page).filter({ hasText: /Mất kết nối Online|Online connection lost/ }).waitFor({ state: "hidden" });
+  assert.equal(await reminder(host.page).count(), 0);
+  await draw(host.page, [0]);
+  await board(host.page, "d5").click();
+  await played(host.page, 11);
+  await ended(host.page);
+  await draw(host.page, [0]);
+  await board(host.page, "d5").click();
+  await played(host.page, 12);
+  await host.page.locator("#board.duck-angry").waitFor();
   await guest.page.click("#onlineResignButton");
   await guest.page.click("#onlineResignButton");
   await host.page.locator("#duckAudioSummary").waitFor();
-  assert.match(await host.page.locator("#duckAudioSummary").textContent(), /10 lần|10 times/);
+  assert.equal(await reminder(host.page).count(), 0);
+  assert.equal(await reminder(guest.page).count(), 0);
+  await ended(host.page);
+  assert.equal(await reminder(host.page).count(), 0);
+  assert.match(await status(host.page).textContent(), /Trắng thắng|White wins/i);
+  assert.match(await host.page.locator("#duckAudioSummary").textContent(), /12 lần|12 times/);
   assert.equal(await guest.page.locator("#duckAudioSummary").isVisible(), false);
   const record = await host.page.evaluate(() => JSON.parse(localStorage.getItem("ichessGameHistory.v1")).find(item => item.variant === "duck-chess"));
   assert.match(record.movesTextEn, /e4@d5/);
