@@ -97,7 +97,7 @@ export function onlineService(store, { allocate = randomCode, allowAdmission = t
         return ok({ snapshot: snapshot(saved.state, vacancy, saved.now) });
       }
 
-      if (progress(state, now)) {
+      if (progress(state, now, rules)) {
         const changed = await store.cas(input.code, state.revision++, state);
         if (!changed) continue;
         if (input.op === "action") return fail("stale", 409, snapshot(changed.state, side, changed.now));

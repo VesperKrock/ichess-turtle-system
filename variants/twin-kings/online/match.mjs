@@ -42,7 +42,7 @@ function finish(state, result, estimate, now) {
   resolve(state, result.reason);
 }
 
-export function progress(state, now) {
+export function progress(state, now, rules = twinRules) {
   let changed = false;
   if (state.phase === "lobby" && state.startAt !== null && now >= state.startAt) {
     state.phase = "playing";
@@ -53,7 +53,11 @@ export function progress(state, now) {
   if (state.phase === "playing") {
     const estimate = clockAt(state.control, state.clockState, now);
     if (estimate.flagged) {
-      finish(state, { state: "win", winner: OTHER[estimate.side], reason: "timeout" }, estimate, now);
+      const winner = OTHER[estimate.side];
+      const outcome = rules.cannotWinOnTime?.(state.engine, winner)
+        ? { state: "draw", winner: null, reason: "timeout-insufficient" }
+        : { state: "win", winner, reason: "timeout" };
+      finish(state, outcome, estimate, now);
       return true;
     }
   }

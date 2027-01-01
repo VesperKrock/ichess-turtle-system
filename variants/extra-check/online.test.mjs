@@ -1,16 +1,12 @@
 ﻿import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { pathToFileURL } from "node:url";
 import { Chess } from "../../chess.js";
 import rules from "./rules.js";
 import { variantOnlineService, version } from "./online/service.mjs";
 import { chess960 } from "./chess960.mjs";
 import duck from "./duck.js";
 import { onlineService } from "../twin-kings/online/service.mjs";
-
-const module = process.env.ICHESS_PGLITE_MODULE;
-const { PGlite } = await import(module ? pathToFileURL(module).href : "@electric-sql/pglite");
+import { createQaPostgres } from "./online/postgres-qa.mjs";
 export const sequences = {
   "three-check": ["e2e4", "d7d5", "f1b5", "c7c6", "b5c6", "b8d7", "c6d7"],
   "king-of-the-hill": ["e2e4", "a7a6", "e1e2", "a6a5", "e2e3", "a5a4", "e3d4"]
@@ -21,33 +17,10 @@ const other = "c".repeat(64);
 const moveArgs = path => ({ kind: "move", from: path.slice(0, 2), to: path.slice(2) });
 const protocol = (variantId, params) => ({ variantId, rulesVersion: version, ...params });
 
-async function harness() {
-  const db = new PGlite();
-  await db.exec("create role anon; create role authenticated; create role service_role bypassrls;");
-  await db.exec(await readFile(new URL("../../supabase/migrations/20261229160000_extra_8x8_online.sql", import.meta.url), "utf8"));
-  await db.exec(await readFile(new URL("../../supabase/migrations/20261230131851_chess960_extra_8x8.sql", import.meta.url), "utf8"));
-  await db.exec(await readFile(new URL("../../supabase/migrations/20261231032141_duck_chess_extra_8x8.sql", import.meta.url), "utf8"));
+async function harness({ withAtomic = false } = {}) {
   let now = 1_000_000;
   let nextCode = 769450;
-
-  const as = (role, sql, params = []) => db.transaction(async tx => {
-    await tx.exec("set local role " + role);
-    return (await tx.query(sql, params)).rows;
-  });
-  async function rpc(name, args) {
-    const parameters = args.map((_, i) => "$" + (i + 1)).join(",");
-    const [{ data }] = await as("service_role", "select public.extra8_" + name + "(" + parameters + ") as data", args);
-    return data && typeof data === "object" ? { ...data, now } : data;
-  }
-
-  const store = {
-    read: code => rpc("room_read", [code]),
-    owner: digest => rpc("room_owner", [digest]),
-    create: (code, digest, state) => rpc("room_create", [code, digest, JSON.stringify(state)]),
-    cas: (code, rev, state) => rpc("room_cas", [code, rev, JSON.stringify(state)]),
-    admit: scope => rpc("admit", [scope]),
-    legacyExists: code => code === "769451"
-  };
+  const { db, store, as } = await createQaPostgres({ withAtomic, clock: () => now, legacyExists: code => code === "769451" });
   const service = variantOnlineService(store, { allocate: () => String(++nextCode) });
   const handle = async (variant, params, credential) => (await service(protocol(variant, params), credential)).body;
   return { db, handle, as, store, advance: ms => { now += ms; } };
@@ -221,6 +194,59 @@ test("Duck Online ends on king capture before a placement and rebuilds the same 
     assert.equal(result.snapshot.engine.moves.at(-1).san, "Qxe8");
     assert.deepEqual(rules.fromState(Chess, "duck-chess", result.snapshot.engine).status(), result.snapshot.result);
     assert.deepEqual((await h.handle("duck-chess", { op: "snapshot", code }, black)).snapshot.result, result.snapshot.result);
+  } finally { await h.db.close(); }
+});
+
+test("Atomic Online derives blast and result from legal moves in a single PostgreSQL commit", async () => {
+  const h = await harness({ withAtomic: true });
+  try {
+    const variant = "atomic";
+    const { act, code, refresh } = await open(h, variant, { type: "increment", baseMinutes: 1, incrementSeconds: 2, delaySeconds: 0 });
+    assert.equal((await act(white, { ...moveArgs("e1e4"), winner: "w" })).reason, "illegal-move");
+    const game = rules.create(Chess, variant);
+    for (const [index, path] of ["g1f3", "a7a6", "f3e5", "a6a5"].entries()) {
+      const args = moveArgs(path);
+      h.advance(200);
+      assert.ok(game.makeMove(args));
+      assert.equal((await act(index % 2 ? black : white, args)).ok, true);
+      assert.equal(refresh().engine.fen, game.fen());
+    }
+    const previous = refresh();
+    h.advance(350);
+    const input = moveArgs("e5f7");
+    assert.ok(game.makeMove(input));
+    const resolved = await act(white, { ...input, winner: "b", explosion: { removed: [] }, fen: previous.engine.fen });
+    assert.equal(resolved.ok, true);
+    const { state } = await h.store.read(code);
+    assert.equal(state.revision, previous.revision + 1);
+    assert.equal(state.phase, "finished");
+    assert.equal(state.clockState.side, null);
+    assert.equal(state.clockState.balance.w, previous.clockState.balance.w - 350 + 2000);
+    assert.deepEqual(state.result, { state: "win", winner: "w", reason: "king-explosion" });
+    assert.deepEqual(state.engine, JSON.parse(JSON.stringify(game.exportState())));
+    assert.equal(state.engine.moves.at(-1).explosion.center, "f7");
+    assert.ok(state.engine.moves.at(-1).explosion.removed.some(man => man.square === "e8" && man.type === "k"));
+    assert.deepEqual((await h.handle(variant, { op: "snapshot", code }, black)).snapshot.engine, state.engine);
+    assert.equal((await h.handle(variant, resolved.request, white)).duplicate, true);
+    assert.equal((await h.store.read(code)).state.revision, state.revision);
+    assert.equal((await act(white, { kind: "rematch", swap: false })).ok, true);
+    assert.equal((await act(black, { kind: "accept", offerId: refresh().offer.id })).ok, true);
+    assert.equal(refresh().engine.moves.length, 0);
+    assert.equal(refresh().gameNumber, 2);
+  } finally { await h.db.close(); }
+});
+
+test("the Atomic Edge admission flag excludes new Atomic rooms and preserves existing seats", async () => {
+  const h = await harness({ withAtomic: true });
+  try {
+    const variant = "atomic";
+    const { code } = await open(h, variant);
+    const pause = variantOnlineService(h.store, { allowAtomicAdmission: false });
+    const create = { op: "create", seat: "w", preset: "custom", custom: { type: "none" } };
+    assert.equal((await pause(protocol(variant, create), other)).body.reason, "admission-paused");
+    assert.equal((await pause(protocol(variant, { op: "snapshot", code }), white)).body.ok, true);
+    const legacy = await h.handle("duck-chess", { ...create, name: "Legacy Duck" }, other);
+    assert.equal(legacy.snapshot.engine.variantId, "duck-chess");
   } finally { await h.db.close(); }
 });
 

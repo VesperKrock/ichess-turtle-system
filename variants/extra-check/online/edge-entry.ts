@@ -14,6 +14,7 @@ if (!url || !serverKey || !origins.length || typeof browserKey !== "string" ||
 const allowAdmission = (Deno.env.get("EXTRA_8X8_ACCEPT_NEW_ROOMS") ?? (defaultOrigin ? "true" : "false")) === "true";
 const allowChess960Admission = (Deno.env.get("EXTRA_8X8_ACCEPT_CHESS960_ROOMS") ?? "true") === "true";
 const allowDuckAdmission = Deno.env.get("EXTRA_8X8_ACCEPT_DUCK_ROOMS") === "true";
+const allowAtomicAdmission = Deno.env.get("EXTRA_8X8_ACCEPT_ATOMIC_ROOMS") === "true";
 const handle = variantOnlineService(supabaseStore(url, serverKey, browserKey, "extra8"),
-  { allowAdmission, allowChess960Admission, allowDuckAdmission });
+  { allowAdmission, allowChess960Admission, allowDuckAdmission, allowAtomicAdmission });
 Deno.serve(onlineHTTP(handle, new Set(origins), browserKey));

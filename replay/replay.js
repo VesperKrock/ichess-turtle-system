@@ -536,7 +536,7 @@
       state.outputLocale = saved.outputLocale === "VI" ? "VI" : "EN";
       state.extraVariant = saved.variant === turtleRecord || extraRules.isVariant(saved.variant) ? saved.variant : null;
       state.extraSetup = state.extraVariant === "chess960" ? extraRules.chess960().fromText(saved.inputText) :
-        [turtleRecord, "duck-chess"].includes(state.extraVariant) ? recordFen(saved.inputText) : null;
+        [turtleRecord, "duck-chess", "atomic"].includes(state.extraVariant) ? recordFen(saved.inputText) : null;
       state.extraResult = state.extraVariant ? saved.variantResult : null;
       state.parsedMoves = moves;
       state.currentPlyIndex = Math.max(0, Math.min(Number(saved.currentPlyIndex) || 0, moves.length));
@@ -1187,7 +1187,7 @@
     const selectedLocale = locale === "AUTO" ? detectNotationLocale(inputText) : locale;
     const variant = isTurtleRecord(inputText) ? turtleRecord : extraRules.variantFromText(inputText);
     const setup = variant === "chess960" ? extraRules.chess960().fromText(inputText) :
-      [turtleRecord, "duck-chess"].includes(variant) ? recordFen(inputText) : null;
+      [turtleRecord, "duck-chess", "atomic"].includes(variant) ? recordFen(inputText) : null;
     const game = createReplayGame(variant, setup);
     const tokens = tokenizeMoveText(inputText);
     const commentLines = extractRoundTripCommentLines(inputText);
@@ -1828,6 +1828,8 @@
           "third-check": twinText("Ba lần chiếu", "Third check"),
           "hill-win": twinText("Chiếm ngọn đồi", "Reached the hill"),
           "capture-king": twinText("Bắt Vua", "King captured"),
+          "king-explosion": twinText("Vua bị nổ", "King exploded"),
+          "timeout-insufficient": twinText("Hết giờ, không đủ quân để thắng", "Time expired with insufficient material"),
           fowling: twinText("Thắng vì hết nước đi", "Win by fowling"),
           checkmate: twinText("Chiếu bí", "Checkmate"),
           stalemate: twinText("Hết nước đi", "Stalemate"),

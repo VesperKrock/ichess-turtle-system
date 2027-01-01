@@ -7,7 +7,7 @@ const root = fileURLToPath(new URL("../../../",import.meta.url));
 const MOUNT = "/ichess-turtle-system/";
 const types = { ".html":"text/html; charset=utf-8", ".js":"text/javascript; charset=utf-8",
   ".mjs":"text/javascript; charset=utf-8", ".css":"text/css; charset=utf-8",
-  ".wasm":"application/wasm", ".png":"image/png", ".svg":"image/svg+xml", ".mp3":"audio/mpeg" };
+  ".wasm":"application/wasm", ".png":"image/png", ".svg":"image/svg+xml", ".mp3":"audio/mpeg", ".wav":"audio/wav" };
 const rootFiles = new Set(["index.html","script.js","style.css","background.css","board-annotations.js","chess.js",
   "online-firebase.js","online-supabase.js","supabase-config.public.js","supabase-config.js"]);
 

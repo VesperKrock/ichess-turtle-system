@@ -57,6 +57,8 @@ document.addEventListener("DOMContentLoaded", function () {
     setAngry: active => board.classList.toggle("duck-angry", active),
     onAngryEnd: showDuckReminder
   });
+  const atomicEffects = window.IChessAtomicEffects.create(board, setPieceContent);
+  let atomicVictory = null;
   const boardArea = document.querySelector(".board-area");
   const status = document.getElementById("status");
   const appTitle = document.getElementById("appTitle");
@@ -430,6 +432,10 @@ document.addEventListener("DOMContentLoaded", function () {
     move: "assets/sounds/move.mp3",
     capture: "assets/sounds/capture.mp3",
     confirmation: "assets/sounds/confirmation.mp3"
+  };
+  const ATOMIC_SOUND_ASSETS = {
+    atomicBlast: "assets/sounds/atomic/blast.wav",
+    atomicKingBlast: "assets/sounds/atomic/king-blast.wav"
   };
   const gameSoundPlayers = {};
 
@@ -1447,6 +1453,8 @@ document.addEventListener("DOMContentLoaded", function () {
     duckReminder: { vi: "Thôi đừng chọc bạn Vịt nữa, tập trung đánh cờ đi! 🦆", en: "Stop teasing the duck and focus on your game! 🦆" },
     duckPlaceSquare: { vi: "Đặt Vịt ở {square}", en: "Place the duck on {square}" },
     "capture-king": { vi: "Đã bắt Vua!", en: "King captured!" },
+    "king-explosion": { vi: "Vua đã bị nổ!", en: "The king exploded!" },
+    "timeout-insufficient": { vi: "Hết giờ, đối thủ không đủ quân để thắng", en: "Time expired, opponent cannot win with the remaining material" },
     fowling: { vi: "Thắng vì hết nước đi (fowling).", en: "Win by fowling: no piece move available." }
   };
 
@@ -4236,6 +4244,7 @@ document.addEventListener("DOMContentLoaded", function () {
       currentTurn: game.turn(),
       ...(game.variantId ? { variant: game.variantId, lives: game.lives?.(), setup: game.setup } : {}),
       ...(isDuckGame() ? { duckInitialFen: game.initialFen(), duckDraft: duckDraft?.move } : {}),
+      ...(game.variantId === "atomic" ? { atomicInitialFen: game.initialFen() } : {}),
       isGameOver: isTurtle1Mode() ? turtleGameOver : gameOverInfo.isGameOver,
       gameOverInfo: cloneForMainGameStorage(gameOverInfo, null),
       gameOverReviewDismissed: gameOverReviewDismissed,
@@ -4443,7 +4452,7 @@ document.addEventListener("DOMContentLoaded", function () {
       clearLearningState();
 
       if (variant === "chess960" && !savedData.setup) throw new Error("Missing Chess960 setup");
-      game = variant ? extraRules.create(Chess, variant, savedData.setup ?? savedData.duckInitialFen) : new Chess();
+      game = variant ? extraRules.create(Chess, variant, savedData.setup ?? savedData.duckInitialFen ?? savedData.atomicInitialFen) : new Chess();
       if (variant === "chess960" && savedData.setup.fen !== game.setup.fen) throw new Error("Mismatched Chess960 setup");
       currentMode = variant && savedData.mode === "bot" ? "bot" : normalizeSelectableMode(savedData.mode || "local");
       if (variant) selectExtraGame(variant, currentMode, savedData.playerColor);
@@ -4980,7 +4989,7 @@ document.addEventListener("DOMContentLoaded", function () {
     return {
       ...(variant ? { variant, lives: game.lives?.(), setup: game.setup } : {}),
       ...(isDuckGame() ? { initialFen: game.initialFen(), duck: game.duckSquare(), turns: history } : {}),
-      ...((game.setup || isDuckGame()) && isOnlineMode() ? { clock: getVariantHistoryClock() } : {}),
+      ...((game.setup || isDuckGame() || game.variantId === "atomic") && isOnlineMode() ? { clock: getVariantHistoryClock() } : {}),
       id: (variant && getOnlineRoomSnapshot()?.roomId ? "room-" + getOnlineRoomSnapshot().roomId + "-" + getOnlineRoomSnapshot().gameNumber : null) ||
         mainGameHistoryId || (mainGameHistoryId = crypto.randomUUID()),
       savedAt: savedAt,
@@ -7201,7 +7210,8 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function requestExtraBot() {
-    const workerUrl = new URL("variants/extra-check/bot-worker.js" + (isDuckGame() ? "?v=duck" : game.setup ? "?v=chess960" : ""), document.baseURI);
+    const version = isDuckGame() ? "?v=duck" : game.variantId === "atomic" ? "?v=atomic" : game.setup ? "?v=chess960" : "";
+    const workerUrl = new URL("variants/extra-check/bot-worker.js" + version, document.baseURI);
     const position = game;
     const fen = game.fen();
     const failed = () => {
@@ -7249,6 +7259,16 @@ document.addEventListener("DOMContentLoaded", function () {
     extraCheckSound.stop();
   }
 
+  function stopAtomicSounds() {
+    for (const type of Object.keys(ATOMIC_SOUND_ASSETS)) gameSoundPlayers[type]?.pause();
+  }
+
+  function clearAtomicEffects() {
+    atomicEffects.clear();
+    atomicVictory = null;
+    stopAtomicSounds();
+  }
+
   function hideGameOverOverlay() {
     clearTimeout(extraResultTimer);
     extraResultTimer = null;
@@ -7260,6 +7280,20 @@ document.addEventListener("DOMContentLoaded", function () {
   function showGameOverOverlay(info) {
     if (!gameOverOverlay || !gameOverTitle || !gameOverReason) {
       return;
+    }
+
+    if (info.reasonKey === "king-explosion" && atomicVictory?.game === game && atomicEffects.motion()) {
+      const delay = atomicVictory.until - performance.now();
+      if (delay > 0) {
+        if (extraResultTimer === null) {
+          const victory = atomicVictory;
+          extraResultTimer = setTimeout(function () {
+            extraResultTimer = null;
+            if (atomicVictory === victory && game === victory.game && !isReplayMode) showGameOverOverlay(info);
+          }, Math.ceil(delay));
+        }
+        return;
+      }
     }
 
     const hit = extraMotion.at(-1);
@@ -7423,6 +7457,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     stopExtraBot();
     clearExtraCheckEffects();
+    clearAtomicEffects();
     if (game.variantId) cancelActiveDrag(false);
     isReplayMode = true;
     replayPly = Math.max(0, Math.min(ply, historyLength));
@@ -8247,6 +8282,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
     duckDraft = null;
     clearExtraCheckEffects();
+    clearAtomicEffects();
     gameOverReviewDismissed = false;
     savedCurrentGameHistoryId = null;
     mainGameHistoryId = null;
@@ -8625,8 +8661,7 @@ document.addEventListener("DOMContentLoaded", function () {
     });
     updateSelectOptionText(variantSelect, { "twin-kings": vi ? "Song Vương" : "Twin Kings",
       "four-player": vi ? "Cờ vua 4 người" : "Four-Player Chess",
-      "three-check": extraRules.names["three-check"][language],
-      "king-of-the-hill": extraRules.names["king-of-the-hill"][language] });
+      ...Object.fromEntries(Object.entries(extraRules.names).map(([id, names]) => [id, names[language]])) });
     updateSelectOptionText(twinModeSelect, {
       local: vi ? "2 người cùng máy" : "Local Multiplayer",
       bot: extraDraft === "chess960" ? "Bot" : extraDraft ? t("extraBot") : vi ? "Người chơi vs Bot" : "Player vs Bot",
@@ -9353,7 +9388,8 @@ document.addEventListener("DOMContentLoaded", function () {
       parts[3] = "-";
 
       const tempFen = parts.join(" ");
-      const tempGame = game.variantId === "chess960" ? extraRules.create(Chess, game.variantId, game.setup) : new Chess(tempFen);
+      const tempGame = game.variantId === "atomic" ? extraRules.create(Chess, game.variantId, tempFen) :
+        game.variantId === "chess960" ? extraRules.create(Chess, game.variantId, game.setup) : new Chess(tempFen);
       if (game.variantId === "chess960" && !tempGame.load(tempFen)) return false;
       const move = tempGame.move({
         from: from,
@@ -10277,6 +10313,13 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     if (duck) duckDraft = null;
+    const liveBlast = move.explosion && (moveSource === MOVE_SOURCES.LOCAL_HUMAN ||
+      moveSource === MOVE_SOURCES.BOT || moveSource === MOVE_SOURCES.REMOTE_OPPONENT);
+    if (liveBlast) {
+      const delay = atomicEffects.burst(move);
+      if (delay) atomicVictory = { game, until: performance.now() + delay };
+      if (!settings.suppressSound) playGameSound(move.explosion.kingExploded ? "atomicKingBlast" : "atomicBlast");
+    }
     const hit = game.lastHit?.();
     const liveCheck = hit && (moveSource === MOVE_SOURCES.LOCAL_HUMAN ||
       moveSource === MOVE_SOURCES.BOT || moveSource === MOVE_SOURCES.REMOTE_OPPONENT);
@@ -10312,7 +10355,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (moveSource === MOVE_SOURCES.LOCAL_HUMAN) {
       clearOnlinePremove();
     }
-    if (!settings.suppressSound && (!liveCheck || soundEnabled && !extraCheckSound.play(finalCheck, extraVisual.impactDelay))) {
+    if (!liveBlast && !settings.suppressSound && (!liveCheck || soundEnabled && !extraCheckSound.play(finalCheck, extraVisual.impactDelay))) {
       playMoveSound(game.in_check() ? "check" : move.captured ? "capture" : "move");
     }
 
@@ -10371,6 +10414,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
     cancelPendingBee3Move();
     clearExtraCheckEffects();
+    clearAtomicEffects();
 
     if (isReplayMode) {
       exitReplayMode(true);
@@ -11052,7 +11096,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function getGameSoundPlayer(type) {
-    const source = SOUND_ASSETS[type] || SOUND_ASSETS.move;
+    const source = SOUND_ASSETS[type] || ATOMIC_SOUND_ASSETS[type] || SOUND_ASSETS.move;
 
     if (!source || typeof window.Audio !== "function") {
       return null;
@@ -11869,6 +11913,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!soundEnabled) {
       extraCheckSound.stop();
       duckAudio.stop();
+      stopAtomicSounds();
       if (duckReminderTimer !== null) {
         clearDuckReminder();
         updateStatus();

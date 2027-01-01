@@ -3,6 +3,7 @@ import * as rulesModule from "../rules.js";
 import { chess960 } from "../chess960.mjs";
 import "../capture-rules.js";
 import "../duck.js";
+import "../atomic.js";
 import { onlineService } from "../../twin-kings/online/service.mjs";
 
 const Chess = chessModule.Chess ?? globalThis.Chess;
@@ -33,13 +34,14 @@ export function variantOnlineService(store, options = {}) {
   const services = Object.fromEntries(Object.keys(rules.names).map(id => [id, onlineService(store, {
     ...options,
     allowAdmission: options.allowAdmission !== false && (id !== "chess960" || options.allowChess960Admission !== false) &&
-      (id !== "duck-chess" || options.allowDuckAdmission !== false),
+      (id !== "duck-chess" || options.allowDuckAdmission !== false) && (id !== "atomic" || options.allowAtomicAdmission !== false),
     rules: {
       variantId: id,
       rulesVersion: version,
       createGame: setup => rules.create(Chess, id, setup),
       ...(id === "chess960" ? { parseSetup } : {}),
       ...(id === "duck-chess" ? { compoundMove: true } : {}),
+      ...(id === "atomic" ? { cannotWinOnTime: (state, color) => rules.fromState(Chess, id, state).hasInsufficientMaterial(color) } : {}),
       fromState: state => rules.fromState(Chess, id, state),
       promotion: ["q", "r", "b", "n", undefined],
       parseTimeControl: input => parseTimeControl("custom", input)

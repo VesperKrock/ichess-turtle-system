@@ -5,7 +5,8 @@
     "three-check": { vi: "Cờ Ba Lần Chiếu", en: "Three-Check Chess" },
     "king-of-the-hill": { vi: "Cờ Vua Lên Đồi", en: "King of the Hill" },
     chess960: { vi: "Chess960", en: "Chess960" },
-    "duck-chess": { vi: "Cờ Vịt", en: "Duck Chess" }
+    "duck-chess": { vi: "Cờ Vịt", en: "Duck Chess" },
+    atomic: { vi: "Cờ Nổ", en: "Atomic Chess" }
   };
   const hills = new Set(["d4", "e4", "d5", "e5"]);
   const other = { w: "b", b: "w" };
@@ -13,6 +14,7 @@
   const isHill = square => hills.has(square);
   const chess960 = () => root.IChess960 ?? (typeof require === "function" ? require("./chess960.mjs").chess960 : null);
   const duckRules = () => root.IChessDuck ?? (typeof require === "function" ? require("./duck.js") : null);
+  const atomicRules = () => root.IChessAtomic ?? (typeof require === "function" ? require("./atomic.js") : null);
   const headerPattern = /^\s*\[Variant\s+"([^"\r\n]+)"\]\s*$/im;
 
   function variantFromText(text) {
@@ -21,6 +23,7 @@
     if (name === "king of the hill" || name === "kingofthehill") return "king-of-the-hill";
     if (name === "fischerandom" || name === "fischer random") return "chess960";
     if (name === "duck chess" || name === "duck") return "duck-chess";
+    if (name === "atomic chess") return "atomic";
     return isVariant(name) ? name : null;
   }
 
@@ -37,6 +40,9 @@
     if (id === "duck-chess" && typeof setup === "string" && setup !== duckRules().start) {
       tags.push('[SetUp "1"]', '[FEN "' + setup + '"]');
     }
+    if (id === "atomic" && typeof setup === "string" && setup !== atomicRules().start) {
+      tags.push('[SetUp "1"]', '[FEN "' + setup + '"]');
+    }
     if (result?.reason) tags.push('[Termination "' + result.reason + '"]');
     return tags.join("\n") + "\n\n" + text;
   }
@@ -47,6 +53,7 @@
     if (!isVariant(id)) throw new Error("Unknown 8×8 variant");
     if (id === "chess960") return chess960().create(fen);
     if (id === "duck-chess") return duckRules().create(fen ?? undefined);
+    if (id === "atomic") return atomicRules().create(fen ?? undefined);
     const chess = new Chess();
     if (fen && !chess.load(fen)) throw new Error("Invalid initial FEN");
     const { move, undo, reset, load } = chess;
@@ -145,6 +152,7 @@
   function fromState(Chess, id, state) {
     if (id === "chess960") return chess960().fromState(state);
     if (id === "duck-chess") return duckRules().fromState(state);
+    if (id === "atomic") return atomicRules().fromState(state);
     if (state.variantId !== id || !Array.isArray(state.moves)) throw new Error("Invalid variant state");
     const game = create(Chess, id);
     for (const move of state.moves) {
