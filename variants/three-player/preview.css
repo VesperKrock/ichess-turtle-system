@@ -227,6 +227,21 @@ body.three-player-preview > main {
   border-block: 1px solid var(--status-border);
 }
 .three-player-history summary { cursor: pointer; font-size: .9rem; font-weight: 700; }
+.three-player-setup {
+  border-block: 1px solid var(--status-border);
+  padding: 8px 0;
+}
+.three-player-setup summary { cursor: pointer; font-size: .9rem; font-weight: 700; }
+.three-player-roster {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin: 8px 0;
+}
+.three-player-panel .three-player-roster select { padding-inline: 3px; }
+#threePlayerSetupNotice { font-size: .78rem; margin: 6px 0 0; }
+#threePlayerFixture { display: block; font-size: .78rem; }
+.three-player-panel #threePlayerFixture[hidden] { display: none; }
 .three-player-history ol { list-style: none; padding: 0; margin: 5px 0 0; }
 .three-player-history li button {
   width: 100%;

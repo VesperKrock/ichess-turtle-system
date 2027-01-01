@@ -83,6 +83,9 @@ try {
   await desktop.evaluate(([key, save]) => localStorage.setItem(key, save), [LEGACY_LOCAL_KEY, legacy]);
   await desktop.reload();
   await desktop.locator("#threePlayerLegacy").waitFor();
+  await desktop.locator(".three-player-setup summary").click();
+  await desktop.locator('[data-controller-seat="red"]').selectOption("human");
+  await desktop.locator('[data-controller-seat="black"]').selectOption("human");
   assert.equal(await desktop.locator(".three-player-cell").count(), 96);
   assert.equal(await desktop.locator(".three-player-artwork image").count(), 48);
   assert.match(await heading(desktop), /Thục/);
@@ -199,6 +202,9 @@ try {
   await desktop.close();
 
   const mobile = await open({ viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true });
+  await mobile.locator(".three-player-setup summary").click();
+  await mobile.locator('[data-controller-seat="red"]').selectOption("human");
+  await mobile.locator('[data-controller-seat="black"]').selectOption("human");
   await move(mobile, "W-e2", "W-e4", true);
   assert.match(await heading(mobile), /Ngô/);
   await move(mobile, "R-e2", "R-e4", true);

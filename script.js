@@ -12358,6 +12358,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const exitUrl = new URL(location.href);
     exitUrl.searchParams.delete("3pc");
     exitUrl.searchParams.delete("play");
+    exitUrl.searchParams.delete("fixture");
     const playLocal = fourParams.get("play") === "1";
     const switchUrl = new URL(location.href);
     if (playLocal) switchUrl.searchParams.delete("play");
@@ -12366,7 +12367,7 @@ document.addEventListener("DOMContentLoaded", function () {
       boardArea, sidePanel, status, boardTheme, language,
       showLegalMoves: readThreePlayerMovePreference(),
       setLanguage, setBoardTheme: applyBoardTheme, assetPath: getIChessPieceAssetPath, exitUrl,
-      playLocal, switchUrl
+      playLocal, switchUrl, fixtureName: fourParams.get("fixture")
     })).catch(error => {
       console.error("3PC preview failed to load", error);
       status.textContent = "Chưa mở được bản xem trước Cờ vua 3 người.";

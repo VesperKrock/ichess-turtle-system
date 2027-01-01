@@ -5,6 +5,9 @@ import { checkingSeats, placeForPreview, previewMoves } from "./movement.mjs";
 import { legalMoves } from "./engine.mjs";
 import { LEGACY_LOCAL_KEY, LOCAL_KEY, newSession, restoreSession } from "./local-session.mjs";
 import { REVIEW_SCENES } from "./review-scenes.mjs";
+import { PLAYTESTS } from "./playtest-positions.mjs";
+import { LEVELS } from "./bot.mjs";
+import { createBotController } from "./bot-controller.mjs";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const PIECES = { k: ["Vua", "King"], q: ["Hậu", "Queen"], r: ["Xe", "Rook"],
@@ -25,9 +28,14 @@ const COPY = {
   claim: ["Yêu cầu hòa", "Claim draw"], history: ["Lịch sử nước đi", "Move history"],
   replay: ["Xem lại", "Review"], prev: ["Lùi một nước", "Previous move"],
   next: ["Tiến một nước", "Next move"], live: ["Về ván hiện tại", "Back to game"],
-  promotion: ["Phong cấp", "Promotion"], cancel: ["Hủy", "Cancel"]
+  promotion: ["Phong cấp", "Promotion"], cancel: ["Hủy", "Cancel"],
+  level: ["Mức Bot", "Bot level"], resumeBot: ["Tiếp tục Bot", "Resume bots"]
 };
 const RULESET_EN = { "first-checkmate": "First checkmate wins", "last-survivor": "Last survivor wins" };
+const LEVEL_LABELS = { easy: ["Dễ", "Easy"], medium: ["Vừa", "Medium"], hard: ["Khó", "Hard"] };
+const HUMAN = ["Người", "Human"];
+const ALL_HUMAN = { white: "human", red: "human", black: "human" };
+const DEFAULT_PLAYERS = { white: "human", red: "bot", black: "bot" };
 const RESULT_LABELS = {
   checkmate: ["Chiếu hết", "Checkmate"], "capturable-king": ["Vua có thể bị bắt", "Capturable king"],
   "last-survivor": ["Sinh tồn đến cuối cùng", "Last survivor"], stalemate: ["Hết nước hợp lệ", "Stalemate"],
@@ -58,7 +66,7 @@ function pointsAttribute(points) {
 }
 
 export async function openPreview({ boardArea, sidePanel, status, boardTheme, language, showLegalMoves,
-  setLanguage, setBoardTheme, assetPath, exitUrl, playLocal, switchUrl }) {
+  setLanguage, setBoardTheme, assetPath, exitUrl, playLocal, switchUrl, fixtureName }) {
   const stylesheet = document.createElement("link");
   stylesheet.rel = "stylesheet";
   stylesheet.href = new URL("./preview.css", import.meta.url);
@@ -81,6 +89,12 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     <label><span data-copy="ruleset"></span>
       <select id="threePlayerRuleset"></select>
     </label>
+    <details class="three-player-setup" hidden>
+      <summary id="threePlayerSetupSummary"></summary>
+      <div class="three-player-roster"></div>
+      <label><span data-copy="level"></span><select id="threePlayerBotLevel"></select></label>
+      <p id="threePlayerSetupNotice" role="status" hidden></p>
+    </details>
     <label><span data-copy="theme"></span>
       <select id="threePlayerTheme"></select>
     </label>
@@ -98,6 +112,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     <div class="three-player-inspection">
       <p role="status" aria-live="polite"></p>
       <div class="three-player-targets"></div>
+      <small id="threePlayerFixture" hidden></small>
     </div>
     <small id="threePlayerLegacy" hidden></small>
     <button type="button" id="threePlayerReset" data-copy="reset"></button>
@@ -107,6 +122,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
         <button type="button" id="threePlayerRedo" data-copy="redo"></button>
       </div>
       <button type="button" id="threePlayerClaim" data-copy="claim" hidden></button>
+      <button type="button" id="threePlayerResumeBot" data-copy="resumeBot" hidden></button>
       <details class="three-player-history">
         <summary data-copy="history"></summary>
         <div class="three-player-review-buttons">
@@ -151,6 +167,23 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   sceneSelect.closest("label").hidden = playLocal;
   ruleset.closest("label").hidden = !playLocal;
   panel.querySelector(".three-player-game-controls").hidden = !playLocal;
+  const setup = panel.querySelector(".three-player-setup");
+  setup.hidden = !playLocal;
+  const roster = panel.querySelector(".three-player-roster");
+  const controllerInputs = Object.fromEntries(SEATS.map(seat => {
+    const label = document.createElement("label");
+    const select = document.createElement("select");
+    select.dataset.controllerSeat = seat;
+    select.add(new Option("", "human"));
+    select.add(new Option("Bot", "bot"));
+    label.append(SEAT_LABELS[seat], select);
+    roster.append(label);
+    return [seat, select];
+  }));
+  const levelSelect = panel.querySelector("#threePlayerBotLevel");
+  for (const level of Object.keys(LEVELS)) levelSelect.add(new Option("", level));
+  const setupNotice = panel.querySelector("#threePlayerSetupNotice");
+  const resumeBot = panel.querySelector("#threePlayerResumeBot");
   const undo = panel.querySelector("#threePlayerUndo");
   const redo = panel.querySelector("#threePlayerRedo");
   const claim = panel.querySelector("#threePlayerClaim");
@@ -245,14 +278,60 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   let storageError = false;
   let legacySave = false;
   let routes = [];
+  let players;
+  let level = "medium";
+  let botPaused = false;
+  let botThinking = false;
+  const fixture = playLocal && Object.hasOwn(PLAYTESTS, fixtureName) ? PLAYTESTS[fixtureName] : null;
+  const saveKey = fixture ? LOCAL_KEY + "." + fixtureName : LOCAL_KEY;
 
   if (playLocal) {
+    let settings;
     try {
-      session = restoreSession(localStorage.getItem(LOCAL_KEY));
+      const data = localStorage.getItem(saveKey);
+      session = restoreSession(data);
+      if (session) settings = JSON.parse(data)?.settings;
       legacySave = JSON.parse(localStorage.getItem(LEGACY_LOCAL_KEY))?.ruleVersion === "green-3pc-local-v1";
     } catch {}
-    session ??= newSession();
+    const defaultPlayers = session || fixture ? ALL_HUMAN : DEFAULT_PLAYERS;
+    players = settings?.players;
+    if (!SEATS.every(seat => ["human", "bot"].includes(players?.[seat])) ||
+        !SEATS.some(seat => players[seat] === "human")) players = { ...defaultPlayers };
+    if (Object.hasOwn(LEVELS, settings?.level)) level = settings.level;
+    botPaused = settings?.botPaused === true;
+    if (!session) {
+      const opening = fixture?.opening();
+      session = newSession(opening?.rulesetId, opening);
+    }
     ruleset.value = session.state.rulesetId;
+    levelSelect.value = level;
+    for (const seat of SEATS) controllerInputs[seat].value = players[seat];
+  }
+
+  function canThink(state) {
+    return playLocal && session.state === state && session.review === null && !state.result &&
+      !botPaused && players[state.turn] === "bot" && ruleset.value === state.rulesetId;
+  }
+
+  const bot = playLocal ? createBotController({
+    current: canThink,
+    apply(answer) {
+      if (answer.claim) {
+        if (!session.claim()) return false;
+        storeSession();
+        render();
+        return true;
+      }
+      return Boolean(answer.move && commitMove(answer.move));
+    },
+    thinking(active) {
+      botThinking = active;
+      renderSeats();
+    }
+  }) : null;
+
+  function scheduleBot() {
+    if (bot && canThink(session.state)) bot.schedule(session.state, level, Boolean(session.drawReason()));
   }
 
   function translate() {
@@ -264,6 +343,12 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     for (const node of panel.querySelectorAll("[data-copy]")) node.textContent = bi(...COPY[node.dataset.copy]);
     for (const node of promotionDialog.querySelectorAll("[data-copy]")) node.textContent = bi(...COPY[node.dataset.copy]);
     if (playLocal) panel.querySelector("#threePlayerReset").textContent = bi("Bắt đầu ván mới", "New game");
+    for (const select of Object.values(controllerInputs)) select.options[0].textContent = bi(...HUMAN);
+    for (const option of levelSelect.options) option.textContent = bi(...LEVEL_LABELS[option.value]);
+    const fixtureLabel = panel.querySelector("#threePlayerFixture");
+    fixtureLabel.hidden = !fixture;
+    if (fixture) fixtureLabel.textContent = bi(...fixture.labels) + " · " + bi(...fixture.hint);
+    if (playLocal) updateSetupSummary();
     const legacy = panel.querySelector("#threePlayerLegacy");
     legacy.hidden = !legacySave;
     legacy.textContent = bi("Bản lưu R1 được giữ riêng theo phiên bản luật cũ.", "The R1 save is preserved under its original rules version.");
@@ -297,7 +382,9 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
 
   function storeSession() {
     try {
-      localStorage.setItem(LOCAL_KEY, JSON.stringify(session.serialize()));
+      localStorage.setItem(saveKey, JSON.stringify({
+        ...session.serialize(), settings: { players, level, botPaused }
+      }));
       storageError = false;
     } catch {
       storageError = true;
@@ -319,6 +406,31 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
       (move.promotion ? "=" + move.promotion.toUpperCase() : "") + (move.kind === "en-passant" ? " e.p." : "");
   }
 
+  function renderSeats() {
+    const result = position.result;
+    for (const item of seats.children) {
+      const seat = item.dataset.seat;
+      const out = !position.activeSeats.includes(seat) || result?.loser === seat;
+      item.classList.toggle("is-eliminated", out);
+      const label = item.querySelector("small");
+      if (out) {
+        label.textContent = bi("Đã bị loại", "Eliminated");
+      } else if (players[seat] === "bot") {
+        label.textContent = botThinking && position.turn === seat ? bi("Đang tính", "Thinking") : "Bot";
+      } else {
+        label.textContent = bi(...BOARD_LABELS[seat]);
+      }
+      if (!result && position.turn === seat) item.setAttribute("aria-current", "true");
+      else item.removeAttribute("aria-current");
+    }
+  }
+
+  function updateSetupSummary() {
+    const humans = SEATS.filter(seat => players[seat] === "human").length;
+    panel.querySelector("#threePlayerSetupSummary").textContent =
+      `${bi("Người chơi", "Players")} · ${humans} ${bi(...HUMAN)}` + (humans < 3 ? ` + ${3 - humans} Bot` : "");
+  }
+
   function renderGame() {
     const viewing = session.review !== null;
     const result = position.result;
@@ -326,24 +438,17 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     else if (result) status.textContent = outcome(result);
     else status.textContent = `${bi("Lượt", "Turn")} · ${SEAT_LABELS[position.turn]}`;
     const drawReason = session.drawReason();
-    for (const item of seats.children) {
-      const seat = item.dataset.seat;
-      const out = !position.activeSeats.includes(seat) || result?.loser === seat;
-      item.classList.toggle("is-eliminated", out);
-      if (out) {
-        item.querySelector("small").textContent = bi("Đã bị loại", "Eliminated");
-      } else {
-        item.querySelector("small").textContent = bi(...BOARD_LABELS[seat]);
-      }
-      if (!result && position.turn === seat) item.setAttribute("aria-current", "true");
-      else item.removeAttribute("aria-current");
-    }
+    renderSeats();
     if (result?.third) info.textContent += bi(` Thua: ${SEAT_LABELS[result.loser]}. Hạng giữa: ${SEAT_LABELS[result.third]}.`,
       ` Loser: ${SEAT_LABELS[result.loser]}. Third seat: ${SEAT_LABELS[result.third]}.`);
+    if (ruleset.value !== session.state.rulesetId) info.textContent += bi(" Bấm Bắt đầu ván mới để áp dụng chế độ thắng.",
+      " Start a new game to apply the win condition.");
     if (storageError) info.textContent += bi(" Không lưu được ván trên trình duyệt.", " The browser could not save this game.");
     undo.disabled = viewing || session.cursor === 0;
     redo.disabled = viewing || session.cursor === session.length;
-    claim.hidden = viewing || !drawReason;
+    claim.hidden = viewing || !drawReason || players[position.turn] === "bot";
+    resumeBot.hidden = viewing || !botPaused || Boolean(result) || players[position.turn] !== "bot" ||
+      ruleset.value !== position.rulesetId;
     if (drawReason) claim.title = bi(...RESULT_LABELS[drawReason]);
     replay.hidden = viewing;
     replay.disabled = !session.cursor;
@@ -379,7 +484,8 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
 
   function selectable(id) {
     const piece = position.pieces[id];
-    return piece && (!playLocal || !position.result && session.review === null && piece.seat === position.turn);
+    return piece && (!playLocal || !position.result && session.review === null &&
+      piece.seat === position.turn && players[position.turn] === "human");
   }
 
   function render() {
@@ -453,10 +559,13 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   }
 
   function commitMove(move) {
-    if (!session.play(move)) return;
+    if (!session.play(move)) return false;
     selected = null;
+    botPaused = false;
     storeSession();
     render();
+    scheduleBot();
+    return true;
   }
 
   function choosePromotion(moves) {
@@ -562,21 +671,28 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   sceneSelect.addEventListener("change", loadScene);
   const reset = panel.querySelector("#threePlayerReset");
   if (playLocal) {
-    function changeFrame(action) {
+    function changeFrame(action, pause = false) {
       if (!action()) return;
+      bot.cancel();
+      if (pause) botPaused = true;
       selected = null;
       storeSession();
       render();
+      scheduleBot();
     }
     reset.addEventListener("click", () => {
-      session = newSession(ruleset.value);
+      bot.cancel();
+      const chosen = ruleset.value;
+      session = fixture ? newSession(chosen, { ...fixture.opening(), rulesetId: chosen }) : newSession(chosen);
+      botPaused = false;
       selected = null;
       focusId = "W-e2";
       storeSession();
       render();
+      scheduleBot();
     });
-    undo.addEventListener("click", () => changeFrame(session.undo));
-    redo.addEventListener("click", () => changeFrame(session.redo));
+    undo.addEventListener("click", () => changeFrame(session.undo, true));
+    redo.addEventListener("click", () => changeFrame(session.redo, true));
     claim.addEventListener("click", () => changeFrame(session.claim));
     replay.addEventListener("click", () => changeFrame(() => session.seek(0)));
     prev.addEventListener("click", () => changeFrame(() => session.seek(session.review - 1)));
@@ -588,6 +704,44 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
         changeFrame(() => session.seek(Number(index)));
         history.querySelector(`[data-frame="${index}"]`)?.focus();
       }
+    });
+    resumeBot.addEventListener("click", () => {
+      botPaused = false;
+      storeSession();
+      render();
+      scheduleBot();
+    });
+    ruleset.addEventListener("change", () => {
+      bot.cancel();
+      render();
+      scheduleBot();
+    });
+    for (const [seat, input] of Object.entries(controllerInputs)) {
+      input.addEventListener("change", () => {
+        const next = { ...players, [seat]: input.value };
+        if (!SEATS.some(side => next[side] === "human")) {
+          input.value = players[seat];
+          setupNotice.hidden = false;
+          setupNotice.textContent = bi("Giữ ít nhất một ghế Người.", "Keep at least one human seat.");
+          return;
+        }
+        bot.cancel();
+        setupNotice.hidden = true;
+        players = next;
+        botPaused = false;
+        selected = null;
+        updateSetupSummary();
+        storeSession();
+        render();
+        scheduleBot();
+      });
+    }
+    levelSelect.addEventListener("change", () => {
+      bot.cancel();
+      level = levelSelect.value;
+      storeSession();
+      render();
+      scheduleBot();
     });
   } else {
     reset.addEventListener("click", loadScene);
@@ -628,4 +782,11 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   boardArea.prepend(stage);
   sidePanel.prepend(panel);
   document.body.classList.add("three-player-preview");
+  if (bot) {
+    window.addEventListener("pagehide", () => bot.dispose());
+    window.addEventListener("pageshow", event => {
+      if (event.persisted) scheduleBot();
+    });
+    scheduleBot();
+  }
 }
