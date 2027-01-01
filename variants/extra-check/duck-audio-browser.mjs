@@ -192,13 +192,13 @@ async function testRealNormalMedia(device) {
     const values = await page.evaluate(() => {
       const { player, name } = qaClips.at(-1);
       return { file: name, seconds: player.duration, playedTo: player.currentTime, volume: player.volume,
-        versioned: new URL(player.currentSrc).searchParams.get("v") === "r4" };
+        version: new URL(player.currentSrc).searchParams.get("v") };
     });
     assert.equal(values.file, meme);
     assert.ok(values.seconds > .15 && values.seconds < .19);
     assert.ok(values.playedTo >= values.seconds - .02);
     assert.equal(values.volume, 1);
-    assert.equal(values.versioned, true);
+    assert.equal(values.version, "r4");
     result.push(values);
   }
   assert.deepEqual(await heard(page), [meme, meme]);
@@ -305,7 +305,7 @@ try {
   assert.deepEqual(await page.evaluate(() => {
     const { player, naturalEnd } = qaClips.at(-1);
     return { naturalEnd, volume: player.volume, version: new URL(player.currentSrc).searchParams.get("v") };
-  }), { naturalEnd: true, volume: 1, version: "r4" });
+  }), { naturalEnd: true, volume: 1, version: "r5" });
   assert.ok(duration > 9.27 && duration < 9.36);
   assert.equal(await shake(page, "g6"), "none");
   assert.match(await status(page).textContent(), /Thôi đừng chọc/);
