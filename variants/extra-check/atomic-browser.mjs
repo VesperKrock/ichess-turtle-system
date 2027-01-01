@@ -28,6 +28,8 @@ const key = "ichessVariants.atomic.session.v1";
 const flashFen = "4r3/7k/7p/8/8/7R/8/4K3 w - - 0 1";
 const normalFen = "7k/8/2nRp3/2bqP3/2PrN3/8/8/K2R4 w - - 0 1";
 const errors = [];
+const blastSound = "assets/sounds/atomic/blast.wav?v=r2";
+const kingBlastSound = "assets/sounds/atomic/king-blast.wav?v=r2";
 const square = (p, name) => p.locator(`#board [data-square="${name}"]`);
 const modal = p => p.locator("#onlineRoomModal");
 const result = p => p.locator("#gameOverOverlay");
@@ -56,11 +58,12 @@ async function open(options = {}) {
       localStorage.setItem("ichessVariants.active-8x8.v1", "atomic");
       localStorage.setItem("ichessVariants.atomic.session.v1", fixture);
     }
-    window.atomicQa = { sound: [], requests: [], replies: [] };
+    window.atomicQa = { sound: [], players: [], requests: [], replies: [] };
     const NativeAudio = window.Audio;
     window.Audio = function (src) {
       const audio = new NativeAudio(src);
       if (String(src).includes("sounds/atomic/")) {
+        atomicQa.players.push(audio);
         const play = audio.play.bind(audio);
         audio.play = () => { atomicQa.sound.push(src); return play(); };
       }
@@ -92,6 +95,7 @@ async function open(options = {}) {
     if (message.type() === "error" && !message.text().startsWith("Failed to load resource:")) errors.push(message.text());
   });
   await page.goto(site);
+  await page.waitForFunction(() => localStorage.getItem("ichessMainGame.v1") !== null);
   return { page, context };
 }
 
@@ -100,7 +104,8 @@ async function fixture(page, fen, mode = "local") {
     { variant: "atomic", version: 1, atomicInitialFen: fen, fen, history: [], mode, playerColor: "w", language: "en", soundEnabled: true });
   await page.reload();
   await page.locator("#board .square").first().waitFor();
-  assert.equal(await page.locator("#variantSelect").inputValue(), "atomic");
+  await page.waitForFunction(() => document.querySelector("#variantSelect")?.value === "atomic" &&
+    document.querySelector("#chessTypeSelect")?.value === "variants");
 }
 
 async function choose(page, mode, duck = false) {
@@ -142,6 +147,7 @@ async function offline() {
   await picture(page, "atomic-collateral-desktop");
   await page.click("#undoButton");
   await ply(page, 0);
+  assert.ok(await page.evaluate(() => atomicQa.players.every(player => player.paused)));
   await page.click("#redoButton");
   await ply(page, 1);
   assert.equal(await effect(page).count(), 0);
@@ -155,7 +161,7 @@ async function offline() {
   await move(page, "a1", "a3");
   await move(page, "h8", "h6");
   await ply(page, 2);
-  assert.equal((await page.evaluate(() => atomicQa.sound)).length, 2);
+  assert.deepEqual(await page.evaluate(() => atomicQa.sound), [blastSound, blastSound]);
   assert.equal(await square(page, "a3").locator("img").count(), 0);
   assert.equal(await square(page, "h6").locator("img").count(), 0);
   await fixture(page, flashFen);
@@ -166,7 +172,7 @@ async function offline() {
   await picture(page, "atomic-king-plume-desktop");
   await result(page).waitFor();
   assert.match(await page.locator("#gameOverReason").textContent(), /king exploded/i);
-  assert.deepEqual(await page.evaluate(() => atomicQa.sound), ["assets/sounds/atomic/king-blast.wav"]);
+  assert.deepEqual(await page.evaluate(() => atomicQa.sound), [kingBlastSound]);
   await page.click("#copyHistoryButton");
   const record = await page.evaluate(() => navigator.clipboard.readText());
   assert.match(record, /\[Variant "atomic"\]/);
@@ -175,7 +181,7 @@ async function offline() {
   await context.close();
   console.log("PASS local Atomic, immediate logical result, delayed modal, blast geometry, undo/redo, F5, Copy and Replay");
 
-  for (const [width, height, reduced] of [[390, 844, false], [1024, 768, true]]) {
+  for (const [width, height, reduced, muted] of [[390, 844, false, false], [1024, 768, true, false], [1024, 768, false, true]]) {
     const touch = await open({ viewport: { width, height }, hasTouch: true, isMobile: width < 500,
       reducedMotion: reduced ? "reduce" : "no-preference" });
     await fixture(touch.page, flashFen);
@@ -189,21 +195,25 @@ async function offline() {
       assert.ok(await touch.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
       assert.equal(await touch.page.locator("#board .square").count(), 64);
     }
-    if (reduced) {
+    if (muted) {
       await touch.page.click("#settingsPopoverButton");
       await touch.page.click("#soundButton");
       await touch.page.click("#settingsPopoverButton");
     }
     await move(touch.page, "h3", "h6", "tap");
     if (reduced) {
-      await result(touch.page).waitFor();
       assert.equal(await effect(touch.page).count(), 0);
-      assert.deepEqual(await touch.page.evaluate(() => atomicQa.sound), []);
     } else {
       await effect(touch.page).waitFor();
-      await touch.page.waitForTimeout(125);
-      await picture(touch.page, "atomic-king-plume-mobile");
-      await result(touch.page).waitFor();
+      if (width < 500) {
+        await touch.page.waitForTimeout(125);
+        await picture(touch.page, "atomic-king-plume-mobile");
+      }
+    }
+    await result(touch.page).waitFor();
+    assert.deepEqual(await touch.page.evaluate(() => atomicQa.sound), muted ? [] : [kingBlastSound]);
+    if (!muted) {
+      await touch.page.waitForFunction(() => atomicQa.players.some(player => player.currentSrc.includes("king-blast.wav") && player.ended));
     }
     await touch.context.close();
   }
@@ -276,7 +286,7 @@ try {
   for (const page of pages) {
     assert.equal(await square(page, "e8").locator("img").count(), 0);
     assert.equal(await square(page, "f7").locator("img").count(), 0);
-    assert.deepEqual(await page.evaluate(() => atomicQa.sound), ["assets/sounds/atomic/king-blast.wav"]);
+    assert.deepEqual(await page.evaluate(() => atomicQa.sound), [kingBlastSound]);
     await page.reload();
     await ply(page, 5);
     assert.equal(await square(page, "e8").locator("img").count(), 0);

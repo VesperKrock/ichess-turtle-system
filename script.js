@@ -434,8 +434,8 @@ document.addEventListener("DOMContentLoaded", function () {
     confirmation: "assets/sounds/confirmation.mp3"
   };
   const ATOMIC_SOUND_ASSETS = {
-    atomicBlast: "assets/sounds/atomic/blast.wav",
-    atomicKingBlast: "assets/sounds/atomic/king-blast.wav"
+    atomicBlast: "assets/sounds/atomic/blast.wav?v=r2",
+    atomicKingBlast: "assets/sounds/atomic/king-blast.wav?v=r2"
   };
   const gameSoundPlayers = {};
 
@@ -8512,6 +8512,7 @@ document.addEventListener("DOMContentLoaded", function () {
     variantSelect.value = variant;
     twinModeSelect.value = mode;
     twinColorSelect.value = color || "w";
+    if (variant === "atomic" && soundEnabled) preloadAtomicSounds();
   }
 
   function restoreStandardAfterExit() {
@@ -11095,6 +11096,10 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   }
 
+  function preloadAtomicSounds() {
+    Object.keys(ATOMIC_SOUND_ASSETS).forEach(getGameSoundPlayer);
+  }
+
   function getGameSoundPlayer(type) {
     const source = SOUND_ASSETS[type] || ATOMIC_SOUND_ASSETS[type] || SOUND_ASSETS.move;
 
@@ -11105,6 +11110,11 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!gameSoundPlayers[type]) {
       const player = new Audio(source);
       player.preload = "auto";
+      if (ATOMIC_SOUND_ASSETS[type]) {
+        player.addEventListener("error", function () {
+          if (gameSoundPlayers[type] === player) delete gameSoundPlayers[type];
+        }, { once: true });
+      }
       gameSoundPlayers[type] = player;
     }
 
@@ -11116,6 +11126,7 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
+    if (ATOMIC_SOUND_ASSETS[type]) stopAtomicSounds();
     const player = getGameSoundPlayer(type);
 
     if (!player) {
@@ -11785,6 +11796,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   window.addEventListener("pagehide", () => {
     duckAudio.stop();
+    stopAtomicSounds();
     if (duckReminderTimer !== null) {
       clearDuckReminder();
       updateStatus();
@@ -11920,6 +11932,7 @@ document.addEventListener("DOMContentLoaded", function () {
       }
     }
     else if (game.variantId === "three-check") extraCheckSound.unlock();
+    else if (game.variantId === "atomic") preloadAtomicSounds();
     updateIconControls();
     if (twinKingsActive) twinKingsUi.savePreferences();
     scheduleSaveMainGameSession();
