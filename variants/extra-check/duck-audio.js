@@ -1,16 +1,7 @@
 (function (root) {
   "use strict";
 
-  const volumes = {
-    "discord-quack-sound-effect.mp3": 1,
-    "quack-reverb.mp3": 0.64,
-    "censor-beep-duck-bird_V2wv2eV.mp3": 1,
-    "sms-squeez.mp3": 0.19,
-    "duck-toy-sound.mp3": 0.49,
-    "duck-sound-meme.mp3": 0.17
-  };
-  const normal = Object.keys(volumes);
-  const revised = new Set(["discord-quack-sound-effect.mp3", "quack-reverb.mp3", "censor-beep-duck-bird_V2wv2eV.mp3"]);
+  const meme = "duck-sound-meme.mp3";
   const angry = "donald-duck-angry.mp3";
 
   function installPressFeedback(board, isAngry) {
@@ -65,7 +56,7 @@
       random = Math.random, createAudio = url => new Audio(url) } = {}) {
     let active = null;
     const resetFeedback = board && installPressFeedback(board, () => active?.angryStarted);
-    let last = null;
+    let needsMeme = false;
     let count = 0;
     let misses = 0;
     let hasBeenAngry = false;
@@ -86,20 +77,17 @@
 
     function play() {
       if (active) return;
-      const choices = normal.filter(file => file !== last);
-      const eligible = last !== angry && (hasBeenAngry || count >= 9);
+      const eligible = !needsMeme && (hasBeenAngry || count >= 9);
       const chance = Math.min(100, 5 * (misses + 1)) / 100;
-      const file = eligible && random() < chance ? angry :
-        choices[Math.floor(random() * choices.length)];
+      const file = eligible && random() < chance ? angry : meme;
       let audio;
       try {
         const url = new URL(file, base);
-        if (revised.has(file)) url.searchParams.set("v", "r2");
+        url.searchParams.set("v", "r4");
         audio = createAudio(url.href);
       } catch {
         return;
       }
-      audio.volume = file === angry ? 0.18 : volumes[file];
       const clip = {
         audio,
         angryStarted: false,
@@ -118,7 +106,7 @@
         Promise.resolve(audio.play()).then(() => {
           if (active !== clip) return;
           count++;
-          last = file;
+          needsMeme = file === angry;
           if (file === angry) {
             hasBeenAngry = true;
             misses = 0;
@@ -143,6 +131,7 @@
       resetFeedback?.();
       count = 0;
       misses = 0;
+      needsMeme = false;
       hasBeenAngry = false;
     }
 

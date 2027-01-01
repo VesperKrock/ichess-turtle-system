@@ -3,6 +3,7 @@ import { test } from "node:test";
 import duckAudio from "./duck-audio.js";
 
 const special = "donald-duck-angry.mp3";
+const meme = "duck-sound-meme.mp3";
 
 function fixture() {
   const clips = [], values = [], mood = [], reminders = [];
@@ -33,32 +34,20 @@ function fixture() {
   return { controller, start, clips, mood, reminders, draws: () => draws };
 }
 
-test("seven sounds are sampled without repeats or an angry clip before click ten", async () => {
-  const { controller, start, mood } = fixture();
-  const heard = new Set();
-  let last;
-  for (const draw of [0, 0.2, 0.4, 0.6, 0.8, 0.99, 0, 0, 0]) {
-    const clip = await start(draw);
-    assert.notEqual(clip.file, special);
-    assert.notEqual(clip.file, last);
-    last = clip.file;
-    heard.add(last);
+test("Meme repeats on the first nine successful clicks without drawing random numbers", async () => {
+  const { controller, start, draws } = fixture();
+  for (let click = 1; click < 10; click++) {
+    const clip = await start();
+    assert.equal(clip.file, meme);
     clip.end();
   }
-  assert.equal(heard.size, 6);
   assert.equal(controller.count(), 9);
-  const tenth = await start(0.05, 0.5);
-  assert.notEqual(tenth.file, special);
+  assert.equal(draws(), 0);
+  const tenth = await start(.05);
+  assert.equal(tenth.file, meme);
   tenth.end();
-  const firstAngry = await start(0.09999);
-  assert.equal(firstAngry.file, special);
-  assert.equal(mood.at(-1), true);
-  firstAngry.end();
-  assert.equal(mood.at(-1), false);
-  const cooldown = await start(0);
-  assert.notEqual(cooldown.file, special);
-  cooldown.end();
-  assert.equal((await start(0)).file, special);
+  assert.equal((await start(.09999)).file, special);
+  assert.equal(draws(), 2);
 });
 
 test("only a real ended event reopens a healthy clip and blocked clicks do not count", async () => {
@@ -66,13 +55,13 @@ test("only a real ended event reopens a healthy clip and blocked clicks do not c
   controller.play();
   controller.play();
   assert.equal(clips.length, 1);
-  assert.equal(draws(), 1);
+  assert.equal(draws(), 0);
   assert.equal(controller.count(), 0);
   clips[0].resolve();
   await Promise.resolve();
   for (let click = 0; click < 100; click++) controller.play();
   assert.equal(clips.length, 1);
-  assert.equal(draws(), 1);
+  assert.equal(draws(), 0);
   assert.equal(controller.count(), 1);
   assert.equal(clips[0].pausedByController, false);
   clips[0].end();
@@ -101,8 +90,8 @@ test("load failure, play rejection and reset never leave admission locked", asyn
 
 async function missUntil(start, click) {
   for (let i = 1; i < click; i++) {
-    const clip = await (i < 10 ? start(0.99) : start(0.99999, 0.99));
-    assert.notEqual(clip.file, special, "early hit at click " + i);
+    const clip = await (i < 10 ? start() : start(.99999));
+    assert.equal(clip.file, meme, "early hit at click " + i);
     clip.end();
   }
 }
@@ -111,7 +100,7 @@ test("first-cycle thresholds are 5%, 30%, 55% and 100% at clicks 10, 15, 20 and 
   for (const [click, limit] of [[10, .05], [15, .3], [20, .55]]) {
     const miss = fixture();
     await missUntil(miss.start, click);
-    assert.notEqual((await miss.start(limit, 0)).file, special);
+    assert.notEqual((await miss.start(limit)).file, special);
 
     const hit = fixture();
     await missUntil(hit.start, click);
@@ -124,23 +113,28 @@ test("first-cycle thresholds are 5%, 30%, 55% and 100% at clicks 10, 15, 20 and 
 });
 
 test("angry resets the ramp after one required normal and the new cycle is capped at 20 attempts", async () => {
-  const { controller, start, draws } = fixture();
+  const { controller, start, draws, clips } = fixture();
   await missUntil(start, 10);
   (await start(0)).end();
   const beforeCooldown = draws();
-  const cooldown = await start(0);
-  assert.notEqual(cooldown.file, special);
-  assert.equal(draws(), beforeCooldown + 1);
+  controller.play();
+  assert.equal(clips.at(-1).file, meme);
+  clips.at(-1).reject(Error("blocked cooldown playback"));
+  await Promise.resolve();
+  assert.equal(controller.count(), 10);
+  const cooldown = await start();
+  assert.equal(cooldown.file, meme);
+  assert.equal(draws(), beforeCooldown);
   cooldown.end();
   for (let i = 1; i < 20; i++) {
-    const clip = await start(i / 20, 0);
+    const clip = await start(i / 20);
     assert.notEqual(clip.file, special, "probability at attempt " + i);
     clip.end();
   }
   const maximum = await start(.99999);
   assert.equal(maximum.file, special);
   maximum.end();
-  (await start(0)).end();
+  (await start()).end();
   assert.equal((await start(.04999)).file, special);
 
   controller.reset();
@@ -157,7 +151,7 @@ test("failed audio does not advance the probability ramp", async () => {
   clips.at(-1).reject(Error("blocked playback"));
   await Promise.resolve();
   assert.equal(controller.count(), 9);
-  assert.notEqual((await start(.05, 0)).file, special);
+  assert.notEqual((await start(.05)).file, special);
 });
 
 test("only natural completion of a started angry clip requests a reminder after clearing the mood", async () => {

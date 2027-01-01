@@ -23,6 +23,7 @@ const ended = page => page.evaluate(() => qaClips.at(-1).player.dispatchEvent(ne
 const modal = page => page.locator("#onlineRoomModal");
 const errors = [];
 const special = "donald-duck-angry.mp3";
+const meme = "duck-sound-meme.mp3";
 const message = /Thôi đừng chọc bạn Vịt nữa, tập trung đánh cờ đi! 🦆|Stop teasing the duck and focus on your game! 🦆/;
 const status = page => page.locator("#status");
 const reminder = page => status(page).filter({ hasText: message });
@@ -67,9 +68,16 @@ async function open({ realNormal = false, mockAngry = false, ...options } = {}) 
     };
   }, { realNormal, mockAngry, special });
   const page = await context.newPage();
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (url.pathname.includes("/sounds/duck/") && ![meme, special].includes(url.pathname.split("/").at(-1))) {
+      errors.push("Unexpected Duck audio request " + url.pathname);
+    }
+  });
   page.setDefaultTimeout(14000);
   page.on("pageerror", error => errors.push(error.message));
   await page.goto(site);
+  await page.waitForFunction(() => localStorage.getItem("ichessMainGame.v1") !== null);
   return { context, page };
 }
 
@@ -92,7 +100,6 @@ async function move(page, from, to, duck, action = "click") {
 
 async function triggerAngry(page, square, action = "click", alreadyPlayed = 0) {
   for (let count = alreadyPlayed; count < 9; count++) {
-    await draw(page, [0]);
     await board(page, square)[action]();
     await played(page, count + 1);
     await ended(page);
@@ -101,7 +108,7 @@ async function triggerAngry(page, square, action = "click", alreadyPlayed = 0) {
   await board(page, square)[action]();
   await played(page, 10);
   await page.locator("#board.duck-angry").waitFor();
-  assert.equal((await heard(page)).at(-1), special);
+  assert.deepEqual(await heard(page), [...Array(9).fill(meme), special]);
 }
 
 async function loadDuckPosition(page) {
@@ -120,7 +127,7 @@ async function loadDuckPosition(page) {
 }
 
 async function testTouch(device, reducedMotion = "no-preference") {
-  const { context, page } = await open({ ...devices[device], reducedMotion, mockAngry: true });
+  const { context, page } = await open({ ...devices[device], reducedMotion, mockAngry: reducedMotion === "reduce" });
   await loadDuckPosition(page);
   const cell = board(page, "d5");
   await cell.scrollIntoViewIfNeeded();
@@ -156,7 +163,12 @@ async function testTouch(device, reducedMotion = "no-preference") {
   assert.equal(await page.evaluate(() => qaBounces), bounces);
   assert.deepEqual(await cell.boundingBox(), box);
   assert.equal((await heard(page)).length, 10);
-  await ended(page);
+  if (reducedMotion === "reduce") await ended(page);
+  else {
+    await page.waitForFunction(() => qaClips.at(-1).naturalEnd === true);
+    const seconds = await page.evaluate(() => qaClips.at(-1).player.duration);
+    assert.ok(seconds > 9.27 && seconds < 9.36);
+  }
   await reminder(page).waitFor();
   assert.equal(await shake(page, "d5"), "none");
   await ply(page, 1);
@@ -171,31 +183,25 @@ async function testTouch(device, reducedMotion = "no-preference") {
 async function testRealNormalMedia(device) {
   const { context, page } = await open({ ...(device && devices[device]), realNormal: true });
   await loadDuckPosition(page);
-  const clips = [
-    ["discord-quack-sound-effect.mp3", 0, 1.08, 1.13, 1],
-    ["quack-reverb.mp3", 0, 0.99, 1.03, 0.64],
-    ["censor-beep-duck-bird_V2wv2eV.mp3", 0.25, 0.28, 0.34, 1]
-  ];
   const action = device ? "tap" : "click";
   const result = [];
-  for (const [index, [file, random, min, max, volume]] of clips.entries()) {
-    await draw(page, [random]);
+  for (let index = 0; index < 2; index++) {
     await board(page, "d5")[action]();
     await played(page, index + 1);
     await page.waitForFunction(() => qaClips.at(-1).naturalEnd === true);
     const values = await page.evaluate(() => {
       const { player, name } = qaClips.at(-1);
       return { file: name, seconds: player.duration, playedTo: player.currentTime, volume: player.volume,
-        versioned: new URL(player.currentSrc).searchParams.get("v") === "r2" };
+        versioned: new URL(player.currentSrc).searchParams.get("v") === "r4" };
     });
-    assert.equal(values.file, file);
-    assert.ok(values.seconds >= min && values.seconds <= max);
+    assert.equal(values.file, meme);
+    assert.ok(values.seconds > .15 && values.seconds < .19);
     assert.ok(values.playedTo >= values.seconds - .02);
-    assert.equal(values.volume, volume);
+    assert.equal(values.volume, 1);
     assert.equal(values.versioned, true);
     result.push(values);
   }
-  assert.equal((await heard(page)).length, 3);
+  assert.deepEqual(await heard(page), [meme, meme]);
   await context.close();
   console.log(JSON.stringify({ nativePlayback: device || "desktop", clips: result }));
 }
@@ -232,9 +238,7 @@ async function testThemesAndMode() {
 try {
   const { context, page } = await open();
   assert.deepEqual(await heard(page), []);
-  const media = await page.evaluate(async () => {
-    const files = ["discord-quack-sound-effect.mp3", "quack-reverb.mp3", "censor-beep-duck-bird_V2wv2eV.mp3",
-      "sms-squeez.mp3", "duck-toy-sound.mp3", "duck-sound-meme.mp3", "donald-duck-angry.mp3"];
+  const media = await page.evaluate(async files => {
     const decoder = new AudioContext();
     try {
       return await Promise.all(files.map(async file => {
@@ -246,7 +250,7 @@ try {
         return { file, seconds: Math.round(data.duration * 100) / 100, rms: Math.round(rms * 1000) / 1000 };
       }));
     } finally { await decoder.close(); }
-  });
+  }, [meme, special]);
   assert.ok(media.every(clip => clip.seconds > 0 && clip.rms > 0));
   console.log(JSON.stringify({ decodedMedia: media }));
   await choose(page, "local");
@@ -298,7 +302,10 @@ try {
   await page.screenshot({ path: resolve(output, "duck-reminder-desktop.png") });
   assert.equal(await page.locator("#board.duck-angry").count(), 0);
   const duration = await page.evaluate(() => qaClips.at(-1).player.duration);
-  assert.equal(await page.evaluate(() => qaClips.at(-1).naturalEnd), true);
+  assert.deepEqual(await page.evaluate(() => {
+    const { player, naturalEnd } = qaClips.at(-1);
+    return { naturalEnd, volume: player.volume, version: new URL(player.currentSrc).searchParams.get("v") };
+  }), { naturalEnd: true, volume: 1, version: "r4" });
   assert.ok(duration > 9.27 && duration < 9.36);
   assert.equal(await shake(page, "g6"), "none");
   assert.match(await status(page).textContent(), /Thôi đừng chọc/);
@@ -306,11 +313,10 @@ try {
   await page.click("#languageButton");
   await page.click("#settingsPopoverButton");
   assert.match(await status(page).textContent(), /Stop teasing the duck/);
-  await draw(page, [0]);
   await board(page, "g6").click();
   await played(page, 11);
   await page.waitForFunction(bounces => qaBounces > bounces, bounces);
-  assert.notEqual((await heard(page)).at(-1), special);
+  assert.equal((await heard(page)).at(-1), meme);
   const regularBounces = await page.evaluate(() => qaBounces);
   await board(page, "g6").click();
   await page.waitForFunction(bounces => qaBounces > bounces, regularBounces);
@@ -387,9 +393,9 @@ try {
   await host.page.unroute(disconnect, fail);
   await status(host.page).filter({ hasText: /Mất kết nối Online|Online connection lost/ }).waitFor({ state: "hidden" });
   assert.equal(await reminder(host.page).count(), 0);
-  await draw(host.page, [0]);
   await board(host.page, "d5").click();
   await played(host.page, 11);
+  assert.equal((await heard(host.page)).at(-1), meme);
   await ended(host.page);
   await draw(host.page, [0]);
   await board(host.page, "d5").click();
@@ -407,7 +413,7 @@ try {
   assert.equal(await guest.page.locator("#duckAudioSummary").isVisible(), false);
   const record = await host.page.evaluate(() => JSON.parse(localStorage.getItem("ichessGameHistory.v1")).find(item => item.variant === "duck-chess"));
   assert.match(record.movesTextEn, /e4@d5/);
-  assert.ok(!record.movesTextEn.includes("quack"));
+  assert.ok(!record.movesTextEn.includes(meme) && !record.movesTextEn.includes(special));
   assert.deepEqual(errors, []);
   console.log(`PASS two ${production ? "Production" : "local"} Online clients keep audio and game counts local, with the same SAN, History and server state`);
 } finally {
