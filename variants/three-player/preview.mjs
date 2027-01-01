@@ -3,7 +3,7 @@ import { POLYGONS, OUTLINE, HALF_HEIGHT, hitTest, rotatePoint } from "./geometry
 import { initialPosition, RULESETS } from "./position.mjs";
 import { checkingSeats, placeForPreview, previewMoves } from "./movement.mjs";
 import { legalMoves } from "./engine.mjs";
-import { LOCAL_KEY, newSession, restoreSession } from "./local-session.mjs";
+import { LEGACY_LOCAL_KEY, LOCAL_KEY, newSession, restoreSession } from "./local-session.mjs";
 import { REVIEW_SCENES } from "./review-scenes.mjs";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -33,7 +33,8 @@ const RESULT_LABELS = {
   "last-survivor": ["Sinh tồn đến cuối cùng", "Last survivor"], stalemate: ["Hết nước hợp lệ", "Stalemate"],
   "insufficient-material": ["Không đủ quân còn hoạt động", "Insufficient active material"],
   "threefold-repetition": ["Lặp thế ba lần", "Threefold repetition"], "fifty-rounds": ["Luật 50 vòng", "Fifty-round rule"],
-  "capturable-king-policy": ["Cần quyết định luật về Vua có thể bị bắt trước lượt", "Capturable-king policy pending"]
+  "multiple-king-targets": ["Thế nhập có hai Vua có thể bị bắt", "Imported position has two capturable kings"],
+  "unverified-king-position": ["Cần nước đi hợp lệ để xác nhận phán quyết Vua", "King ruling requires a verified move"]
 };
 const TARGET_KEY = "ichessVariants.three-player.showLegalMoves";
 const seatFromCode = { w: "white", r: "red", b: "black" };
@@ -98,6 +99,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
       <p role="status" aria-live="polite"></p>
       <div class="three-player-targets"></div>
     </div>
+    <small id="threePlayerLegacy" hidden></small>
     <button type="button" id="threePlayerReset" data-copy="reset"></button>
     <div class="three-player-game-controls" hidden>
       <div class="three-player-turn-buttons">
@@ -241,10 +243,14 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   const bi = (vi, en) => language === "vi" ? vi : en;
   let session;
   let storageError = false;
+  let legacySave = false;
   let routes = [];
 
   if (playLocal) {
-    try { session = restoreSession(localStorage.getItem(LOCAL_KEY)); } catch {}
+    try {
+      session = restoreSession(localStorage.getItem(LOCAL_KEY));
+      legacySave = JSON.parse(localStorage.getItem(LEGACY_LOCAL_KEY))?.ruleVersion === "green-3pc-local-v1";
+    } catch {}
     session ??= newSession();
     ruleset.value = session.state.rulesetId;
   }
@@ -258,6 +264,9 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     for (const node of panel.querySelectorAll("[data-copy]")) node.textContent = bi(...COPY[node.dataset.copy]);
     for (const node of promotionDialog.querySelectorAll("[data-copy]")) node.textContent = bi(...COPY[node.dataset.copy]);
     if (playLocal) panel.querySelector("#threePlayerReset").textContent = bi("Bắt đầu ván mới", "New game");
+    const legacy = panel.querySelector("#threePlayerLegacy");
+    legacy.hidden = !legacySave;
+    legacy.textContent = bi("Bản lưu R1 được giữ riêng theo phiên bản luật cũ.", "The R1 save is preserved under its original rules version.");
     switchLink.textContent = playLocal ? bi("Xem sơ đồ nước đi", "Explore move diagrams") : bi("Chơi ván 3 người", "Play a three-player game");
     for (const option of themeSelect.options) option.textContent = bi(...THEMES[option.value]);
     for (const option of sceneSelect.options) option.textContent = bi(REVIEW_SCENES[option.value].label, SCENE_EN[option.value]);
@@ -342,18 +351,29 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     prev.disabled = session.review === 0;
     next.disabled = session.review === session.cursor;
     history.replaceChildren();
-    for (let index = 1; index <= session.cursor; index++) {
-      const frame = session.frame(index);
+    function historyRow(index, label, event = false) {
       const row = document.createElement("li");
+      if (event) row.className = "three-player-elimination";
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.frame = index;
-      if (index === (session.review ?? session.cursor)) button.setAttribute("aria-current", "step");
-      const move = frame.lastMove;
-      const claimed = frame.ply === session.frame(index - 1).ply;
-      button.textContent = claimed ? outcome(frame.result) : `${frame.ply}. ${SEAT_LABELS[move.seat]} · ${moveLabel(frame)}`;
+      if (!event && index === (session.review ?? session.cursor)) button.setAttribute("aria-current", "step");
+      button.textContent = label;
       row.append(button);
       history.append(row);
+    }
+    for (let index = 1; index <= session.cursor; index++) {
+      const frame = session.frame(index);
+      const previous = session.frame(index - 1);
+      const move = frame.lastMove;
+      const claimed = frame.ply === previous.ply;
+      historyRow(index, claimed ? outcome(frame.result) : `${frame.ply}. ${SEAT_LABELS[move.seat]} · ${moveLabel(frame)}`);
+      for (const defeat of frame.eliminations.slice(previous.eliminations.length)) {
+        const who = SEAT_LABELS[defeat.seat];
+        const credit = SEAT_LABELS[defeat.creditedTo];
+        const label = bi(`${who} bị loại, ghi công ${credit}`, `${who} eliminated, credit to ${credit}`);
+        historyRow(index, label + " · " + bi(...RESULT_LABELS[defeat.reason]), true);
+      }
     }
   }
 

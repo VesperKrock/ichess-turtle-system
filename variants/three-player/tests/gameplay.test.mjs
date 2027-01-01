@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { initialPosition, checkingSeats, legalMoves, playMove, positionKey, settlePosition, claimableDraw } from "../engine.mjs";
 import { newSession, restoreSession } from "../local-session.mjs";
+import { SEATS } from "../topology.mjs";
 
 const seat = { W: "white", R: "red", B: "black" };
 const initialKings = { "W-e1": "Wk", "R-e1": "Rk", "B-e1": "Bk" };
@@ -177,13 +178,103 @@ test("Last Survivor freezes an eliminated army and continues with two people", (
   assert.deepEqual(final.result.placements, ["white", "black", "red"]);
 });
 
-test("Green Chess capturable king result and explicitly pending Last Survivor case", () => {
+function rotate(value, steps) {
+  const letters = "WRB";
+  return letters[(letters.indexOf(value[0]) + steps) % letters.length] + value.slice(1);
+}
+
+test("legal discovered attack resolves the capturable king under both rulesets for each seat", () => {
   const pieces = { "W-a1": "Wk", "R-e1": "Rk", "B-e1": "Bk", "W-a4": "Br", "W-a2": "Rn" };
-  const first = apply(position(pieces, { turn: "red" }), "W-a2", "W-c3");
-  assert.equal(first.result.winner, "black");
-  assert.equal(first.result.reason, "capturable-king");
-  const last = apply(position(pieces, { turn: "red", rulesetId: "last-survivor" }), "W-a2", "W-c3");
-  assert.deepEqual(last.result, { kind: "pending", reason: "capturable-king-policy", actor: "black", victims: ["white"] });
+  for (let steps = 0; steps < 3; steps++) {
+    const [victim, mover, actor] = [0, 1, 2].map(index => SEATS[(index + steps) % 3]);
+    const rotated = Object.fromEntries(Object.entries(pieces).map(([id, code]) => [rotate(id, steps), rotate(code, steps)]));
+    const from = rotate("W-a2", steps);
+    const to = rotate("W-c3", steps);
+    const kingAt = rotate("W-a1", steps);
+    const first = apply(position(rotated, { turn: mover }), from, to);
+    assert.deepEqual(first.result, {
+      kind: "win", reason: "capturable-king", winner: actor, loser: victim, third: mover,
+      scoreBySeat: { [actor]: 1, [victim]: 0, [mover]: .5 }
+    });
+    assert.equal(first.pieces[kingAt].type, "k");
+    assert.deepEqual(legalMoves(first), []);
+
+    const last = apply(position(rotated, { turn: mover, rulesetId: "last-survivor" }), from, to);
+    assert.equal(last.result, null);
+    assert.equal(last.turn, actor);
+    assert.equal(last.ply, 1);
+    assert.equal(last.lastMove.seat, mover);
+    assert.deepEqual(last.activeSeats, SEATS.filter(seat => seat !== victim));
+    assert.equal(last.pieces[kingAt].type, "k");
+    assert.deepEqual(last.eliminations, [{ seat: victim, creditedTo: actor, checkingSeats: [actor], ply: 1, reason: "capturable-king" }]);
+    assert.deepEqual(settlePosition(last), last);
+    assert.ok(targetIds(last, rotate("W-a4", steps)).includes(kingAt));
+  }
+});
+
+test("two capturable kings and an unverified single target produce no automatic winner", () => {
+  const pieces = { "W-a1": "Wk", "W-d1": "Rk", "B-e1": "Bk", "W-a4": "Br", "W-d4": "Br" };
+  for (const rulesetId of ["first-checkmate", "last-survivor"]) {
+    const state = position(pieces, { rulesetId, turn: "black" });
+    assert.ok(!targetIds(state, "W-a4").includes("W-a1"));
+    assert.deepEqual(checkingSeats(state, "white"), ["black"]);
+    assert.deepEqual(checkingSeats(state, "red"), ["black"]);
+    const settled = settlePosition(state);
+    assert.deepEqual(settled.result, { kind: "pending", reason: "multiple-king-targets", actor: "black", victims: ["white","red"] });
+    assert.deepEqual(settled.eliminations, []);
+    assert.deepEqual(legalMoves(settled), []);
+    const single = settlePosition(position({ ...pieces, "W-d4": "Bn" }, { rulesetId, turn: "black" }));
+    assert.equal(single.result.reason, "unverified-king-position");
+  }
+});
+
+test("a pinned capture and a frozen blocker are insufficient for automatic adjudication", () => {
+  const pinned = position({
+    "W-b1": "Wk", "R-e1": "Rk", "W-h4": "Bk", "W-b4": "Br", "W-a4": "Rr", "W-b2": "Rn"
+  }, { turn: "red" });
+  const after = apply(pinned, "W-b2", "W-d3");
+  assert.deepEqual(checkingSeats(after, "white"), ["black"]);
+  assert.equal(after.turn, "black");
+  assert.equal(after.result, null);
+
+  const blocked = position({
+    "W-a1": "Wk", "R-e1": "Rk", "B-e1": "Bk", "W-a4": "Br", "W-a2": "Rp"
+  }, { turn: "black", rulesetId: "last-survivor", activeSeats: ["white", "black"] });
+  assert.equal(settlePosition(blocked).result, null);
+  assert.deepEqual(checkingSeats(blocked, "white"), []);
+  assert.deepEqual(targetIds(blocked, "W-a2"), []);
+  assert.ok(targetIds(blocked, "W-a4").includes("W-a2"));
+  assert.ok(!targetIds(blocked, "W-a4").includes("W-a1"));
+});
+
+test("adjudication is atomic with castling and en passant and survives Undo, Redo, Replay and F5", () => {
+  const pieces = { "R-c2": "Wk", "R-e1": "Rk", "B-e1": "Bk", "R-a2": "Br", "R-b2": "Rp", "R-a4": "Bp" };
+  const opening = position(pieces, { turn: "red", rulesetId: "last-survivor" });
+  opening.castling.white = { kingSide: true, queenSide: true };
+  const game = newSession("last-survivor", opening);
+  assert.ok(game.play({ from: "R-b2", to: "R-b4" }));
+  const eliminated = game.state;
+  assert.equal(eliminated.turn, "black");
+  assert.deepEqual(eliminated.activeSeats, ["red", "black"]);
+  assert.deepEqual(eliminated.castling.white, { kingSide: false, queenSide: false });
+  assert.deepEqual(eliminated.enPassant[0].eligibleSeats, ["black"]);
+  assert.ok(legalMoves(eliminated, "R-a4").some(move => move.kind === "en-passant" && move.to === "R-b3"));
+  assert.ok(game.undo());
+  assert.equal(game.state.eliminations.length, 0);
+  assert.equal(game.state.turn, "red");
+  assert.ok(game.redo());
+  assert.deepEqual(game.state, eliminated);
+  assert.ok(game.seek(0));
+  const stored = game.serialize();
+  assert.equal(restoreSession(JSON.stringify({ ...stored, ruleVersion: "green-3pc-local-v1" })), null);
+  const restored = restoreSession(JSON.stringify(stored));
+  assert.equal(restored.view.eliminations.length, 0);
+  assert.equal(restored.state.eliminations.length, 1);
+  assert.deepEqual(restored.state, eliminated);
+  assert.ok(restored.seek(null));
+  assert.ok(restored.play({ from: "R-a4", to: "R-b3" }));
+  assert.equal(restored.state.pieces["R-b4"], undefined);
+  assert.equal(restored.state.eliminations.length, 1);
 });
 
 test("stalemate draws for three or two seats, and bare active kings cannot mate", () => {

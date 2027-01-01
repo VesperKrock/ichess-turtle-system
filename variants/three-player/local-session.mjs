@@ -2,7 +2,8 @@ import { BOARD_ID, CELL_BY_ID, SEATS } from "./topology.mjs";
 import { RULESETS } from "./position.mjs";
 import { RULE_VERSION, claimDraw, claimableDraw, initialPosition, playMove, positionKey, settlePosition } from "./engine.mjs";
 
-export const LOCAL_KEY = "ichessVariants.three-player.r1.session.v1";
+export const LEGACY_LOCAL_KEY = "ichessVariants.three-player.r1.session.v1";
+export const LOCAL_KEY = "ichessVariants.three-player.r11.session.v2";
 
 function validOpening(position, rulesetId) {
   if (position?.boardId !== BOARD_ID || position.schemaVersion !== 1 || position.rulesetId !== rulesetId ||

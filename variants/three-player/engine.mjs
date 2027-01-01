@@ -2,7 +2,7 @@ import { CELLS, CELL_BY_ID, SEATS, cellId } from "./topology.mjs";
 import { initialPosition, PROMOTIONS } from "./position.mjs";
 import { attackTargets, checkingSeats, pseudoMoves } from "./movement.mjs";
 
-export const RULE_VERSION = "green-3pc-local-v1";
+export const RULE_VERSION = "green-3pc-local-v2";
 export { initialPosition, checkingSeats };
 const CASTLES = {
   kingSide: { rook: 7, open: [5, 6], through: 5, kingTo: 6, rookTo: 5 },
@@ -166,20 +166,30 @@ function immediateKingTargets(position) {
   const kings = Object.keys(pieces).filter(id => pieces[id].type === "k" &&
     pieces[id].seat !== turn && activeSeats.includes(pieces[id].seat));
   const own = Object.keys(pieces).filter(id => pieces[id].seat === turn);
-  return kings.filter(to => own.some(from => attackTargets(position, from).includes(to) &&
-    isSafe(position, { from, to, capturedAt: to }, turn))).map(id => pieces[id].seat);
+  const threatened = new Set();
+  for (const from of own) {
+    const attacks = attackTargets(position, from);
+    for (const to of kings) {
+      if (attacks.includes(to) && isSafe(position, { from, to, capturedAt: to }, turn)) threatened.add(pieces[to].seat);
+    }
+  }
+  return SEATS.filter(seat => threatened.has(seat));
 }
 
-export function settlePosition(position) {
+function adjudicate(position, verifiedMove) {
   let current = position;
   while (!current.result) {
     const capturable = immediateKingTargets(current);
     if (capturable.length) {
-      if (capturable.length > 1 || current.rulesetId === "last-survivor") {
-        return { ...current, result: { kind: "pending", reason: "capturable-king-policy",
+      // A legal move protects the mover's king. At most one other opponent
+      // remains as a target for the next seat. Imported openings lack that proof.
+      if (!verifiedMove || capturable.length > 1) {
+        const reason = capturable.length > 1 ? "multiple-king-targets" : "unverified-king-position";
+        return { ...current, result: { kind: "pending", reason,
           actor: current.turn, victims: capturable } };
       }
-      return resolveDefeat(current, capturable[0], current.turn, [current.turn], "capturable-king");
+      current = resolveDefeat(current, capturable[0], current.turn, [current.turn], "capturable-king");
+      continue;
     }
     const mateCandidate = current.turn;
     if (!Object.keys(current.pieces).some(id => legalFrom(current, id).length)) {
@@ -197,6 +207,10 @@ export function settlePosition(position) {
   return current;
 }
 
+export function settlePosition(position) {
+  return adjudicate(position, false);
+}
+
 export function playMove(position, intent) {
   if (!intent || !CELL_BY_ID[intent.from] || !CELL_BY_ID[intent.to]) return null;
   const move = legalMoves(position, intent.from).find(candidate =>
@@ -205,13 +219,13 @@ export function playMove(position, intent) {
   const mover = position.pieces[move.from];
   const captured = move.capturedAt ? position.pieces[move.capturedAt] : null;
   const turn = nextSeat(mover.seat, position.activeSeats);
-  return settlePosition({
+  return adjudicate({
     ...position, ...rightsAfterMove(position, move, mover, captured), turn, ply: position.ply + 1,
     quietPly: mover.type === "p" || captured ? 0 : position.quietPly + 1,
     pieces: piecesAfter(position, move),
     lastMove: { ...move, seat: mover.seat, pieceId: mover.id, pieceType: mover.type,
       ...(captured ? { captured: { ...captured } } : {}) }
-  });
+  }, true);
 }
 
 export function positionKey(position) {

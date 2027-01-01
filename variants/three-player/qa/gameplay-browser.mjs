@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { POLYGONS } from "../geometry.mjs";
 import { initialPosition, RULE_VERSION } from "../engine.mjs";
-import { LOCAL_KEY } from "../local-session.mjs";
+import { LEGACY_LOCAL_KEY, LOCAL_KEY } from "../local-session.mjs";
 import { servePreview } from "./serve.mjs";
 
 const modulePath = process.env.PLAYWRIGHT_MODULE;
@@ -78,6 +78,11 @@ async function saved(page) {
 
 try {
   const desktop = await open();
+  const legacy = JSON.stringify({ schemaVersion: 1, ruleVersion: "green-3pc-local-v1", cursor: 1,
+    actions: [{ kind: "move", from: "W-a2", to: "W-a4" }] });
+  await desktop.evaluate(([key, save]) => localStorage.setItem(key, save), [LEGACY_LOCAL_KEY, legacy]);
+  await desktop.reload();
+  await desktop.locator("#threePlayerLegacy").waitFor();
   assert.equal(await desktop.locator(".three-player-cell").count(), 96);
   assert.equal(await desktop.locator(".three-player-artwork image").count(), 48);
   assert.match(await heading(desktop), /Thục/);
@@ -94,6 +99,7 @@ try {
   await desktop.mouse.up();
   assert.match(await heading(desktop), /Thục/);
   assert.equal((await saved(desktop)).actions.length, 3);
+  assert.equal(await desktop.evaluate(key => localStorage.getItem(key), LEGACY_LOCAL_KEY), legacy);
   await desktop.locator("#threePlayerUndo").click();
   assert.match(await heading(desktop), /Ngụy/);
   await desktop.locator("#threePlayerRedo").click();
@@ -167,6 +173,24 @@ try {
   await move(desktop, "B-c2", "B-a2");
   assert.match(await heading(desktop), /Thục thắng.*Sinh tồn/);
   console.log("PASS both win modes, frozen pieces, capture, skip eliminated seat and final survivor");
+
+  await load(desktop, { "W-a1": "Wk", "R-e1": "Rk", "B-e1": "Bk", "W-a4": "Br", "W-a2": "Rn" },
+    { turn: "red", rulesetId: "last-survivor" });
+  await move(desktop, "W-a2", "W-c3");
+  assert.match(await heading(desktop), /Ngụy/);
+  assert.match(await desktop.locator(".three-player-elimination").textContent(), /Thục bị loại.*Ngụy.*Vua có thể bị bắt/);
+  await desktop.locator("#threePlayerUndo").click();
+  assert.equal(await desktop.locator(".three-player-elimination").count(), 0);
+  await desktop.locator("#threePlayerRedo").click();
+  await desktop.reload();
+  await cell(desktop, "W-e1").waitFor();
+  assert.match(await heading(desktop), /Ngụy/);
+  assert.equal(await desktop.locator(".three-player-elimination").count(), 1);
+  await desktop.locator(".three-player-history summary").click();
+  await desktop.locator(".three-player-elimination button").click();
+  assert.match(await heading(desktop), /Xem lại/);
+  assert.equal(await desktop.locator(".three-player-artwork [data-piece=white].is-frozen").count(), 1);
+  console.log("PASS automatic elimination history, immediate continuation, Undo/Redo, Replay, F5 and legacy save isolation");
 
   await desktop.locator("#threePlayerRuleset").selectOption("first-checkmate");
   await desktop.locator("#threePlayerReset").click();

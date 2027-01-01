@@ -60,3 +60,11 @@ Ký hiệu `WK@W-a1` là Vua Thục tại ô W-a1. Với thế rút gọn, đặ
 [Green Chess · Luật ba người](https://greenchess.net/rules.php?type=three-player) · [Quy tắc chiếu](https://greenchess.net/rules.php?item=check) · [En passant](https://greenchess.net/rules.php?item=en-passant) · [Stalemate và yêu cầu hòa](https://greenchess.net/rules.php)
 
 API thuần `legalMoves(state)`, `playMove(state, intent)`, `checkingSeats(state, seat)`, `positionKey(state)` và `claimableDraw(state, occurrences)` dùng snapshot tuần tự hóa được với `RULE_VERSION`. Bộ session của R1 dựa trên lệnh hợp lệ và con trỏ lịch sử để áp dụng lại khi F5.
+
+## R1.1 · Phán quyết Vua trước lượt
+
+- **First Checkmate.** Từ trạng thái sau một nước đã được engine xác nhận, ghế kế tiếp được ghi thắng nếu có thể bắt đúng một Vua sống trước lượt của nạn nhân. Xác minh nước bắt giả định giữ Vua ghế đó an toàn. Kết quả ghi người thắng, người thua và ghế giữa. [Green Chess · phán quyết trước lượt](https://greenchess.net/rules.php?type=three-player), [Green Chess · quy tắc chiếu](https://greenchess.net/rules.php?item=check)
+- **Last Survivor.** iChess áp dụng cùng điều kiện để loại và đông cứng nạn nhân. Ghế đã được ghi công tiếp tục đúng lượt, với quyền nhập thành và en passant cập nhật ở cùng frame. Vua đông cứng có thể bị bắt ở một nước sau. History và Replay hiển thị sự kiện loại riêng dưới nước gây ra sự kiện.
+- **Nhiều Vua đích.** Trạng thái đầu chuẩn có ba Vua an toàn. Sau mỗi nước hợp lệ, ghế vừa đi giữ Vua mình ngoài mọi attack map đối địch, nên ghế kế tiếp chỉ còn tối đa một Vua đối phương có thể bắt. Sau khi loại một ghế, còn tối đa một đối thủ sống. Fixture nhập hai Vua đích bị dừng mà không gán thắng, thua hoặc điểm. Thế nhập có một đích nhưng thiếu nước chuyển tiếp đã kiểm chứng cũng dừng để tránh gán kết quả từ snapshot tự tạo.
+- **Hòa.** Giữ stalemate, lặp thế, 50 vòng và tự hòa khi chỉ còn các Vua hoạt động. Một Tượng hoặc Mã còn sống chưa đủ căn cứ để xét tự hòa, đặc biệt khi quân đông cứng có thể chặn ô.
+- **Phiên bản.** R1.1 dùng `green-3pc-local-v2`. Bản R1 lưu ở khóa riêng và hiển thị thông báo khi mở giao diện mới. Lệnh R1.1 được phát lại qua engine đúng phiên bản để khôi phục frame, quyền, sự kiện và con trỏ Replay.
