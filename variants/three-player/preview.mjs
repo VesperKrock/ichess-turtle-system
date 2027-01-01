@@ -1,7 +1,9 @@
 import { CELLS, CELL_BY_ID, SEATS, SEAT_LABELS, FILES } from "./topology.mjs";
 import { POLYGONS, OUTLINE, HALF_HEIGHT, hitTest, rotatePoint } from "./geometry.mjs";
-import { initialPosition } from "./position.mjs";
+import { initialPosition, RULESETS } from "./position.mjs";
 import { checkingSeats, placeForPreview, previewMoves } from "./movement.mjs";
+import { legalMoves } from "./engine.mjs";
+import { LOCAL_KEY, newSession, restoreSession } from "./local-session.mjs";
 import { REVIEW_SCENES } from "./review-scenes.mjs";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -18,7 +20,20 @@ const SCENE_EN = { initial: "Opening position", rook: "Rook · across the seam",
 const COPY = {
   scene: ["Thế cờ", "Position"], theme: ["Màu bàn", "Board colors"], zoom: ["Phóng to", "Zoom"],
   targets: ["Hiện nước hợp lệ", "Show legal moves"], debug: ["Hiện ID ô (Debug)", "Show cell IDs (Debug)"],
-  reset: ["Đặt lại thế cờ", "Reset position"], exit: ["Về bàn iChess", "Back to iChess"]
+  reset: ["Đặt lại thế cờ", "Reset position"], exit: ["Về bàn iChess", "Back to iChess"],
+  ruleset: ["Chế độ thắng", "Win condition"], undo: ["Hoàn tác", "Undo"], redo: ["Làm lại", "Redo"],
+  claim: ["Yêu cầu hòa", "Claim draw"], history: ["Lịch sử nước đi", "Move history"],
+  replay: ["Xem lại", "Review"], prev: ["Lùi một nước", "Previous move"],
+  next: ["Tiến một nước", "Next move"], live: ["Về ván hiện tại", "Back to game"],
+  promotion: ["Phong cấp", "Promotion"], cancel: ["Hủy", "Cancel"]
+};
+const RULESET_EN = { "first-checkmate": "First checkmate wins", "last-survivor": "Last survivor wins" };
+const RESULT_LABELS = {
+  checkmate: ["Chiếu hết", "Checkmate"], "capturable-king": ["Vua có thể bị bắt", "Capturable king"],
+  "last-survivor": ["Sinh tồn đến cuối cùng", "Last survivor"], stalemate: ["Hết nước hợp lệ", "Stalemate"],
+  "insufficient-material": ["Không đủ quân còn hoạt động", "Insufficient active material"],
+  "threefold-repetition": ["Lặp thế ba lần", "Threefold repetition"], "fifty-rounds": ["Luật 50 vòng", "Fifty-round rule"],
+  "capturable-king-policy": ["Cần quyết định luật về Vua có thể bị bắt trước lượt", "Capturable-king policy pending"]
 };
 const TARGET_KEY = "ichessVariants.three-player.showLegalMoves";
 const seatFromCode = { w: "white", r: "red", b: "black" };
@@ -42,7 +57,7 @@ function pointsAttribute(points) {
 }
 
 export async function openPreview({ boardArea, sidePanel, status, boardTheme, language, showLegalMoves,
-  setLanguage, setBoardTheme, assetPath, exitUrl }) {
+  setLanguage, setBoardTheme, assetPath, exitUrl, playLocal, switchUrl }) {
   const stylesheet = document.createElement("link");
   stylesheet.rel = "stylesheet";
   stylesheet.href = new URL("./preview.css", import.meta.url);
@@ -61,6 +76,9 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     <div class="three-player-seats" aria-label="Thứ tự lượt"></div>
     <label><span data-copy="scene"></span>
       <select id="threePlayerScene"></select>
+    </label>
+    <label><span data-copy="ruleset"></span>
+      <select id="threePlayerRuleset"></select>
     </label>
     <label><span data-copy="theme"></span>
       <select id="threePlayerTheme"></select>
@@ -81,7 +99,32 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
       <div class="three-player-targets"></div>
     </div>
     <button type="button" id="threePlayerReset" data-copy="reset"></button>
+    <div class="three-player-game-controls" hidden>
+      <div class="three-player-turn-buttons">
+        <button type="button" id="threePlayerUndo" data-copy="undo"></button>
+        <button type="button" id="threePlayerRedo" data-copy="redo"></button>
+      </div>
+      <button type="button" id="threePlayerClaim" data-copy="claim" hidden></button>
+      <details class="three-player-history">
+        <summary data-copy="history"></summary>
+        <div class="three-player-review-buttons">
+          <button type="button" id="threePlayerReplay" data-copy="replay"></button>
+          <button type="button" id="threePlayerPrev" data-copy="prev" hidden></button>
+          <button type="button" id="threePlayerNext" data-copy="next" hidden></button>
+          <button type="button" id="threePlayerLive" data-copy="live" hidden></button>
+        </div>
+        <ol id="threePlayerMoves"></ol>
+      </details>
+    </div>
+    <a class="three-player-switch"></a>
     <a class="three-player-exit" data-copy="exit"></a>`;
+
+  stage.insertAdjacentHTML("beforeend", `
+    <dialog class="three-player-promotion" aria-labelledby="threePlayerPromotionTitle">
+      <h2 id="threePlayerPromotionTitle" data-copy="promotion"></h2>
+      <div class="three-player-promotion-choices"></div>
+      <form method="dialog"><button data-copy="cancel"></button></form>
+    </dialog>`);
 
   const seats = panel.querySelector(".three-player-seats");
   for (const seat of SEATS) {
@@ -94,11 +137,27 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     seats.append(item);
   }
   panel.querySelector(".three-player-exit").href = exitUrl;
+  const switchLink = panel.querySelector(".three-player-switch");
+  switchLink.href = switchUrl;
   const themeSelect = panel.querySelector("#threePlayerTheme");
   for (const id of Object.keys(THEMES)) themeSelect.add(new Option("", id));
   themeSelect.value = boardTheme;
   const sceneSelect = panel.querySelector("#threePlayerScene");
   for (const id of Object.keys(REVIEW_SCENES)) sceneSelect.add(new Option("", id));
+  const ruleset = panel.querySelector("#threePlayerRuleset");
+  for (const id of Object.keys(RULESETS)) ruleset.add(new Option("", id));
+  sceneSelect.closest("label").hidden = playLocal;
+  ruleset.closest("label").hidden = !playLocal;
+  panel.querySelector(".three-player-game-controls").hidden = !playLocal;
+  const undo = panel.querySelector("#threePlayerUndo");
+  const redo = panel.querySelector("#threePlayerRedo");
+  const claim = panel.querySelector("#threePlayerClaim");
+  const replay = panel.querySelector("#threePlayerReplay");
+  const prev = panel.querySelector("#threePlayerPrev");
+  const next = panel.querySelector("#threePlayerNext");
+  const live = panel.querySelector("#threePlayerLive");
+  const history = panel.querySelector("#threePlayerMoves");
+  const promotionDialog = stage.querySelector(".three-player-promotion");
   const zoom = panel.querySelector("#threePlayerZoom");
   const debug = panel.querySelector("#threePlayerDebug");
   const showTargets = panel.querySelector("#threePlayerTargets");
@@ -180,16 +239,29 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   let scale = 1;
   let offset = [0, 0];
   const bi = (vi, en) => language === "vi" ? vi : en;
+  let session;
+  let storageError = false;
+  let routes = [];
+
+  if (playLocal) {
+    try { session = restoreSession(localStorage.getItem(LOCAL_KEY)); } catch {}
+    session ??= newSession();
+    ruleset.value = session.state.rulesetId;
+  }
 
   function translate() {
-    status.textContent = bi("Xem trước R0.1 · Bàn A", "R0.1 preview · Board A");
+    if (!playLocal) status.textContent = bi("Xem trước R0.1 · Bàn A", "R0.1 preview · Board A");
     svg.setAttribute("aria-label", bi("Bàn lục giác 96 ô", "96-cell hexagonal board"));
     viewport.setAttribute("aria-label", bi("Kéo để di chuyển bàn khi phóng to", "Drag to pan when zoomed in"));
     seats.setAttribute("aria-label", bi("Thứ tự lượt", "Turn order"));
     languageButton.textContent = bi("English", "Tiếng Việt");
     for (const node of panel.querySelectorAll("[data-copy]")) node.textContent = bi(...COPY[node.dataset.copy]);
+    for (const node of promotionDialog.querySelectorAll("[data-copy]")) node.textContent = bi(...COPY[node.dataset.copy]);
+    if (playLocal) panel.querySelector("#threePlayerReset").textContent = bi("Bắt đầu ván mới", "New game");
+    switchLink.textContent = playLocal ? bi("Xem sơ đồ nước đi", "Explore move diagrams") : bi("Chơi ván 3 người", "Play a three-player game");
     for (const option of themeSelect.options) option.textContent = bi(...THEMES[option.value]);
     for (const option of sceneSelect.options) option.textContent = bi(REVIEW_SCENES[option.value].label, SCENE_EN[option.value]);
+    for (const option of ruleset.options) option.textContent = bi(RULESETS[option.value].label, RULESET_EN[option.value]);
     for (const seat of SEATS) seats.querySelector(`[data-seat="${seat}"] small`).textContent = bi(...BOARD_LABELS[seat]);
   }
 
@@ -199,9 +271,13 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
       info.textContent = `${bi(...PIECES[selectedPiece.type])} ${SEAT_LABELS[selectedPiece.seat]} · ${selected}`;
       if (showTargets.checked) info.textContent += ` · ${targets.length} ${bi("ô đích", "destinations")}`;
     } else if (position.lastMove) {
-      info.textContent = `${bi("Nước vừa thử","Last move")} ${position.lastMove.from} → ${position.lastMove.to}`;
+      const label = playLocal ? bi("Nước vừa đi", "Last move") : bi("Nước vừa thử", "Last move");
+      info.textContent = `${label} ${position.lastMove.from} → ${position.lastMove.to}`;
+    } else if (!playLocal || !position.result) {
+      info.textContent = playLocal ? bi("Chạm hoặc kéo quân của phe đến lượt.", "Tap or drag a piece of the side to move.")
+        : bi("Chạm hoặc kéo quân để thử nước đi.", "Tap or drag a piece to try a move.");
     } else {
-      info.textContent = bi("Chạm hoặc kéo quân để thử nước đi.", "Tap or drag a piece to try a move.");
+      info.textContent = "";
     }
     if (checked.size) {
       const names = [...checked].map(seat => SEAT_LABELS[seat]).join(", ");
@@ -210,8 +286,87 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     targetList.textContent = showTargets.checked ? [...targets].sort().join(" · ") : "";
   }
 
+  function storeSession() {
+    try {
+      localStorage.setItem(LOCAL_KEY, JSON.stringify(session.serialize()));
+      storageError = false;
+    } catch {
+      storageError = true;
+    }
+  }
+
+  function outcome(result) {
+    const label = bi(...RESULT_LABELS[result.reason]);
+    if (result.kind === "draw") return bi("Hòa · ", "Draw · ") + label;
+    if (result.kind === "pending") return label;
+    return bi(`${SEAT_LABELS[result.winner]} thắng · `, `${SEAT_LABELS[result.winner]} wins · `) + label;
+  }
+
+  function moveLabel(frame) {
+    const move = frame?.lastMove;
+    if (!move) return frame?.result ? outcome(frame.result) : "";
+    if (move.kind === "castle") return move.side === "kingSide" ? "O-O" : "O-O-O";
+    return move.pieceType.toUpperCase() + " " + move.from + (move.captured ? " × " : " → ") + move.to +
+      (move.promotion ? "=" + move.promotion.toUpperCase() : "") + (move.kind === "en-passant" ? " e.p." : "");
+  }
+
+  function renderGame() {
+    const viewing = session.review !== null;
+    const result = position.result;
+    if (viewing) status.textContent = `${bi("Xem lại", "Review")} · ${session.review}/${session.cursor}`;
+    else if (result) status.textContent = outcome(result);
+    else status.textContent = `${bi("Lượt", "Turn")} · ${SEAT_LABELS[position.turn]}`;
+    const drawReason = session.drawReason();
+    for (const item of seats.children) {
+      const seat = item.dataset.seat;
+      const out = !position.activeSeats.includes(seat) || result?.loser === seat;
+      item.classList.toggle("is-eliminated", out);
+      if (out) {
+        item.querySelector("small").textContent = bi("Đã bị loại", "Eliminated");
+      } else {
+        item.querySelector("small").textContent = bi(...BOARD_LABELS[seat]);
+      }
+      if (!result && position.turn === seat) item.setAttribute("aria-current", "true");
+      else item.removeAttribute("aria-current");
+    }
+    if (result?.third) info.textContent += bi(` Thua: ${SEAT_LABELS[result.loser]}. Hạng giữa: ${SEAT_LABELS[result.third]}.`,
+      ` Loser: ${SEAT_LABELS[result.loser]}. Third seat: ${SEAT_LABELS[result.third]}.`);
+    if (storageError) info.textContent += bi(" Không lưu được ván trên trình duyệt.", " The browser could not save this game.");
+    undo.disabled = viewing || session.cursor === 0;
+    redo.disabled = viewing || session.cursor === session.length;
+    claim.hidden = viewing || !drawReason;
+    if (drawReason) claim.title = bi(...RESULT_LABELS[drawReason]);
+    replay.hidden = viewing;
+    replay.disabled = !session.cursor;
+    prev.hidden = next.hidden = live.hidden = !viewing;
+    prev.disabled = session.review === 0;
+    next.disabled = session.review === session.cursor;
+    history.replaceChildren();
+    for (let index = 1; index <= session.cursor; index++) {
+      const frame = session.frame(index);
+      const row = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.frame = index;
+      if (index === (session.review ?? session.cursor)) button.setAttribute("aria-current", "step");
+      const move = frame.lastMove;
+      const claimed = frame.ply === session.frame(index - 1).ply;
+      button.textContent = claimed ? outcome(frame.result) : `${frame.ply}. ${SEAT_LABELS[move.seat]} · ${moveLabel(frame)}`;
+      row.append(button);
+      history.append(row);
+    }
+  }
+
+  function selectable(id) {
+    const piece = position.pieces[id];
+    return piece && (!playLocal || !position.result && session.review === null && piece.seat === position.turn);
+  }
+
   function render() {
-    targets = selected ? previewMoves(position, selected) : [];
+    if (playLocal) position = session.view;
+    routes = selected && selectable(selected) && playLocal ? legalMoves(position, selected) : [];
+    targets = selected && selectable(selected) ?
+      (playLocal ? [...new Set(routes.map(move => move.to))] : previewMoves(position, selected)) : [];
     artwork.replaceChildren();
     highlights.replaceChildren();
     checkLayer.replaceChildren();
@@ -226,6 +381,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
       node.classList.toggle("is-selected", id === selected);
       node.classList.toggle("is-last", id === position.lastMove?.from || id === position.lastMove?.to);
       node.classList.toggle("has-piece", Boolean(piece));
+      node.classList.toggle("can-select", Boolean(selectable(id)));
       node.classList.toggle("is-target", target);
       node.setAttribute("tabindex", id === focusId ? "0" : "-1");
       node.setAttribute("aria-pressed", String(id === selected));
@@ -236,10 +392,15 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
         svgNode("polygon", { points: pointsAttribute(points), class: "three-player-outline " + (id === selected ? "is-selected" : "is-last") }, highlights);
       }
       if (checked) svgNode("circle", { cx: x, cy: y, r: 24 }, checkLayer);
-      if (piece) drawPiece(artwork, piece, x, y, 44);
-      if (target) svgNode("circle", { cx: x, cy: y, r: piece ? 24 : 8, class: piece ? "is-capture" : "" }, marks);
+      if (piece) {
+        const group = drawPiece(artwork, piece, x, y, 44);
+        group.classList.toggle("is-frozen", !position.activeSeats.includes(piece.seat));
+      }
+      const capture = playLocal ? routes.some(move => move.to === id && move.capturedAt) : piece;
+      if (target) svgNode("circle", { cx: x, cy: y, r: capture ? 24 : 8, class: capture ? "is-capture" : "" }, marks);
     }
     inspect(checking);
+    if (playLocal) renderGame();
   }
 
   function loadScene() {
@@ -257,12 +418,45 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   function activate(id) {
     if (id) focusId = id;
     if (targets.includes(id)) {
+      if (playLocal) {
+        const matches = routes.filter(move => move.to === id);
+        if (matches.length > 1) choosePromotion(matches);
+        else commitMove(matches[0]);
+        return;
+      }
       position = placeForPreview(position, selected, id);
       selected = null;
     } else {
-      selected = id !== selected && position.pieces[id] ? id : null;
+      selected = id !== selected && selectable(id) ? id : null;
     }
     render();
+  }
+
+  function commitMove(move) {
+    if (!session.play(move)) return;
+    selected = null;
+    storeSession();
+    render();
+  }
+
+  function choosePromotion(moves) {
+    const choices = promotionDialog.querySelector(".three-player-promotion-choices");
+    const seat = position.turn;
+    choices.replaceChildren();
+    for (const move of moves) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.promotion = move.promotion;
+      const icon = svgNode("svg", { viewBox: "-24 -24 48 48", width: 40, height: 40, "aria-hidden": "true" }, button);
+      drawPiece(icon, { type: move.promotion, seat }, 0, 0, 44);
+      button.append(bi(...PIECES[move.promotion]));
+      button.addEventListener("click", () => {
+        promotionDialog.close();
+        commitMove(move);
+      }, { once: true });
+      choices.append(button);
+    }
+    promotionDialog.showModal();
   }
 
   function localPoint(event) {
@@ -290,12 +484,12 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     if (!gesture.moved && Math.hypot(dx, dy) < 6) return;
     if (!gesture.moved) {
       gesture.moved = true;
-      if (position.pieces[gesture.from]) {
+      if (selectable(gesture.from)) {
         selected = focusId = gesture.from;
         render();
       }
     }
-    const piece = position.pieces[gesture.from];
+    const piece = selectable(gesture.from) && position.pieces[gesture.from];
     if (piece) {
       const { x, y } = localPoint(event);
       dragLayer.replaceChildren();
@@ -315,7 +509,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   svg.addEventListener("pointerup", event => {
     if (gesture?.id !== event.pointerId) return;
     const to = pointerCell(event);
-    if (!gesture.moved || (position.pieces[gesture.from] && targets.includes(to))) activate(to);
+    if (!gesture.moved || (selectable(gesture.from) && targets.includes(to))) activate(to);
     cancelPointer();
   });
   svg.addEventListener("pointercancel", cancelPointer);
@@ -346,7 +540,38 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     event.preventDefault();
   });
   sceneSelect.addEventListener("change", loadScene);
-  panel.querySelector("#threePlayerReset").addEventListener("click", loadScene);
+  const reset = panel.querySelector("#threePlayerReset");
+  if (playLocal) {
+    function changeFrame(action) {
+      if (!action()) return;
+      selected = null;
+      storeSession();
+      render();
+    }
+    reset.addEventListener("click", () => {
+      session = newSession(ruleset.value);
+      selected = null;
+      focusId = "W-e2";
+      storeSession();
+      render();
+    });
+    undo.addEventListener("click", () => changeFrame(session.undo));
+    redo.addEventListener("click", () => changeFrame(session.redo));
+    claim.addEventListener("click", () => changeFrame(session.claim));
+    replay.addEventListener("click", () => changeFrame(() => session.seek(0)));
+    prev.addEventListener("click", () => changeFrame(() => session.seek(session.review - 1)));
+    next.addEventListener("click", () => changeFrame(() => session.seek(session.review + 1)));
+    live.addEventListener("click", () => changeFrame(() => session.seek(null)));
+    history.addEventListener("click", event => {
+      const index = event.target.dataset.frame;
+      if (index) {
+        changeFrame(() => session.seek(Number(index)));
+        history.querySelector(`[data-frame="${index}"]`)?.focus();
+      }
+    });
+  } else {
+    reset.addEventListener("click", loadScene);
+  }
   themeSelect.addEventListener("change", () => setBoardTheme(themeSelect.value));
   debug.addEventListener("change", () => stage.classList.toggle("show-debug", debug.checked));
   showTargets.addEventListener("change", () => {
@@ -378,7 +603,8 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   new ResizeObserver(() => pan(offset)).observe(viewport);
 
   translate();
-  loadScene();
+  if (playLocal) render();
+  else loadScene();
   boardArea.prepend(stage);
   sidePanel.prepend(panel);
   document.body.classList.add("three-player-preview");

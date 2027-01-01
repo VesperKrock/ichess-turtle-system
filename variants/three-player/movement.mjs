@@ -60,7 +60,7 @@ function pawnAttacks(cell, seat) {
     diagonalLinks(cell, corner).map(link => link.id));
 }
 
-function attackTargets(position, from) {
+export function attackTargets(position, from) {
   const { pieces } = position;
   const cell = CELL_BY_ID[from];
   const piece = pieces[from];

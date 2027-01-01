@@ -41,3 +41,22 @@ Ký hiệu `WK@W-a1` là Vua Thục tại ô W-a1. Với thế rút gọn, đặ
 | **OPEN** · Online hòa hoặc hết giờ | Đề xuất đề nghị hòa cần mọi ghế còn sống đồng ý, xử thời gian theo policy riêng của từng mode. Phải chốt người hưởng điểm khi First checkmate hết giờ, và chu kỳ loại/revision khi Last survivor hết giờ. | Ba đồng hồ, Ngô hết giờ. First checkmate cần kết quả với đủ vai trò; Last survivor đề xuất loại Ngô rồi chuyển tới ghế hợp lệ. Kiểm fixture khi Ngô là người duy nhất đồng ý hòa hoặc ván có revision hết giờ trùng nước đến. |
 
 [Green Chess · En passant](https://greenchess.net/rules.php?item=en-passant), [Green Chess · Castling](https://greenchess.net/rules.php?item=castling)
+
+## Áp dụng trong R1 Local
+
+| Quy tắc | Chính sách R1 và đối chứng |
+| --- | --- |
+| Thời điểm xét chiếu hết | **Khóa theo nguồn.** Xét sau khi ván chuyển tới ghế đang hoạt động kế tiếp. Nếu ghế tới lượt đang bị chiếu và hết nước hợp lệ, xác nhận chiếu hết tại đó. Phe xen kẽ có thể giải vây bằng nước hợp lệ trước lượt nạn nhân. Fixture Ngụy bắt Xe tại W-a3 giải vây cho Thục. Nước chờ Ngụy dẫn đến chiếu hết của Ngô. |
+| Hai đối thủ cùng chiếu | **Khóa theo nguồn.** Ghi công cho phe chiếu có lượt sớm nhất sau nạn nhân. Fixture Thục ở W-a1 ghi Ngô thắng, Thục thua, Ngụy ở giữa. |
+| Vua có thể bị bắt trước lượt | **Khóa cho First Checkmate với một Vua đích.** Khi ghế sắp đi có nước có thể bắt một Vua còn hoạt động và giữ Vua mình an toàn, Green Chess ghi thắng tự động. Fixture Mã Ngô rời W-a2 cho Xe Ngụy chiếu mở. **OPEN** cho Sinh tồn và cho nhiều Vua đích trong thế nhập. Engine lưu trạng thái chờ luật, hiển thị lý do và cho phép Hoàn tác. Đề xuất xử loại rồi đông cứng quân trong Sinh tồn, ưu tiên nạn nhân có lượt kế tiếp gần nhất khi cần chọn. |
+| Vua và quân bị ghim | **Khóa theo nguồn.** Attack map vẫn tính đòn của quân bị ghim. Nước của người đến lượt phải giữ Vua của người đó an toàn trước tất cả phe sống. |
+| En passant | **Khóa theo nguồn.** Chỉ ghế thực sự đến lượt kế tiếp được thực hiện, trên đúng ô đi qua và chỉ khi bắt vẫn giữ Vua an toàn. Quyền hết sau nước đó. Fixture với Tốt Ngô và Ngụy cùng đánh W-b3 cho thấy cửa sổ một ply. Nếu Ngô đã bị loại, Ngụy là ghế kế tiếp. |
+| Stalemate | **Áp dụng cách xét hòa của Green Chess.** Ghế tới lượt hết nước và không bị chiếu làm ván hòa cả khi còn hai phe. Đây là chính sách iChess Local của cả hai mode, thay cho đề xuất bỏ lượt thử ở R0. |
+| Lặp thế và 50 vòng | **Khóa theo nguồn cho ba ghế.** Người chơi có thể yêu cầu hòa khi xuất hiện lần ba cùng quân, ghế đến lượt, các ghế còn hoạt động, quyền nhập thành và quyền en passant sử dụng được. Yêu cầu theo 50 vòng từ Green Chess đếm 150 ply khi đủ ba ghế. Với Sinh tồn, lần loại mở giai đoạn mới, bộ đếm bắt đầu lại và ngưỡng hai ghế là 100 ply. |
+| Không đủ quân | **Đã kiểm cho chỉ còn Vua hoạt động.** Các quân bất động có thể chặn ô nhưng không thể tạo chiếu. **OPEN** cho một quy tắc dead-position rộng hơn. R1 chỉ tự hòa ở trường hợp bảo đảm; vị trí có Tượng/Mã còn sống tiếp tục dùng luật chiếu hết, stalemate và quyền yêu cầu hòa. |
+| Phong cấp và nhập thành | **Đã chạy fixture R1.** Phong cấp Q/R/B/N ở biên đối phương. Nhập thành kiểm Vua tại ô xuất phát, ô qua và ô đến với hai attack map, đồng thời dùng ID của Xe/Vua gốc để theo dõi quyền. |
+| Online | **OPEN cho R3.** Hết giờ và hòa theo đồng hồ dành cho đặc tả Online riêng. |
+
+[Green Chess · Luật ba người](https://greenchess.net/rules.php?type=three-player) · [Quy tắc chiếu](https://greenchess.net/rules.php?item=check) · [En passant](https://greenchess.net/rules.php?item=en-passant) · [Stalemate và yêu cầu hòa](https://greenchess.net/rules.php)
+
+API thuần `legalMoves(state)`, `playMove(state, intent)`, `checkingSeats(state, seat)`, `positionKey(state)` và `claimableDraw(state, occurrences)` dùng snapshot tuần tự hóa được với `RULE_VERSION`. Bộ session của R1 dựa trên lệnh hợp lệ và con trỏ lịch sử để áp dụng lại khi F5.

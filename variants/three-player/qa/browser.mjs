@@ -96,6 +96,8 @@ try {
   await standard(desktop, "e4").click();
   await standard(desktop, "e4").locator('img[src*="white-pawn"]').waitFor();
   await chooseVariant(desktop, "three-player");
+  await desktop.waitForURL("**/?3pc=1&play=1");
+  await desktop.locator(".three-player-switch").click();
   await desktop.waitForURL("**/?3pc=1");
   await square(desktop, "W-e2").waitFor();
   assert.equal(await desktop.locator(".three-player-cell").count(), 96);

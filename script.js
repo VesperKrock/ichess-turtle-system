@@ -8945,6 +8945,7 @@ document.addEventListener("DOMContentLoaded", function () {
       if (!twinKingsActive && !fourPlayerUi) saveMainGameSession();
       const url = new URL(location.href);
       url.searchParams.set("3pc", "1");
+      url.searchParams.set("play", "1");
       location.assign(url);
       return;
     }
@@ -12356,10 +12357,16 @@ document.addEventListener("DOMContentLoaded", function () {
   if (threePlayerPreview) {
     const exitUrl = new URL(location.href);
     exitUrl.searchParams.delete("3pc");
+    exitUrl.searchParams.delete("play");
+    const playLocal = fourParams.get("play") === "1";
+    const switchUrl = new URL(location.href);
+    if (playLocal) switchUrl.searchParams.delete("play");
+    else switchUrl.searchParams.set("play", "1");
     import("./variants/three-player/preview.mjs").then(({ openPreview }) => openPreview({
       boardArea, sidePanel, status, boardTheme, language,
       showLegalMoves: readThreePlayerMovePreference(),
-      setLanguage, setBoardTheme: applyBoardTheme, assetPath: getIChessPieceAssetPath, exitUrl
+      setLanguage, setBoardTheme: applyBoardTheme, assetPath: getIChessPieceAssetPath, exitUrl,
+      playLocal, switchUrl
     })).catch(error => {
       console.error("3PC preview failed to load", error);
       status.textContent = "Chưa mở được bản xem trước Cờ vua 3 người.";

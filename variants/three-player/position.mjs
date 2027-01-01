@@ -21,7 +21,7 @@ export function initialPosition(rulesetId = "first-checkmate") {
     castling[seat] = { kingSide: true, queenSide: true };
   }
   return {
-    boardId: BOARD_ID, schemaVersion: 1, rulesetId, turn: SEATS[0], ply: 0,
+    boardId: BOARD_ID, schemaVersion: 1, rulesetId, turn: SEATS[0], ply: 0, quietPly: 0,
     activeSeats: [...SEATS], pieces, castling, enPassant: [],
     lastMove: null, eliminations: [], result: null
   };

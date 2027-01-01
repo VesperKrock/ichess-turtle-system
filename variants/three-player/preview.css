@@ -77,7 +77,7 @@ body.three-player-preview > main {
   stroke-linejoin: round;
   outline: none;
 }
-.three-player-cell.has-piece,
+.three-player-cell.can-select,
 .three-player-cell.is-target { cursor: pointer; }
 
 .three-player-artwork,
@@ -155,6 +155,7 @@ body.three-player-preview > main {
   font-weight: 600;
 }
 .three-player-panel select { width: 100%; }
+.three-player-panel [hidden] { display: none; }
 .three-player-panel input[type="range"] { width: 100%; padding: 0; }
 .three-player-panel output { color: var(--muted-text); }
 .three-player-panel .three-player-debug-control {
@@ -196,12 +197,59 @@ body.three-player-preview > main {
   color: var(--muted-text);
   font: 600 .74rem/1.5 ui-monospace, monospace;
 }
-.three-player-exit {
+.three-player-exit,
+.three-player-switch {
   color: var(--text-color);
   text-decoration: underline;
   text-underline-offset: 3px;
   font-size: .88rem;
 }
+
+.three-player-seats [aria-current="true"] {
+  box-shadow: inset 0 0 0 2px var(--selected-square);
+}
+.three-player-seats .is-eliminated {
+  text-decoration: line-through;
+  opacity: .7;
+}
+.three-player-artwork .is-frozen { opacity: .52; }
+.three-player-game-controls { display: grid; gap: 8px; }
+.three-player-turn-buttons,
+.three-player-review-buttons {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.three-player-turn-buttons button { flex: 1; }
+.three-player-review-buttons { margin-top: 8px; }
+.three-player-history {
+  padding: 8px 0;
+  border-block: 1px solid var(--status-border);
+}
+.three-player-history summary { cursor: pointer; font-size: .9rem; font-weight: 700; }
+.three-player-history ol { list-style: none; padding: 0; margin: 5px 0 0; }
+.three-player-history li button {
+  width: 100%;
+  font-size: .78rem;
+  text-align: start;
+}
+.three-player-history [aria-current="step"] { outline: 2px solid var(--selected-square); outline-offset: -2px; }
+.three-player-promotion {
+  max-width: calc(100vw - 22px);
+  color: var(--text-color);
+  background: var(--panel-bg);
+  border: 1px solid var(--status-border);
+  border-radius: 10px;
+}
+.three-player-promotion::backdrop { background: #1118; }
+.three-player-promotion h2 { font-size: 1.12rem; margin: 0 0 8px; }
+.three-player-promotion-choices {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(52px, 1fr));
+  gap: 5px;
+  margin-bottom: 8px;
+}
+.three-player-promotion-choices button { display: grid; justify-items: center; padding: 4px; }
 
 @media (max-width: 700px) {
   .three-player-preview .game-layout { display: grid; grid-template-columns: minmax(0, 1fr); }
