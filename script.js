@@ -434,8 +434,8 @@ document.addEventListener("DOMContentLoaded", function () {
     confirmation: "assets/sounds/confirmation.mp3"
   };
   const ATOMIC_SOUND_ASSETS = {
-    atomicBlast: "assets/sounds/atomic/blast.wav?v=r2",
-    atomicKingBlast: "assets/sounds/atomic/king-blast.wav?v=r2"
+    atomicBlast: "assets/sounds/atomic/blast.wav?v=r3",
+    atomicKingBlast: "assets/sounds/atomic/king-blast.wav?v=r3"
   };
   const gameSoundPlayers = {};
 

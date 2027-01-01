@@ -83,7 +83,7 @@
       let audio;
       try {
         const url = new URL(file, base);
-        url.searchParams.set("v", "r4");
+        url.searchParams.set("v", file === angry ? "r5" : "r4");
         audio = createAudio(url.href);
       } catch {
         return;
