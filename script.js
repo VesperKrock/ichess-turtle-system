@@ -96,6 +96,9 @@ document.addEventListener("DOMContentLoaded", function () {
   const FOUR_PLAYER_ACTIVE_KEY = "ichessVariants.four-player.active.v1";
   let fourPlayerUi;
   if (fourPlayerQa) variantSelect.add(new Option("Cờ vua 4 người", "four-player"));
+  const threePlayerLocal = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  const threePlayerPreview = threePlayerLocal && fourParams.get("3pc") === "1";
+  if (threePlayerLocal) variantSelect.add(new Option("Cờ vua 3 người (R0)", "three-player"));
   let twinKingsUi;
   let twinOnlineUi;
   let parseOnlineLocator;
@@ -3551,7 +3554,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function updateModeControls() {
     const mode = modeSelect.value;
-    const variantDraft = choosingTwinKings() || choosingFourPlayer() || choosingExtraGame();
+    const variantDraft = choosingTwinKings() || choosingFourPlayer() || choosingThreePlayer() || choosingExtraGame();
     const showBotDifficulty = !variantDraft && mode === "bot";
     const showPlayerColor = !variantDraft && mode !== "online";
     const lockOnlineRoomControls = isInOnlineRoom();
@@ -3867,7 +3870,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     updateBoardThemeUI();
-    renderBoard();
+    if (!threePlayerPreview) renderBoard();
   }
 
   function applyPieceTheme(themeKey) {
@@ -8323,6 +8326,10 @@ document.addEventListener("DOMContentLoaded", function () {
     return fourPlayerQa && chessTypeSelect.value === "variants" && variantSelect.value === "four-player";
   }
 
+  function choosingThreePlayer() {
+    return threePlayerLocal && chessTypeSelect.value === "variants" && variantSelect.value === "three-player";
+  }
+
   function rememberFourPlayer(active) {
     try { localStorage.setItem(FOUR_PLAYER_ACTIVE_KEY, active ? "1" : "0"); } catch {}
   }
@@ -8645,6 +8652,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const draft = choosingTwinKings();
     const extraDraft = choosingExtraGame();
     const fourDraft = choosingFourPlayer();
+    const threeDraft = choosingThreePlayer();
     const text = {
       load: vi ? "Chưa tải được Song Vương. Hãy thử lại." : "Twin Kings could not load. Try again.",
       restore: vi ? "Chưa khôi phục được ván Song Vương. Bản lưu vẫn còn." : "The Twin Kings game could not be restored. Your save is still available.",
@@ -8662,6 +8670,7 @@ document.addEventListener("DOMContentLoaded", function () {
     });
     updateSelectOptionText(variantSelect, { "twin-kings": vi ? "Song Vương" : "Twin Kings",
       "four-player": vi ? "Cờ vua 4 người" : "Four-Player Chess",
+      "three-player": vi ? "Cờ vua 3 người (R0)" : "Three-Player Chess (R0)",
       ...Object.fromEntries(Object.entries(extraRules.names).map(([id, names]) => [id, names[language]])) });
     updateSelectOptionText(twinModeSelect, {
       local: vi ? "2 người cùng máy" : "Local Multiplayer",
@@ -8672,16 +8681,16 @@ document.addEventListener("DOMContentLoaded", function () {
     const onlineOption = twinModeSelect.querySelector('option[value="online"]');
     if (onlineOption) onlineOption.hidden = Boolean(extraDraft && !extraOnlineConfig?.enabled);
     if (extraDraft && !extraOnlineConfig?.enabled && twinModeSelect.value === "online") twinModeSelect.value = "local";
-    document.getElementById("variantField").hidden = !draft && !fourDraft && !extraDraft;
+    document.getElementById("variantField").hidden = !draft && !fourDraft && !threeDraft && !extraDraft;
     chessTypeSelect.disabled = variantRestoring;
     variantSelect.disabled = variantRestoring;
     twinModeSelect.disabled = variantRestoring;
     twinColorSelect.disabled = variantRestoring;
-    document.getElementById("standardModeField").hidden = Boolean(draft || fourDraft || extraDraft);
+    document.getElementById("standardModeField").hidden = Boolean(draft || fourDraft || threeDraft || extraDraft);
     document.getElementById("twinKingsModeField").hidden = !draft && !extraDraft;
     document.getElementById("twinKingsColorField").hidden = (!draft && !extraDraft) || twinModeSelect.value !== "bot";
     resetButton.textContent = twinKingsActive && !vi ? "Play again" : t("reset");
-    const message = variantMessage || ((draft || fourDraft) && isInOnlineRoom() ? "online" : null);
+    const message = variantMessage || ((draft || fourDraft || threeDraft) && isInOnlineRoom() ? "online" : null);
     variantNotice.textContent = text[message] || "";
     variantNotice.hidden = !message;
     renderChess960Setup();
@@ -8705,7 +8714,7 @@ document.addEventListener("DOMContentLoaded", function () {
       setChess960Preview(extraRules.chess960().shuffle("fixed-king"));
     }
     const draft = twinDraftSettings();
-    setApplySettingsPending(Boolean(choosingExtraGame() || game.variantId || choosingFourPlayer()) || (choosingTwinKings()
+    setApplySettingsPending(Boolean(choosingExtraGame() || game.variantId || choosingFourPlayer() || choosingThreePlayer()) || (choosingTwinKings()
       ? !twinKingsActive || draft.mode !== appliedTwinDraft?.mode || draft.playerColor !== appliedTwinDraft?.playerColor
       : twinKingsActive || standardSettingsPending));
     updateModeControls();
@@ -8913,6 +8922,17 @@ document.addEventListener("DOMContentLoaded", function () {
     }
     if (choosingFourPlayer()) {
       if (!variantLoading) await startFourPlayer(false);
+      return;
+    }
+    if (choosingThreePlayer()) {
+      if (variantBlockedByOnline()) {
+        reportVariant("online");
+        return;
+      }
+      if (!twinKingsActive && !fourPlayerUi) saveMainGameSession();
+      const url = new URL(location.href);
+      url.searchParams.set("3pc", "1");
+      location.assign(url);
       return;
     }
     const extra = choosingExtraGame();
@@ -12320,5 +12340,21 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   }
   window.addEventListener("pagehide", () => { if ((game.variantId || isTurtle1Mode()) && !isOnlineMode()) saveMainGameSession(); });
-  restoreWithOnline();
+  if (threePlayerPreview) {
+    const exitUrl = new URL(location.href);
+    exitUrl.searchParams.delete("3pc");
+    import("./variants/three-player/preview.mjs").then(({ openPreview }) => openPreview({
+      boardArea, sidePanel, status, title: appTitle, boardTheme,
+      setBoardTheme: applyBoardTheme, assetPath: getIChessPieceAssetPath, exitUrl
+    })).catch(error => {
+      console.error("3PC preview failed to load", error);
+      status.textContent = "Chưa mở được bản xem trước Cờ vua 3 người.";
+      const back = document.createElement("a");
+      back.href = exitUrl;
+      back.textContent = "Về bàn iChess";
+      status.after(back);
+    });
+  } else {
+    restoreWithOnline();
+  }
 });
