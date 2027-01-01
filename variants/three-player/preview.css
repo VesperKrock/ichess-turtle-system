@@ -30,19 +30,26 @@ body.three-player-preview > main {
 }
 .three-player-preview .side-panel { grid-area: 1 / 2; }
 
+.three-player-stage { width: 100%; }
+
 .three-player-viewport {
-  overflow: auto;
-  max-height: min(76vh, 850px);
+  position: relative;
+  overflow: clip;
+  width: min(100%, calc((100svh - 122px) * 890 / 820));
+  aspect-ratio: 890 / 820;
+  margin-inline: auto;
   background: var(--panel-bg);
   border: 1px solid var(--panel-border, var(--status-border));
   border-radius: 12px;
-  scrollbar-width: thin;
 }
 
 .three-player-viewport svg {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  height: auto;
+  height: 100%;
   display: block;
+  transform-origin: 0 0;
   touch-action: pinch-zoom;
   user-select: none;
 }
@@ -57,21 +64,24 @@ body.three-player-preview > main {
 
 .three-player-cell[data-color="light"] { fill: var(--board-light); }
 .three-player-cell[data-color="dark"] { fill: var(--board-dark); }
-.three-player-cell.is-last {
-  fill: color-mix(in srgb, var(--last-move) 85%, var(--board-light));
+.three-player-outline {
+  fill: none;
+  stroke-width: 5px;
+  stroke-linejoin: round;
 }
-.three-player-cell.is-selected,
+.three-player-outline.is-selected { stroke: var(--selected-square); }
+.three-player-outline.is-last { stroke: var(--last-move); }
 .three-player-cell:focus-visible {
-  stroke: #151320;
-  stroke-width: 4px;
-  paint-order: stroke fill;
-  fill: var(--selected-square);
+  stroke: var(--selected-square);
+  stroke-width: 3px;
+  stroke-linejoin: round;
   outline: none;
 }
 .three-player-cell.has-piece,
 .three-player-cell.is-target { cursor: pointer; }
 
 .three-player-artwork,
+.three-player-highlights,
 .three-player-checks,
 .three-player-marks,
 .three-player-coordinates,
@@ -91,15 +101,16 @@ body.three-player-preview > main {
 }
 
 .three-player-marks circle {
-  fill: #173d31;
-  stroke: #e9fff4;
-  stroke-width: 2.5px;
+  fill: var(--legal-move);
+  stroke: rgba(255, 255, 255, .82);
+  stroke-width: 2px;
+  filter: drop-shadow(0 1px 1px #151320a6);
 }
 .three-player-marks .is-capture {
   fill: none;
-  stroke: #ffe7a6;
-  stroke-width: 3px;
-  filter: drop-shadow(0 0 1.5px #241908);
+  stroke: var(--legal-capture);
+  stroke-width: 4px;
+  filter: drop-shadow(0 0 1px #fff9);
 }
 .three-player-checks circle {
   fill: #b01f48;
@@ -151,6 +162,16 @@ body.three-player-preview > main {
   align-items: center;
   gap: 7px;
 }
+.three-player-panel .three-player-preferences {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px 12px;
+}
+.three-player-preferences button { min-height: 32px; }
+.three-player-viewport.is-zoomed { cursor: grab; }
+.three-player-viewport.is-panning { cursor: grabbing; }
 .three-player-seats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -185,6 +206,5 @@ body.three-player-preview > main {
 @media (max-width: 700px) {
   .three-player-preview .game-layout { display: grid; grid-template-columns: minmax(0, 1fr); }
   .three-player-preview .side-panel { grid-area: 2 / 1; }
-  .three-player-viewport { max-height: min(64vh, 580px); }
   .three-player-preview .three-player-panel { margin: 0 auto; width: min(100%, 480px); }
 }

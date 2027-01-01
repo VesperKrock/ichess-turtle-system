@@ -10,7 +10,10 @@ import { POLYGONS } from "../geometry.mjs";
 const dependency = process.env.PLAYWRIGHT_MODULE;
 const { chromium } = await import(dependency ? pathToFileURL(dependency).href : "playwright");
 const root = fileURLToPath(new URL("../../../", import.meta.url));
-const baseline = execFileSync("git", ["show", "0aa22d0:script.js"], { cwd: root });
+const baselineFiles = new Map(["index.html", "script.js", "style.css"].map(file =>
+  [file, execFileSync("git", ["show", "local/three-player-r0-approved:" + file], { cwd: root })]));
+baselineFiles.set("index.html", Buffer.from(baselineFiles.get("index.html").toString("utf8")
+  .replace(/<script src="https:\/\/cdn\.jsdelivr\.net\/npm\/@supabase\/supabase-js@2" defer><\/script>/, "")));
 const screenshots = process.env.THREE_PLAYER_EVIDENCE ?? path.join(tmpdir(), "ichess-3pc-r0-qa");
 await mkdir(screenshots, { recursive: true });
 const { server, origin } = await servePreview();
@@ -21,7 +24,12 @@ async function pageFor(options = {}, useBaseline = false) {
   const context = await browser.newContext(options);
   const page = await context.newPage();
   if (useBaseline) {
-    await page.route("**/script.js?*", route => route.fulfill({ contentType: "text/javascript", body: baseline }));
+    await page.route(origin + "/**", route => {
+      const file = new URL(route.request().url()).pathname.slice(1) || "index.html";
+      const body = baselineFiles.get(file);
+      const types = { "index.html": "text/html", "script.js": "text/javascript", "style.css": "text/css" };
+      return body ? route.fulfill({ contentType: types[file] + "; charset=utf-8", body }) : route.continue();
+    });
   }
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => {
@@ -170,7 +178,8 @@ try {
   await mobile.screenshot({ path: path.join(screenshots, "mobile-knight-debug.png"), fullPage: true });
   await mobile.locator("#threePlayerZoom").fill("150");
   assert.equal(await mobile.locator("output[for=threePlayerZoom]").textContent(), "150%");
-  assert.ok(await mobile.locator(".three-player-viewport").evaluate(el => el.scrollWidth > el.clientWidth));
+  assert.ok(await mobile.locator(".three-player-viewport").evaluate(el =>
+    getComputedStyle(el).overflow === "clip" && Math.abs(el.querySelector("svg").getBoundingClientRect().width - el.clientWidth * 1.5) < 2));
   assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth), 390);
   await mobile.context().close();
   console.log("PASS mobile tap, touch drag, zoom, debug, Standard parity");
@@ -189,7 +198,7 @@ try {
         "three-check": "Cờ Ba Lần Chiếu", "king-of-the-hill": "Cờ Vua Lên Đồi",
         "chess960": "Chess960", "duck-chess": "Cờ Vịt", "atomic": "Cờ Nổ"
       };
-      await page.getByRole("heading", { name: titles[variant], exact: true }).waitFor();
+      await page.locator("#appVariantBadge").filter({ hasText: titles[variant] }).waitFor();
       assert.equal(await page.locator("#board [data-square]").count(), 64);
     }
     assert.equal(await page.locator(".three-player-stage").count(), 0);

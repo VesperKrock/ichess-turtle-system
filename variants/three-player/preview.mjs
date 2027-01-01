@@ -5,12 +5,22 @@ import { checkingSeats, placeForPreview, previewMoves } from "./movement.mjs";
 import { REVIEW_SCENES } from "./review-scenes.mjs";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-const PIECES = { k: "Vua", q: "Hậu", r: "Xe", b: "Tượng", n: "Mã", p: "Tốt" };
+const PIECES = { k: ["Vua", "King"], q: ["Hậu", "Queen"], r: ["Xe", "Rook"],
+  b: ["Tượng", "Bishop"], n: ["Mã", "Knight"], p: ["Tốt", "Pawn"] };
 const THEMES = {
-  iChessRed: "Rượu vang", classic: "Cổ điển", ocean: "Đại dương",
-  forest: "Rừng", rose: "Hoa hồng", darkWood: "Gỗ tối"
+  iChessRed: ["Rượu vang", "Wine"], classic: ["Cổ điển", "Classic"], ocean: ["Đại dương", "Ocean"],
+  forest: ["Rừng", "Forest"], rose: ["Hoa hồng", "Rose"], darkWood: ["Gỗ tối", "Dark Wood"]
 };
-const BOARD_LABELS = { white: "Trắng", red: "Thứ ba", black: "Đen" };
+const BOARD_LABELS = { white: ["Trắng", "White"], red: ["Thứ ba", "Third"], black: ["Đen", "Black"] };
+const SCENE_EN = { initial: "Opening position", rook: "Rook · across the seam", bishop: "Bishop · two center branches",
+  knight: "Knight · 10 destinations", pawn: "Pawn · advance and capture at the center",
+  queen: "Queen · orthogonals and diagonals", king: "King · 9 adjacent cells", check: "King · checked by two opponents" };
+const COPY = {
+  scene: ["Thế cờ", "Position"], theme: ["Màu bàn", "Board colors"], zoom: ["Phóng to", "Zoom"],
+  targets: ["Hiện nước hợp lệ", "Show legal moves"], debug: ["Hiện ID ô (Debug)", "Show cell IDs (Debug)"],
+  reset: ["Đặt lại thế cờ", "Reset position"], exit: ["Về bàn iChess", "Back to iChess"]
+};
+const TARGET_KEY = "ichessVariants.three-player.showLegalMoves";
 const seatFromCode = { w: "white", r: "red", b: "black" };
 
 function svgNode(name, attributes = {}, parent) {
@@ -31,7 +41,8 @@ function pointsAttribute(points) {
   return points.map(point => point.join(",")).join(" ");
 }
 
-export async function openPreview({ boardArea, sidePanel, status, title, boardTheme, setBoardTheme, assetPath, exitUrl }) {
+export async function openPreview({ boardArea, sidePanel, status, boardTheme, language, showLegalMoves,
+  setLanguage, setBoardTheme, assetPath, exitUrl }) {
   const stylesheet = document.createElement("link");
   stylesheet.rel = "stylesheet";
   stylesheet.href = new URL("./preview.css", import.meta.url);
@@ -43,30 +54,34 @@ export async function openPreview({ boardArea, sidePanel, status, title, boardTh
 
   const stage = document.createElement("section");
   stage.className = "three-player-stage";
-  stage.innerHTML = `<div class="three-player-viewport" tabindex="0" aria-label="Bàn cờ có thể cuộn khi phóng to"></div>`;
+  stage.innerHTML = `<div class="three-player-viewport" tabindex="0"></div>`;
   const panel = document.createElement("section");
   panel.className = "three-player-panel mode-panel";
   panel.innerHTML = `
     <div class="three-player-seats" aria-label="Thứ tự lượt"></div>
-    <label>Thế cờ
+    <label><span data-copy="scene"></span>
       <select id="threePlayerScene"></select>
     </label>
-    <label>Màu bàn
+    <label><span data-copy="theme"></span>
       <select id="threePlayerTheme"></select>
     </label>
-    <label>Phóng to
+    <label><span data-copy="zoom"></span>
       <input id="threePlayerZoom" type="range" min="100" max="200" step="25" value="100">
       <output for="threePlayerZoom">100%</output>
     </label>
-    <label class="three-player-debug-control">
-      <input id="threePlayerDebug" type="checkbox"> Hiện ID ô (Debug)
-    </label>
+    <div class="three-player-preferences">
+      <label class="three-player-debug-control">
+        <input id="threePlayerTargets" type="checkbox"><span data-copy="targets"></span>
+      </label>
+      <button id="threePlayerLanguage" type="button"></button>
+    </div>
+    <label class="three-player-debug-control"><input id="threePlayerDebug" type="checkbox"><span data-copy="debug"></span></label>
     <div class="three-player-inspection">
       <p role="status" aria-live="polite"></p>
       <div class="three-player-targets"></div>
     </div>
-    <button type="button" id="threePlayerReset">Đặt lại thế cờ</button>
-    <a class="three-player-exit">Về bàn iChess</a>`;
+    <button type="button" id="threePlayerReset" data-copy="reset"></button>
+    <a class="three-player-exit" data-copy="exit"></a>`;
 
   const seats = panel.querySelector(".three-player-seats");
   for (const seat of SEATS) {
@@ -75,24 +90,27 @@ export async function openPreview({ boardArea, sidePanel, status, title, boardTh
     const name = document.createElement("strong");
     name.textContent = SEAT_LABELS[seat];
     const original = document.createElement("small");
-    original.textContent = BOARD_LABELS[seat];
     item.append(name, original);
     seats.append(item);
   }
   panel.querySelector(".three-player-exit").href = exitUrl;
   const themeSelect = panel.querySelector("#threePlayerTheme");
-  for (const [id, label] of Object.entries(THEMES)) themeSelect.add(new Option(label, id));
+  for (const id of Object.keys(THEMES)) themeSelect.add(new Option("", id));
   themeSelect.value = boardTheme;
   const sceneSelect = panel.querySelector("#threePlayerScene");
-  for (const [id, { label }] of Object.entries(REVIEW_SCENES)) sceneSelect.add(new Option(label, id));
+  for (const id of Object.keys(REVIEW_SCENES)) sceneSelect.add(new Option("", id));
   const zoom = panel.querySelector("#threePlayerZoom");
   const debug = panel.querySelector("#threePlayerDebug");
+  const showTargets = panel.querySelector("#threePlayerTargets");
+  const languageButton = panel.querySelector("#threePlayerLanguage");
+  try { showLegalMoves = JSON.parse(localStorage.getItem(TARGET_KEY)) ?? showLegalMoves; } catch {}
+  showTargets.checked = showLegalMoves;
   const info = panel.querySelector(".three-player-inspection p");
   const targetList = panel.querySelector(".three-player-targets");
   const viewport = stage.firstElementChild;
 
   const svg = svgNode("svg", {
-    viewBox: "-445 -410 890 820", role: "group", "aria-label": "Bàn lục giác 96 ô"
+    viewBox: "-445 -410 890 820", role: "group"
   }, viewport);
   const defs = svgNode("defs", {}, svg);
   const filter = svgNode("filter", { id: "three-player-recolor", "color-interpolation-filters": "sRGB" }, defs);
@@ -101,6 +119,7 @@ export async function openPreview({ boardArea, sidePanel, status, title, boardTh
   ].join(" ") }, filter);
   svgNode("polygon", { class: "three-player-rim", points: pointsAttribute(OUTLINE) }, svg);
   const cellLayer = svgNode("g", {}, svg);
+  const highlights = svgNode("g", { class: "three-player-highlights", "aria-hidden": "true" }, svg);
   const checkLayer = svgNode("g", { class: "three-player-checks", "aria-hidden": "true" }, svg);
   const artwork = svgNode("g", { class: "three-player-artwork", "aria-hidden": "true" }, svg);
   const marks = svgNode("g", { class: "three-player-marks", "aria-hidden": "true" }, svg);
@@ -158,31 +177,50 @@ export async function openPreview({ boardArea, sidePanel, status, title, boardTh
   let targets = [];
   let focusId = "W-e2";
   let gesture = null;
+  let scale = 1;
+  let offset = [0, 0];
+  const bi = (vi, en) => language === "vi" ? vi : en;
 
-  function inspect() {
+  function translate() {
+    status.textContent = bi("Xem trước R0.1 · Bàn A", "R0.1 preview · Board A");
+    svg.setAttribute("aria-label", bi("Bàn lục giác 96 ô", "96-cell hexagonal board"));
+    viewport.setAttribute("aria-label", bi("Kéo để di chuyển bàn khi phóng to", "Drag to pan when zoomed in"));
+    seats.setAttribute("aria-label", bi("Thứ tự lượt", "Turn order"));
+    languageButton.textContent = bi("English", "Tiếng Việt");
+    for (const node of panel.querySelectorAll("[data-copy]")) node.textContent = bi(...COPY[node.dataset.copy]);
+    for (const option of themeSelect.options) option.textContent = bi(...THEMES[option.value]);
+    for (const option of sceneSelect.options) option.textContent = bi(REVIEW_SCENES[option.value].label, SCENE_EN[option.value]);
+    for (const seat of SEATS) seats.querySelector(`[data-seat="${seat}"] small`).textContent = bi(...BOARD_LABELS[seat]);
+  }
+
+  function inspect(checked) {
     const selectedPiece = position.pieces[selected];
     if (selectedPiece) {
-      info.textContent = `${PIECES[selectedPiece.type]} ${SEAT_LABELS[selectedPiece.seat]} · ${selected} · ${targets.length} ô đích`;
+      info.textContent = `${bi(...PIECES[selectedPiece.type])} ${SEAT_LABELS[selectedPiece.seat]} · ${selected}`;
+      if (showTargets.checked) info.textContent += ` · ${targets.length} ${bi("ô đích", "destinations")}`;
     } else if (position.lastMove) {
-      info.textContent = `Nước vừa thử ${position.lastMove.from} → ${position.lastMove.to}`;
+      info.textContent = `${bi("Nước vừa thử","Last move")} ${position.lastMove.from} → ${position.lastMove.to}`;
     } else {
-      info.textContent = "Chạm hoặc kéo quân để thử nước đi.";
+      info.textContent = bi("Chạm hoặc kéo quân để thử nước đi.", "Tap or drag a piece to try a move.");
     }
-    const checked = SEATS.filter(seat => checkingSeats(position, seat).length);
-    if (checked.length) info.textContent += ` Vua ${checked.map(seat => SEAT_LABELS[seat]).join(", ")} đang bị chiếu.`;
-    targetList.textContent = targets.length ? [...targets].sort().join(" · ") : "";
+    if (checked.size) {
+      const names = [...checked].map(seat => SEAT_LABELS[seat]).join(", ");
+      info.textContent += bi(` Vua ${names} đang bị chiếu.`, ` Check on ${names}.`);
+    }
+    targetList.textContent = showTargets.checked ? [...targets].sort().join(" · ") : "";
   }
 
   function render() {
     targets = selected ? previewMoves(position, selected) : [];
     artwork.replaceChildren();
+    highlights.replaceChildren();
     checkLayer.replaceChildren();
     marks.replaceChildren();
     const checking = new Set(SEATS.filter(seat => checkingSeats(position, seat).length > 0));
     for (const { id } of CELLS) {
       const node = nodes.get(id);
       const piece = position.pieces[id];
-      const target = targets.includes(id);
+      const target = showTargets.checked && targets.includes(id);
       const checked = piece?.type === "k" && checking.has(piece.seat);
       const [x, y] = POLYGONS[id].center;
       node.classList.toggle("is-selected", id === selected);
@@ -191,13 +229,17 @@ export async function openPreview({ boardArea, sidePanel, status, title, boardTh
       node.classList.toggle("is-target", target);
       node.setAttribute("tabindex", id === focusId ? "0" : "-1");
       node.setAttribute("aria-pressed", String(id === selected));
-      node.setAttribute("aria-label", [id, piece && PIECES[piece.type] + " " + SEAT_LABELS[piece.seat],
-        checked && "đang bị chiếu", target && "ô đích"].filter(Boolean).join(", "));
+      node.setAttribute("aria-label", [id, piece && bi(...PIECES[piece.type]) + " " + SEAT_LABELS[piece.seat],
+        checked && bi("đang bị chiếu", "in check"), target && bi("ô đích", "destination")].filter(Boolean).join(", "));
+      if (id === selected || id === position.lastMove?.from || id === position.lastMove?.to) {
+        const points = POLYGONS[id].points.map(([px, py]) => [x + (px - x) * .87, y + (py - y) * .87]);
+        svgNode("polygon", { points: pointsAttribute(points), class: "three-player-outline " + (id === selected ? "is-selected" : "is-last") }, highlights);
+      }
       if (checked) svgNode("circle", { cx: x, cy: y, r: 24 }, checkLayer);
       if (piece) drawPiece(artwork, piece, x, y, 44);
-      if (target) svgNode("circle", { cx: x, cy: y, r: piece ? 24 : 6, class: piece ? "is-capture" : "" }, marks);
+      if (target) svgNode("circle", { cx: x, cy: y, r: piece ? 24 : 8, class: piece ? "is-capture" : "" }, marks);
     }
-    inspect();
+    inspect(checking);
   }
 
   function loadScene() {
@@ -237,7 +279,7 @@ export async function openPreview({ boardArea, sidePanel, status, title, boardTh
     if (!event.isPrimary || event.button !== 0) return;
     const from = pointerCell(event);
     gesture = { id: event.pointerId, from, x: event.clientX, y: event.clientY,
-      left: viewport.scrollLeft, top: viewport.scrollTop, moved: false };
+      offset, moved: false };
     svg.setPointerCapture(event.pointerId);
   });
 
@@ -258,14 +300,16 @@ export async function openPreview({ boardArea, sidePanel, status, title, boardTh
       const { x, y } = localPoint(event);
       dragLayer.replaceChildren();
       drawPiece(dragLayer, piece, x, y, 48);
-    } else if (Number(zoom.value) > 100) {
-      viewport.scrollTo(gesture.left - dx, gesture.top - dy);
+    } else if (scale > 1) {
+      viewport.classList.add("is-panning");
+      pan([gesture.offset[0] + dx, gesture.offset[1] + dy]);
     }
   });
 
   function cancelPointer() {
     gesture = null;
     dragLayer.replaceChildren();
+    viewport.classList.remove("is-panning");
   }
 
   svg.addEventListener("pointerup", event => {
@@ -305,19 +349,37 @@ export async function openPreview({ boardArea, sidePanel, status, title, boardTh
   panel.querySelector("#threePlayerReset").addEventListener("click", loadScene);
   themeSelect.addEventListener("change", () => setBoardTheme(themeSelect.value));
   debug.addEventListener("change", () => stage.classList.toggle("show-debug", debug.checked));
-  zoom.addEventListener("input", () => {
-    const xRatio = (viewport.scrollLeft + viewport.clientWidth / 2) / svg.clientWidth;
-    const yRatio = (viewport.scrollTop + viewport.clientHeight / 2) / svg.clientHeight;
-    svg.style.width = zoom.value + "%";
-    panel.querySelector("output").value = zoom.value + "%";
-    viewport.scrollTo(svg.clientWidth * xRatio - viewport.clientWidth / 2,
-      svg.clientHeight * yRatio - viewport.clientHeight / 2);
+  showTargets.addEventListener("change", () => {
+    try { localStorage.setItem(TARGET_KEY, JSON.stringify(showTargets.checked)); } catch {}
+    render();
+  });
+  languageButton.addEventListener("click", () => {
+    language = bi("en", "vi");
+    setLanguage(language);
+    translate();
+    render();
   });
 
+  function pan(values) {
+    const size = [viewport.clientWidth, viewport.clientHeight];
+    offset = values.map((value, axis) => Math.min(0, Math.max(value, size[axis] * (1 - scale))));
+    svg.style.transform = `translate(${offset[0]}px, ${offset[1]}px) scale(${scale})`;
+  }
+
+  zoom.addEventListener("input", () => {
+    const next = Number(zoom.value) / 100;
+    const center = [viewport.clientWidth / 2, viewport.clientHeight / 2];
+    const centered = center.map((point, axis) => point - (point - offset[axis]) * next / scale);
+    scale = next;
+    pan(centered);
+    viewport.classList.toggle("is-zoomed", scale > 1);
+    panel.querySelector("output").value = zoom.value + "%";
+  });
+  new ResizeObserver(() => pan(offset)).observe(viewport);
+
+  translate();
   loadScene();
   boardArea.prepend(stage);
   sidePanel.prepend(panel);
   document.body.classList.add("three-player-preview");
-  title.textContent = "Cờ vua 3 người";
-  status.textContent = "Xem trước R0 · 96 ô · Bàn A";
 }

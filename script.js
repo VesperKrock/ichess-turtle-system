@@ -3379,7 +3379,12 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
     appTitle.classList.add("app-title");
-    appTitle.textContent = extraRules.names[chess960Preview?.variantId ?? game.variantId]?.[language] || t("appTitle");
+    appTitle.textContent = t("appTitle");
+    const vi = language === "vi";
+    const variant = threePlayerPreview ? (vi ? "Cờ Vua 3 Người" : "Three-Player Chess")
+      : twinKingsActive ? (vi ? "Song Vương" : "Twin Kings")
+      : extraRules.names[chess960Preview?.variantId ?? game.variantId]?.[language];
+    document.getElementById("appVariantBadge").textContent = variant || (vi ? "Cờ Tiêu Chuẩn" : "Standard Chess");
     fitAppTitleToOneLine();
   }
 
@@ -8330,6 +8335,14 @@ document.addEventListener("DOMContentLoaded", function () {
     return threePlayerLocal && chessTypeSelect.value === "variants" && variantSelect.value === "three-player";
   }
 
+  function readThreePlayerMovePreference() {
+    try {
+      return JSON.parse(localStorage.getItem(MAIN_GAME_STORAGE_KEY))?.legalMovesEnabled !== false;
+    } catch {
+      return true;
+    }
+  }
+
   function rememberFourPlayer(active) {
     try { localStorage.setItem(FOUR_PLAYER_ACTIVE_KEY, active ? "1" : "0"); } catch {}
   }
@@ -12344,8 +12357,9 @@ document.addEventListener("DOMContentLoaded", function () {
     const exitUrl = new URL(location.href);
     exitUrl.searchParams.delete("3pc");
     import("./variants/three-player/preview.mjs").then(({ openPreview }) => openPreview({
-      boardArea, sidePanel, status, title: appTitle, boardTheme,
-      setBoardTheme: applyBoardTheme, assetPath: getIChessPieceAssetPath, exitUrl
+      boardArea, sidePanel, status, boardTheme, language,
+      showLegalMoves: readThreePlayerMovePreference(),
+      setLanguage, setBoardTheme: applyBoardTheme, assetPath: getIChessPieceAssetPath, exitUrl
     })).catch(error => {
       console.error("3PC preview failed to load", error);
       status.textContent = "Chưa mở được bản xem trước Cờ vua 3 người.";
