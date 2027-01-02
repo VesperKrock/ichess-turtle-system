@@ -86,7 +86,7 @@ async function choose(page, mode) {
   await page.selectOption("#variantSelect", "duck-chess");
   await page.selectOption("#twinKingsModeSelect", mode);
   await page.click("#applySettingsButton");
-  await page.waitForFunction(() => /Cờ Vịt|Duck Chess/i.test(document.querySelector("#appTitle")?.textContent));
+  await page.waitForFunction(() => /Cờ Vịt|Duck Chess/i.test(document.querySelector("#appVariantBadge")?.textContent));
 }
 
 async function move(page, from, to, duck, action = "click") {

@@ -1,0 +1,35 @@
+.ichess-room-dialog {
+  box-sizing: border-box;
+  width: min(calc(100% - 32px), 440px);
+  max-height: min(calc(100dvh - 32px), 620px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--status-border) var(--panel-bg);
+  padding: 16px;
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  background: var(--panel-bg);
+  color: var(--text-color);
+  box-shadow: 0 24px 54px rgba(0, 0, 0, 0.28);
+  text-align: start;
+  font: inherit;
+}
+
+.ichess-room-dialog::backdrop { background: rgba(15, 23, 42, 0.52); }
+
+.board-note-tools, .board-note-tools [data-note-options] {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+}
+.board-note-tools [data-note-options][hidden] { display: none; }
+.board-note-tools button, .board-note-tools select { min-height: 28px; padding: 3px 8px; font-size: .8rem; }
+.board-note-tools [aria-pressed="true"] { border-color: var(--status-border); background: var(--status-bg); }
+.board-note-tools [data-note-status] { color: var(--muted-text); }
+[data-square].is-annotation-source {
+  outline: 2px dashed var(--analysis-arrow, var(--selected-square));
+  outline-offset: -3px;
+}

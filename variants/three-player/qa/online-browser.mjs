@@ -114,6 +114,9 @@ try {
     fit: node.clientHeight === node.scrollHeight && node.clientWidth === node.scrollWidth
   }));
   assert.ok(board.fit && board.bottom <= 844 && board.overflow === "clip");
+  await black.page.click("#threePlayerFocus");
+  assert.equal(await black.page.locator('.three-player-focus-seats time:visible').count(),3);
+  await black.page.click("#threePlayerFocus");
   await click(red, "W-e2");
   assert.equal(await cell(red.page, "W-e2").getAttribute("aria-pressed"), "false");
   await white.page.mouse.click(...await point(white, "W-e4"), { button: "right" });

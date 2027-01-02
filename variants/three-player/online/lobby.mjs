@@ -18,6 +18,10 @@ const WORDS = {
   seatUnavailable: ["Ghế này đã có người. Hãy chọn ghế khác.", "This seat is taken. Choose another seat."],
   closed: ["Chưa thể tạo phòng mới.", "New rooms are currently unavailable."],
   botsDisabled: ["Chưa thể tạo phòng có Bot.", "Bot rooms are currently unavailable."],
+  players: ["Người chơi", "Players"], human: ["Người", "Human"],
+  eliminated: ["Đã bị loại", "Eliminated"], waiting: ["Đang chờ", "Waiting"],
+  firstMate: ["Hạ gục đầu tiên thắng", "First checkmate wins"],
+  survivor: ["Sinh tồn đến cuối cùng", "Last survivor wins"],
   another: ["Phòng khác", "Another room"], past: ["Xem ván trước", "Review previous game"],
   mute: ["Âm thanh", "Sound"], quiet: ["Đang mất kết nối · chờ thử lại", "Disconnected · retrying"],
   invalid: ["Mã phòng gồm sáu chữ số.", "Enter a six-digit room code."],
@@ -68,11 +72,13 @@ export function mountLobby(parent, { bi, config, code, change, busyChange, revie
         <span class="online-room-code-label" data-text="code"></span>
         <div class="online-room-code-card">
           <strong class="online-room-code-value" data-room-code></strong>
-          <button type="button" data-command="copy" class="online-room-code-copy" data-text="copyCode"></button>
+          <button type="button" data-command="copy" class="online-room-code-copy">📋</button>
         </div>
       </div>
       <p data-you></p>
       <p data-room-state></p>
+      <p data-room-rules></p>
+      <ol class="three-player-room-seats"></ol>
       <form data-form="join" hidden>
         <label><span data-text="seat"></span><select name="seat"></select></label>
         <button data-text="fill"></button>
@@ -102,6 +108,7 @@ export function mountLobby(parent, { bi, config, code, change, busyChange, revie
   const join = form("join").elements.seat;
   const text = name => bi(...WORDS[name]);
   const clockNodes = new Map();
+  const roomSeats = new Map();
   let current = null;
   let busy = false;
   let timeOffset = 0;
@@ -132,6 +139,15 @@ export function mountLobby(parent, { bi, config, code, change, busyChange, revie
     output.hidden = true;
     card.append(output);
     clockNodes.set(seat, output);
+    const item = document.createElement("li");
+    const name = document.createElement("strong");
+    name.textContent = SEAT_LABELS[seat];
+    const detail = document.createElement("span");
+    const clock = document.createElement("time");
+    clock.hidden = true;
+    item.append(name, detail, clock);
+    query(".three-player-room-seats").append(item);
+    roomSeats.set(seat, { item, detail, clock });
   }
   query("fieldset").hidden = config.bots !== true;
   for (const value of CLOCK_MINUTES) host.elements.minutes.add(option(value));
@@ -168,12 +184,14 @@ export function mountLobby(parent, { bi, config, code, change, busyChange, revie
     const match = current?.match;
     const left = match ? timeLeft(match, Date.now() + timeOffset) : null;
     for (const [seat, node] of clockNodes) {
-      node.hidden = !left;
-      if (!left) continue;
-      const secs = Math.ceil(left[seat] / 1000);
-      const time = Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0");
-      if (node.textContent !== time) node.textContent = time;
-      node.dataset.running = String(match.clock.since !== null && match.position.turn === seat);
+      for (const clock of [node, roomSeats.get(seat).clock]) {
+        clock.hidden = !left;
+        if (!left) continue;
+        const secs = Math.ceil(left[seat] / 1000);
+        const time = Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0");
+        if (clock.textContent !== time) clock.textContent = time;
+        clock.dataset.running = String(match.clock.since !== null && match.position.turn === seat);
+      }
     }
   }
 
@@ -183,6 +201,9 @@ export function mountLobby(parent, { bi, config, code, change, busyChange, revie
     for (const node of panel.querySelectorAll("[data-text]")) node.textContent = text(node.dataset.text);
     trigger.textContent = text("info");
     command("close").setAttribute("aria-label", text("close"));
+    command("copy").setAttribute("aria-label", text("copyCode"));
+    command("copy").title = text("copyCode");
+    query(".three-player-room-seats").setAttribute("aria-label", text("players"));
     const own = current?.you;
     const lobby = current?.phase === "lobby";
     const active = current?.phase === "playing" && current.match.position.activeSeats.includes(own);
@@ -197,6 +218,14 @@ export function mountLobby(parent, { bi, config, code, change, busyChange, revie
       query("[data-you]").textContent = own ? text("you") + " · " + SEAT_LABELS[own] : text("observer");
       query("[data-room-state]").textContent = text(finished ? "finished" :
         current.phase === "playing" ? "playing" : current.phase === "paused" ? "paused" : "games");
+      query("[data-room-rules]").textContent = text(current.rulesetId === "last-survivor" ? "survivor" : "firstMate");
+      for (const [seat, { item, detail }] of roomSeats) {
+        const member = current.seats[seat];
+        const eliminated = current.match && !current.match.position.activeSeats.includes(seat);
+        detail.textContent = !member ? text("empty") : (member.kind === "bot" ? "Bot" : text("human")) +
+          (eliminated ? " · " + text("eliminated") : lobby ? " · " + text(member.ready ? "ready" : "waiting") : "");
+        item.toggleAttribute("data-running", current.phase === "playing" && current.match.position.turn === seat);
+      }
       command("ready").textContent = text(current.seats[own]?.ready ? "unready" : "ready");
       const available = SEATS.filter(seat => !current.seats[seat]);
       const choice = join.value;

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Cờ Vua</title>
   <link rel="stylesheet" href="style.css?v=atomic">
+  <link rel="stylesheet" href="assets/room-controls.css">
   <link rel="stylesheet" href="background.css">
   <link rel="stylesheet" href="variants/extra-check/visual.css?v=final-polish">
   <script src="chess.js" defer></script>
@@ -37,8 +38,11 @@
   <div id="drag-layer" aria-hidden="true"></div>
   <main>
     <div id="fourPlayerMount" hidden></div>
-    <h1 id="appTitle">Cờ Vua</h1>
-    <div id="status">Đang tải...</div>
+    <h1 id="appTitle">Cờ Vua Truyền Cảm Hứng</h1>
+    <div class="app-status-row">
+      <div id="status">Đang tải...</div>
+      <span id="appVariantBadge" class="app-variant-badge">Cờ Tiêu Chuẩn</span>
+    </div>
     <section class="game-layout">
       <aside class="left-panel">
         <a id="reviewToolLink" class="review-tool-link" href="replay/">Phân tích ván</a>

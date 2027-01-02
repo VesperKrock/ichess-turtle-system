@@ -110,7 +110,6 @@ document.addEventListener("DOMContentLoaded", function () {
   const threePlayerAvailable = threePlayerLocal || threePlayerReleased;
   const threePlayerPreview = threePlayerAvailable && fourParams.get("3pc") === "1";
   if (threePlayerAvailable) variantSelect.add(new Option("Cờ Vua 3 Người", "three-player"));
-  let threePlayerBadge;
   let twinKingsUi;
   let twinOnlineUi;
   let parseOnlineLocator;
@@ -3401,9 +3400,12 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
     appTitle.classList.add("app-title");
-    appTitle.textContent = (threePlayerPreview ? null
-      : extraRules.names[chess960Preview?.variantId ?? game.variantId]?.[language]) || t("appTitle");
-    if (threePlayerBadge) threePlayerBadge.textContent = language === "vi" ? "Cờ Vua 3 Người" : "Three-Player Chess";
+    appTitle.textContent = t("appTitle");
+    const vi = language === "vi";
+    const badge = document.getElementById("appVariantBadge");
+    badge.textContent = threePlayerPreview ? (vi ? "Cờ Vua 3 Người" : "Three-Player Chess")
+      : twinKingsActive && !chess960Preview ? (vi ? "Song Vương" : "Twin Kings")
+      : extraRules.names[chess960Preview?.variantId ?? game.variantId]?.[language] ?? (vi ? "Cờ Tiêu Chuẩn" : "Standard Chess");
     fitAppTitleToOneLine();
   }
 
@@ -12459,13 +12461,6 @@ document.addEventListener("DOMContentLoaded", function () {
   }
   window.addEventListener("pagehide", () => { if ((game.variantId || isTurtle1Mode()) && !isOnlineMode()) saveMainGameSession(); });
   if (threePlayerPreview) {
-    const statusRow = document.createElement("div");
-    statusRow.className = "three-player-status-row";
-    threePlayerBadge = document.createElement("span");
-    threePlayerBadge.id = "appVariantBadge";
-    threePlayerBadge.className = "three-player-variant-badge";
-    status.before(statusRow);
-    statusRow.append(status, threePlayerBadge);
     updateAppHeaderTitle();
     const exitUrl = new URL(location.href);
     exitUrl.searchParams.delete("3pc");
@@ -12493,7 +12488,8 @@ document.addEventListener("DOMContentLoaded", function () {
     import("./variants/three-player/preview.mjs").then(({ openPreview }) => openPreview({
       boardArea, sidePanel, status, boardTheme, language,
       showLegalMoves: readThreePlayerMovePreference(),
-      setLanguage, setBoardTheme: applyBoardTheme, assetPath: getIChessPieceAssetPath, exitUrl,
+      setLanguage, setBoardTheme: applyBoardTheme, setTheme, appearance: () => theme,
+      assetPath: getIChessPieceAssetPath, exitUrl,
       playLocal, switchUrl, fixtureName: threePlayerReleased ? null : fourParams.get("fixture"),
       released: threePlayerReleased, humanSeats: fourParams.get("seats") === "human",
       online, onlineConfig: onlineConfig && { ...onlineConfig, realtime: onlineRealtime },

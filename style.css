@@ -141,6 +141,45 @@ h1 {
   margin: 0 0 8px;
 }
 
+.app-status-row { display: contents; }
+
+.app-variant-badge {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  padding: 3px 8px;
+  border: 1px solid var(--status-border);
+  border-radius: 7px;
+  background: var(--status-bg);
+  color: var(--status-text);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+}
+
+@media (max-width: 600px) {
+  .app-status-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(74px, 26%);
+    align-items: center;
+    gap: 5px;
+    margin-bottom: 10px;
+  }
+  .app-status-row #status {
+    min-width: min(160px, 100%);
+    max-width: 100%;
+    margin-bottom: 0;
+  }
+  .app-status-row .app-variant-badge {
+    position: static;
+    justify-self: end;
+    padding-block: 1px;
+    line-height: 1.15;
+  }
+  body.embed-mode .app-status-row { margin-bottom: 4px; }
+}
+
 #status {
   width: fit-content;
   min-width: 160px;
@@ -767,44 +806,9 @@ body:not(.dark-theme) .file-coordinates {
   scrollbar-color: var(--status-border) var(--panel-bg);
 }
 
-.ichess-room-dialog {
-  box-sizing: border-box;
-  width: min(calc(100% - 32px), 440px);
-  max-height: min(calc(100dvh - 32px), 620px);
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--status-border) var(--panel-bg);
-  padding: 16px;
-  border: 1px solid var(--panel-border);
-  border-radius: 10px;
-  background: var(--panel-bg);
-  color: var(--text-color);
-  box-shadow: 0 24px 54px rgba(0, 0, 0, 0.28);
-  text-align: start;
-  font: inherit;
-}
-
-.ichess-room-dialog::backdrop { background: rgba(15, 23, 42, 0.52); }
-
-.board-note-tools, .board-note-tools [data-note-options] {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: 5px;
-}
 .board-area > .board-note-tools { margin: 4px auto 0; }
-.board-note-tools [data-note-options][hidden],
 body:not(.twin-kings-active) [data-notes-board="twin-kings"],
 body.twin-kings-active [data-notes-board="standard"] { display: none; }
-.board-note-tools button, .board-note-tools select { min-height: 28px; padding: 3px 8px; font-size: .8rem; }
-.board-note-tools [aria-pressed="true"] { border-color: var(--status-border); background: var(--status-bg); }
-.board-note-tools [data-note-status] { color: var(--muted-text); }
-[data-square].is-annotation-source {
-  outline: 2px dashed var(--analysis-arrow, var(--selected-square));
-  outline-offset: -3px;
-}
 
 .online-room-modal__header,
 .online-time-edit-modal__header {

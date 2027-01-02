@@ -75,7 +75,7 @@ function pointsAttribute(points) {
 }
 
 export async function openPreview({ boardArea, sidePanel, status, boardTheme, language, showLegalMoves,
-  setLanguage, setBoardTheme, assetPath, exitUrl, playLocal, switchUrl, fixtureName,
+  setLanguage, setBoardTheme, setTheme, appearance, assetPath, exitUrl, playLocal, switchUrl, fixtureName,
   online, onlineConfig, onlineUrl, roomCode, playOnlineSound, soundEnabled, setOnlineSound, released, humanSeats }) {
   const playing = playLocal || online;
   const stylesheet = document.createElement("link");
@@ -122,6 +122,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
         <input id="threePlayerTargets" type="checkbox"><span data-copy="targets"></span>
       </label>
       <button id="threePlayerLanguage" type="button"></button>
+      <button id="threePlayerAppearance" type="button" aria-pressed="false"></button>
     </div>
     <label class="three-player-debug-control"><input id="threePlayerDebug" type="checkbox"><span data-copy="debug"></span></label>
     <div class="three-player-note-controls" hidden>
@@ -242,10 +243,12 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   const annotate = panel.querySelector("#threePlayerAnnotate");
   const clearNotes = panel.querySelector("#threePlayerClearNotes");
   const languageButton = panel.querySelector("#threePlayerLanguage");
+  const appearanceButton = panel.querySelector("#threePlayerAppearance");
   try { showLegalMoves = JSON.parse(localStorage.getItem(TARGET_KEY)) ?? showLegalMoves; } catch {}
   showTargets.checked = showLegalMoves;
   const info = panel.querySelector(".three-player-inspection p");
   const targetList = panel.querySelector(".three-player-targets");
+  targetList.hidden = released;
   const viewport = stage.firstElementChild;
 
   const svg = svgNode("svg", {
@@ -498,6 +501,8 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     viewport.setAttribute("aria-label", bi("Kéo để di chuyển bàn khi phóng to", "Drag to pan when zoomed in"));
     seats.setAttribute("aria-label", bi("Thứ tự lượt", "Turn order"));
     languageButton.textContent = bi("English", "Tiếng Việt");
+    appearanceButton.textContent = bi("Giao diện tối", "Dark appearance");
+    appearanceButton.setAttribute("aria-pressed", String(appearance() === "dark"));
     for (const node of [...panel.querySelectorAll("[data-copy]"), ...scoresheet.querySelectorAll("[data-copy]")]) {
       node.textContent = bi(...COPY[node.dataset.copy]);
     }
@@ -530,7 +535,8 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   function inspect(checked) {
     const selectedPiece = position.pieces[selected];
     if (selectedPiece) {
-      info.textContent = `${bi(...PIECES[selectedPiece.type])} ${SEAT_LABELS[selectedPiece.seat]} · ${selected}`;
+      info.textContent = `${bi(...PIECES[selectedPiece.type])} ${SEAT_LABELS[selectedPiece.seat]}` +
+        (released ? "" : " · " + selected);
       if (showTargets.checked) info.textContent += ` · ${targets.length} ${bi("ô đích", "destinations")}`;
     } else if (position.lastMove) {
       const label = playing ? bi("Nước vừa đi", "Last move") : bi("Nước vừa thử", "Last move");
@@ -545,7 +551,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
       const names = [...checked].map(seat => SEAT_LABELS[seat]).join(", ");
       info.textContent += bi(` Vua ${names} đang bị chiếu.`, ` Check on ${names}.`);
     }
-    targetList.textContent = showTargets.checked ? [...targets].sort().join(" · ") : "";
+    targetList.textContent = !released && showTargets.checked ? [...targets].sort().join(" · ") : "";
   }
 
   function storeSession() {
@@ -1012,6 +1018,10 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     setLanguage(language);
     translate();
     render();
+  });
+  appearanceButton.addEventListener("click", () => {
+    setTheme(appearance() === "dark" ? "light" : "dark");
+    translate();
   });
 
   function pan(values) {
