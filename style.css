@@ -1129,6 +1129,31 @@ body.twin-kings-active [data-notes-board="standard"] { display: none; }
   padding-inline: 10px;
 }
 
+#onlineRoomModal[data-chess960] .online-room-modal__card {
+  max-height: min(calc(100dvh - 24px), 580px);
+  gap: 10px;
+  border-radius: 12px;
+}
+#onlineRoomModal[data-chess960] .online-room-modal__header {
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  padding-bottom: 2px;
+}
+#onlineRoomModal[data-chess960] .online-room-modal__header h2 { font-size: clamp(1.07rem, 4.5vw, 1.28rem); }
+#onlineRoomModal[data-chess960] .online-room-info { gap: 8px; padding: 10px; }
+#onlineRoomModal[data-chess960] .online-room-main-info { gap: 6px; }
+#onlineRoomModal[data-chess960] .online-room-modal__actions { gap: 6px; padding-top: 7px; }
+#onlineRoomModal[data-chess960] .online-room-modal__actions button:not(#onlineReadyButton),
+#onlineRoomModal[data-chess960] #onlineChess960SetupButton {
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  color: var(--text-color);
+  border-radius: 7px;
+}
+#onlineRoomModal[data-chess960] :is(#onlineChess960SetupButton, .online-room-modal__actions button):focus-visible {
+  outline: 2px solid var(--text-color);
+  outline-offset: 2px;
+}
+
 .online-time-edit-modal__actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

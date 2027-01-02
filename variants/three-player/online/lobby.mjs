@@ -12,6 +12,7 @@ const WORDS = {
   invite: ["Sao chép lời mời", "Copy invite"], copied: ["Đã sao chép", "Invite copied"],
   copyCode: ["Sao chép mã", "Copy code"], codeCopied: ["Đã sao chép mã", "Code copied"],
   close: ["Đóng", "Close"], info: ["Thông tin bàn", "Table information"],
+  playOnline: ["Chơi Online", "Play online"],
   connecting: ["Đang kết nối…", "Connecting…"], sending: ["Đang gửi…", "Sending…"],
   playing: ["Đang chơi", "In progress"], finished: ["Đã kết thúc", "Finished"],
   missing: ["Không tìm thấy phòng. Kiểm tra lại mã.", "Room not found. Check the code."],
@@ -35,7 +36,9 @@ const ERROR_MESSAGES = {
   "bots-disabled": "botsDisabled"
 };
 
-export function mountLobby(parent, { bi, config, code, change, busyChange, reviewPast, soundEnabled, setSound, rulesetField }) {
+export function mountLobby(parent, {
+  bi, config, code, change, busyChange, reviewPast, soundEnabled, setSound, rulesetField, controls, preferences, dialogHost
+}) {
   const trigger = document.createElement("button");
   trigger.type = "button";
   trigger.id = "threePlayerRoom";
@@ -48,7 +51,7 @@ export function mountLobby(parent, { bi, config, code, change, busyChange, revie
   panel.innerHTML = `
     <header class="online-room-modal__header">
       <h2 id="threePlayerRoomTitle" data-text="info"></h2>
-      <button class="online-room-modal__x" type="button" data-command="close">×</button>
+      <button class="online-room-modal__x ichess-room-close" type="button" data-command="close">×</button>
     </header>
     <div class="three-player-online-tabs">
       <button type="button" data-tab="create" data-text="host"></button>
@@ -98,7 +101,8 @@ export function mountLobby(parent, { bi, config, code, change, busyChange, revie
     <label class="three-player-room-sound"><input type="checkbox" data-mute><span data-text="mute"></span></label>
     <p data-online-message role="status"></p>`;
   dialog.append(panel);
-  parent.prepend(trigger, dialog);
+  controls.querySelector("h2").after(trigger);
+  dialogHost.append(dialog);
   const query = selector => panel.querySelector(selector);
   const form = name => query('[data-form="' + name + '"]');
   const command = name => query('[data-command="' + name + '"]');
@@ -158,7 +162,7 @@ export function mountLobby(parent, { bi, config, code, change, busyChange, revie
   syncBotSeat();
   const mute = query("[data-mute]");
   const soundLabel = mute.closest("label");
-  trigger.after(soundLabel);
+  preferences.querySelector(".three-player-preferences").before(soundLabel);
   const soundKey = "iChess.3pc.online.sound";
   try {
     const preference = localStorage.getItem(soundKey);
@@ -199,7 +203,7 @@ export function mountLobby(parent, { bi, config, code, change, busyChange, revie
     mute.checked = soundEnabled();
     soundLabel.querySelector("[data-text]").textContent = text("mute");
     for (const node of panel.querySelectorAll("[data-text]")) node.textContent = text(node.dataset.text);
-    trigger.textContent = text("info");
+    trigger.textContent = text(current ? "info" : "playOnline");
     command("close").setAttribute("aria-label", text("close"));
     command("copy").setAttribute("aria-label", text("copyCode"));
     command("copy").title = text("copyCode");

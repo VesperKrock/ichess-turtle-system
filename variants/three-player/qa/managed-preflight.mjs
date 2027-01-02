@@ -88,7 +88,9 @@ try {
     await page.locator('[data-cell="W-e4"].is-last').waitFor();
     await page.reload();
     await page.locator('[data-cell="W-e4"].is-last').waitFor();
-    await page.locator(".three-player-history summary").click();
+    if (!(await page.locator(".three-player-history").evaluate(node => node.open))) {
+      await page.locator(".three-player-history summary").click();
+    }
     await page.locator("#threePlayerReplay").click();
     await page.locator("#threePlayerLive").click();
     await page.getByRole("link", { name: "Chơi Online 3PC" }).click();

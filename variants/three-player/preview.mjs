@@ -8,7 +8,7 @@ import { REVIEW_SCENES } from "./review-scenes.mjs";
 import { PLAYTESTS } from "./playtest-positions.mjs";
 import { LEVELS } from "./bot.mjs";
 import { createBotController } from "./bot-controller.mjs";
-import { mountLobby } from "./online/lobby.mjs";
+import { mountLobby } from "./online/lobby.mjs?v=ux-p6";
 import { onlineReplay } from "./online/client.mjs";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -33,7 +33,9 @@ const COPY = {
   promotion: ["Phong cấp", "Promotion"], cancel: ["Hủy", "Cancel"],
   level: ["Mức Bot", "Bot level"], resumeBot: ["Tiếp tục Bot", "Resume bots"],
   focus: ["Chế độ tập trung", "Focus mode"], exitFocus: ["Thoát tập trung", "Exit focus"],
-  scoresheet: ["Biên bản trận đấu", "Scoresheet"], emptyHistory: ["Chưa có nước đi", "No moves yet"],
+  match: ["Trận đấu", "Match"], controls: ["Điều khiển", "Controls"], preferences: ["Tùy chỉnh", "Preferences"],
+  scoresheet: ["Biên bản trận đấu", "Scoresheet"],
+  emptyHistory: ["Chưa có nước đi. Biên bản sẽ tự cập nhật.", "Moves will appear here as you play."],
   annotations: ["Chú thích bàn", "Board annotations"], clearNotes: ["Xóa chú thích", "Clear annotations"],
   noteKind: ["Kiểu chú thích", "Annotation type"], circle: ["Vòng tròn", "Circle"], arrow: ["Mũi tên", "Arrow"]
 };
@@ -80,7 +82,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   const playing = playLocal || online;
   const stylesheet = document.createElement("link");
   stylesheet.rel = "stylesheet";
-  stylesheet.href = new URL("./preview.css", import.meta.url);
+  stylesheet.href = new URL("./preview.css?v=ux-p6", import.meta.url);
   await new Promise((resolve, reject) => {
     stylesheet.onload = resolve;
     stylesheet.onerror = reject;
@@ -89,79 +91,86 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
 
   const stage = document.createElement("section");
   stage.className = "three-player-stage";
-  stage.innerHTML = `<div class="three-player-viewport" tabindex="0"></div>
-    <div class="three-player-workbench">
-      <button id="threePlayerFocus" type="button" aria-pressed="false"></button>
+  stage.innerHTML = `<div class="three-player-workbench">
+      <button id="threePlayerFocus" class="three-player-secondary" type="button" aria-pressed="false"></button>
       <div class="three-player-focus-seats" hidden></div>
-    </div>`;
+    </div>
+    <div class="three-player-viewport" tabindex="0"></div>`;
   const panel = document.createElement("section");
   panel.className = "three-player-panel mode-panel";
   panel.innerHTML = `
-    <div class="three-player-seats" aria-label="Thứ tự lượt"></div>
-    <label><span data-copy="scene"></span>
-      <select id="threePlayerScene"></select>
-    </label>
-    <label><span data-copy="ruleset"></span>
-      <select id="threePlayerRuleset"></select>
-    </label>
-    <details class="three-player-setup" hidden>
-      <summary id="threePlayerSetupSummary"></summary>
-      <div class="three-player-roster"></div>
-      <label><span data-copy="level"></span><select id="threePlayerBotLevel"></select></label>
-      <p id="threePlayerSetupNotice" role="status" hidden></p>
-    </details>
-    <label><span data-copy="theme"></span>
-      <select id="threePlayerTheme"></select>
-    </label>
-    <label><span data-copy="zoom"></span>
-      <input id="threePlayerZoom" type="range" min="100" max="200" step="25" value="100">
-      <output for="threePlayerZoom">100%</output>
-    </label>
-    <div class="three-player-preferences">
+    <section class="three-player-panel-group" aria-labelledby="threePlayerMatchHeading">
+      <h2 id="threePlayerMatchHeading" data-copy="match"></h2>
+      <div class="three-player-seat-slot"><div class="three-player-seats" aria-label="Thứ tự lượt"></div></div>
+      <label><span data-copy="scene"></span><select id="threePlayerScene"></select></label>
+      <label><span data-copy="ruleset"></span><select id="threePlayerRuleset"></select></label>
+      <p class="three-player-room-ruleset" hidden></p>
+      <details class="three-player-setup" hidden>
+        <summary id="threePlayerSetupSummary"></summary>
+        <div class="three-player-roster"></div>
+        <label><span data-copy="level"></span><select id="threePlayerBotLevel"></select></label>
+        <p id="threePlayerSetupNotice" role="status" hidden></p>
+      </details>
+    </section>
+    <section class="three-player-panel-group three-player-control-group" aria-labelledby="threePlayerControlsHeading">
+      <h2 id="threePlayerControlsHeading" data-copy="controls"></h2>
+      <button type="button" id="threePlayerReset" data-copy="reset"></button>
+      <div class="three-player-game-controls" hidden>
+        <div class="three-player-turn-buttons">
+          <button class="three-player-secondary" type="button" id="threePlayerUndo" data-copy="undo"></button>
+          <button class="three-player-secondary" type="button" id="threePlayerRedo" data-copy="redo"></button>
+        </div>
+        <button type="button" id="threePlayerClaim" data-copy="claim" hidden></button>
+        <button type="button" id="threePlayerResumeBot" data-copy="resumeBot" hidden></button>
+      </div>
+      <div class="three-player-navigation">
+        <a class="three-player-switch three-player-secondary"></a>
+        <a class="three-player-exit three-player-secondary" data-copy="exit"></a>
+      </div>
+      <div class="three-player-inspection">
+        <p role="status" aria-live="polite"></p>
+        <div class="three-player-targets"></div>
+        <small id="threePlayerFixture" hidden></small>
+      </div>
+      <small id="threePlayerLegacy" hidden></small>
+    </section>
+    <section class="three-player-panel-group three-player-preference-group" aria-labelledby="threePlayerPreferencesHeading">
+      <h2 id="threePlayerPreferencesHeading" data-copy="preferences"></h2>
+      <label class="three-player-field-row"><span data-copy="theme"></span><select id="threePlayerTheme"></select></label>
+      <label class="three-player-field-row three-player-zoom-control">
+        <span data-copy="zoom"></span>
+        <input id="threePlayerZoom" type="range" min="100" max="200" step="25" value="100">
+        <output for="threePlayerZoom">100%</output>
+      </label>
       <label class="three-player-debug-control">
         <input id="threePlayerTargets" type="checkbox"><span data-copy="targets"></span>
       </label>
-      <button id="threePlayerLanguage" type="button"></button>
-      <button id="threePlayerAppearance" type="button" aria-pressed="false"></button>
-    </div>
-    <label class="three-player-debug-control"><input id="threePlayerDebug" type="checkbox"><span data-copy="debug"></span></label>
-    <div class="three-player-note-controls" hidden>
-      <label class="three-player-debug-control"><input id="threePlayerAnnotate" type="checkbox"><span data-copy="annotations"></span></label>
-      <label id="threePlayerNoteSettings" hidden><span data-copy="noteKind"></span>
-        <select id="threePlayerNoteKind"><option value="circle" data-copy="circle"></option>
-          <option value="arrow" data-copy="arrow"></option></select>
-      </label>
-      <small id="threePlayerNotePrompt" role="status"></small>
-      <button id="threePlayerClearNotes" type="button" data-copy="clearNotes"></button>
-    </div>
-    <div class="three-player-inspection">
-      <p role="status" aria-live="polite"></p>
-      <div class="three-player-targets"></div>
-      <small id="threePlayerFixture" hidden></small>
-    </div>
-    <small id="threePlayerLegacy" hidden></small>
-    <button type="button" id="threePlayerReset" data-copy="reset"></button>
-    <div class="three-player-game-controls" hidden>
-      <div class="three-player-turn-buttons">
-        <button type="button" id="threePlayerUndo" data-copy="undo"></button>
-        <button type="button" id="threePlayerRedo" data-copy="redo"></button>
+      <label class="three-player-debug-control"><input id="threePlayerDebug" type="checkbox"><span data-copy="debug"></span></label>
+      <div class="three-player-note-controls" hidden>
+        <label class="three-player-debug-control"><input id="threePlayerAnnotate" type="checkbox"><span data-copy="annotations"></span></label>
+        <button class="three-player-secondary" id="threePlayerClearNotes" type="button" data-copy="clearNotes"></button>
+        <label id="threePlayerNoteSettings" hidden><span data-copy="noteKind"></span>
+          <select id="threePlayerNoteKind"><option value="circle" data-copy="circle"></option>
+            <option value="arrow" data-copy="arrow"></option></select>
+        </label>
+        <small id="threePlayerNotePrompt" role="status"></small>
       </div>
-      <button type="button" id="threePlayerClaim" data-copy="claim" hidden></button>
-      <button type="button" id="threePlayerResumeBot" data-copy="resumeBot" hidden></button>
-      <details class="three-player-history">
+      <div class="three-player-preferences">
+        <button class="three-player-secondary" id="threePlayerLanguage" type="button"></button>
+        <button class="three-player-secondary" id="threePlayerAppearance" type="button" aria-pressed="false"></button>
+      </div>
+    </section>
+    <details class="three-player-history" open>
         <summary data-copy="history"></summary>
         <div class="three-player-review-buttons">
-          <button type="button" id="threePlayerReplay" data-copy="replay"></button>
-          <button type="button" id="threePlayerPrev" data-copy="prev" hidden></button>
-          <button type="button" id="threePlayerNext" data-copy="next" hidden></button>
-          <button type="button" id="threePlayerLive" data-copy="live" hidden></button>
+          <button class="three-player-secondary" type="button" id="threePlayerReplay" data-copy="replay"></button>
+          <button class="three-player-secondary" type="button" id="threePlayerPrev" data-copy="prev" hidden></button>
+          <button class="three-player-secondary" type="button" id="threePlayerNext" data-copy="next" hidden></button>
+          <button class="three-player-secondary" type="button" id="threePlayerLive" data-copy="live" hidden></button>
         </div>
         <p class="three-player-empty-history" data-copy="emptyHistory"></p>
         <ol id="threePlayerMoves"></ol>
-      </details>
-    </div>
-    <a class="three-player-switch"></a>
-    <a class="three-player-exit" data-copy="exit"></a>`;
+    </details>`;
 
   stage.insertAdjacentHTML("beforeend", `
     <dialog class="three-player-promotion" aria-labelledby="threePlayerPromotionTitle">
@@ -171,6 +180,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     </dialog>`);
 
   const seats = panel.querySelector(".three-player-seats");
+  const seatSlot = seats.parentElement;
   const left = boardArea.closest(".game-layout").querySelector(".left-panel");
   const scoresheet = document.createElement("section");
   scoresheet.className = "three-player-scoresheet";
@@ -197,9 +207,10 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   switchLink.href = switchUrl;
   switchLink.hidden = Boolean(released && !online);
   const onlineLink = document.createElement("a");
+  onlineLink.className = "three-player-secondary";
   onlineLink.hidden = !onlineConfig || online;
   if (onlineConfig) onlineLink.href = onlineUrl;
-  panel.querySelector(".three-player-exit").before(onlineLink);
+  panel.querySelector(".three-player-navigation").prepend(onlineLink);
   const themeSelect = panel.querySelector("#threePlayerTheme");
   for (const id of Object.keys(THEMES)) themeSelect.add(new Option("", id));
   themeSelect.value = boardTheme;
@@ -249,7 +260,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   const info = panel.querySelector(".three-player-inspection p");
   const targetList = panel.querySelector(".three-player-targets");
   targetList.hidden = released;
-  const viewport = stage.firstElementChild;
+  const viewport = stage.querySelector(".three-player-viewport");
 
   const svg = svgNode("svg", {
     viewBox: "-445 -410 890 820", role: "group"
@@ -383,14 +394,13 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     focusButton.textContent = bi(...COPY[focused ? "exitFocus" : "focus"]);
     document.body.classList.toggle("three-player-focus", focused);
     focusSeats.hidden = !focused || !playing;
-    if (focused && playing) focusSeats.append(seats);
-    else if (seats.parentElement !== panel) panel.prepend(seats);
+    const seatHost = focused && playing ? focusSeats : seatSlot;
+    if (seats.parentElement !== seatHost) seatHost.append(seats);
   }
   focusButton.addEventListener("click", () => {
     focused = !focused;
     try { localStorage.setItem(FOCUS_KEY, focused ? "1" : "0"); } catch {}
     paintFocus();
-    if (focused) stage.scrollIntoView({ block: "nearest" });
   });
   let session;
   let storageError = false;
@@ -507,6 +517,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
       node.textContent = bi(...COPY[node.dataset.copy]);
     }
     scoresheetTitle.textContent = bi(...COPY.scoresheet);
+    ruleset.closest("label").querySelector("[data-copy]").textContent = bi(...COPY.ruleset);
     updateNotePrompt();
     paintFocus();
     for (const node of promotionDialog.querySelectorAll("[data-copy]")) node.textContent = bi(...COPY[node.dataset.copy]);
@@ -624,6 +635,9 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     else status.textContent = `${bi("Lượt", "Turn")} · ${SEAT_LABELS[position.turn]}`;
     const drawReason = session.drawReason();
     renderSeats();
+    const onlineRuleset = panel.querySelector(".three-player-room-ruleset");
+    onlineRuleset.hidden = !onlineRoom;
+    if (onlineRoom) onlineRuleset.textContent = bi(RULESETS[onlineRoom.rulesetId].label, RULESET_EN[onlineRoom.rulesetId]);
     if (result?.drawnSeats) info.textContent += bi(
       ` Thua: ${SEAT_LABELS[result.loser]}. Hòa kỹ thuật: ${result.drawnSeats.map(seat => SEAT_LABELS[seat]).join(", ")}.`,
       ` Loss: ${SEAT_LABELS[result.loser]}. Technical draw: ${result.drawnSeats.map(seat => SEAT_LABELS[seat]).join(", ")}.`);
@@ -647,6 +661,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     next.disabled = session.review === session.cursor;
     history.replaceChildren();
     scoresheet.querySelector(".three-player-empty-history").hidden = session.cursor !== 0;
+    scoresheet.querySelector(".three-player-review-buttons").hidden = session.cursor === 0;
     function historyRow(index, label, event = false) {
       const row = document.createElement("li");
       if (event) row.className = "three-player-elimination";
@@ -972,10 +987,14 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     });
   } else if (online) {
     reset.hidden = undo.hidden = redo.hidden = true;
+    undo.parentElement.hidden = true;
     loadOnlineReplay(null);
     onlineLobby = mountLobby(panel, {
       bi, config: onlineConfig, code: /^\d{6}$/.test(roomCode ?? "") ? roomCode : null,
       rulesetField: ruleset.closest("label"),
+      controls: panel.querySelector(".three-player-control-group"),
+      preferences: panel.querySelector(".three-player-preference-group"),
+      dialogHost: stage,
       change: receiveOnline, soundEnabled, setSound: setOnlineSound,
       busyChange(value) { onlineBusy = value; },
       reviewPast(match) {

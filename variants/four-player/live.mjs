@@ -2,7 +2,7 @@ import { FourPlayerGame, SEATS, SQUARES, displayCell, legalMoves, checkingPieces
 import { SESSION_KEY, HISTORY_KEY, FOCUS_KEY, HANDOFF_PREFIX, sessionData, decodeSession, defaultPlayers,
   normalizePlayers, moveLabel, moveRows, encodeRecord } from "./record.mjs?v=4pc-r3";
 import { node, renderCrossBoard, pieceArt, pieceLabel, artworkLabel, colorPieces, seatLabels, seatAbbreviations, languageText } from "./presentation.mjs?v=4pc-polish";
-import { mountOnline } from "./online/controls.mjs?v=4pc-r3";
+import { mountOnline } from "./online/controls.mjs?v=ux-p6";
 import { ONLINE_ROTATION_KEY, onlineConfig } from "./online/client.mjs?v=4pc-r3";
 
 const BUDGET = 350;
@@ -86,7 +86,7 @@ const markup = '<div class="four-shell"><div class="app">' +
 export function openFourPlayer(host, callbacks, resume = false) {
   const root = host.shadowRoot ?? host.attachShadow({mode:"open"});
   root.innerHTML = markup;
-  for (const resource of ["../../assets/room-controls.css","./layout.css","./presentation.css?v=4pc-polish","./live.css?v=4pc-r3"]) {
+  for (const resource of ["../../assets/room-controls.css?v=ux-p6","./layout.css","./presentation.css?v=4pc-polish","./live.css?v=ux-p6"]) {
     const style = node("link");
     style.rel = "stylesheet";
     style.href = new URL(resource, import.meta.url).href;

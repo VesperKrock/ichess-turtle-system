@@ -18,6 +18,48 @@
 
 .ichess-room-dialog::backdrop { background: rgba(15, 23, 42, 0.52); }
 
+.ichess-room-close.online-room-modal__x,
+#onlineRoomModal[data-chess960] .online-room-modal__x {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  justify-self: end;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-color);
+  font: 600 21px/1 system-ui, sans-serif;
+}
+.ichess-room-close::before,
+#onlineRoomModal[data-chess960] .online-room-modal__x::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 8px;
+  border-radius: 50%;
+  background: var(--status-bg);
+}
+.ichess-room-close:is(:hover, :focus-visible)::before,
+#onlineRoomModal[data-chess960] .online-room-modal__x:is(:hover, :focus-visible)::before {
+  background: color-mix(in srgb, var(--status-bg), var(--text-color) 13%);
+}
+.ichess-room-close.online-room-modal__x:focus-visible,
+#onlineRoomModal[data-chess960] .online-room-modal__x:focus-visible { outline: none; }
+.ichess-room-close:focus-visible::before,
+#onlineRoomModal[data-chess960] .online-room-modal__x:focus-visible::before {
+  outline: 2px solid var(--text-color);
+  outline-offset: 2px;
+}
+.ichess-room-close:active::before,
+#onlineRoomModal[data-chess960] .online-room-modal__x:active::before {
+  background: color-mix(in srgb, var(--status-bg), var(--text-color) 21%);
+}
+
 .board-note-tools, .board-note-tools [data-note-options] {
   display: flex;
   flex-wrap: wrap;

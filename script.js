@@ -2153,6 +2153,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function updateOnlineRoomModalText() {
+    onlineRoomModal?.toggleAttribute("data-chess960", game.variantId === "chess960");
     if (onlineRoomModalTitle) {
       onlineRoomModalTitle.textContent = extraOnlineAdapter ? extraRules.names[game.variantId][language] + " · " + t("onlineTableInfo") : t("onlineTableInfo");
     }
@@ -8403,7 +8404,7 @@ document.addEventListener("DOMContentLoaded", function () {
     variantLoading = true;
     updateModeControls();
     try {
-      const module = await import("./variants/four-player/live.mjs?v=4pc-r3-3");
+      const module = await import("./variants/four-player/live.mjs?v=ux-p6");
       if (request !== variantRequest || variantBlockedByOnline()) return false;
       if (twinKingsActive) {
         if (!deactivateTwinKings(true)) return false;
@@ -8884,7 +8885,7 @@ document.addEventListener("DOMContentLoaded", function () {
   async function loadTwinOnline() {
     const [onlineModule, controllerModule] = await Promise.all([
       import("./variants/twin-kings/online/ui.mjs?v=r2-final"),
-      import("./variants/twin-kings/offline-controller.mjs?v=4pc-r3")
+      import("./variants/twin-kings/offline-controller.mjs?v=ux-p6")
     ]);
     const config = onlineModule.getConfig(window.IChessTwinOnlineConfig);
     if (!config) { reportVariant("load"); return; }
@@ -9059,7 +9060,7 @@ document.addEventListener("DOMContentLoaded", function () {
     variantLoading = true;
     updateModeControls();
     try {
-      const module = await import("./variants/twin-kings/offline-controller.mjs?v=4pc-r3");
+      const module = await import("./variants/twin-kings/offline-controller.mjs?v=ux-p6");
       if (request !== variantRequest) return;
       if (variantBlockedByOnline()) {
         reportVariant("online");
@@ -12419,7 +12420,7 @@ document.addEventListener("DOMContentLoaded", function () {
     updateModeControls();
     const request = ++variantRequest;
     try {
-      const module = await import("./variants/twin-kings/offline-controller.mjs?v=4pc-r3");
+      const module = await import("./variants/twin-kings/offline-controller.mjs?v=ux-p6");
       if (request !== variantRequest) return;
       const session = module.restoreSession(localStorage);
       if (session) {
@@ -12485,7 +12486,7 @@ document.addEventListener("DOMContentLoaded", function () {
     onlineUrl.searchParams.set("online", "1");
     onlineUrl.searchParams.delete("play");
     onlineUrl.searchParams.delete("fixture");
-    import("./variants/three-player/preview.mjs").then(({ openPreview }) => openPreview({
+    import("./variants/three-player/preview.mjs?v=ux-p6").then(({ openPreview }) => openPreview({
       boardArea, sidePanel, status, boardTheme, language,
       showLegalMoves: readThreePlayerMovePreference(),
       setLanguage, setBoardTheme: applyBoardTheme, setTheme, appearance: () => theme,

@@ -107,7 +107,9 @@ try {
   assert.match(await heading(desktop), /Ngụy/);
   await desktop.locator("#threePlayerRedo").click();
   assert.match(await heading(desktop), /Thục/);
-  await desktop.locator(".three-player-history summary").click();
+  if (!(await desktop.locator(".three-player-history").evaluate(node => node.open))) {
+    await desktop.locator(".three-player-history summary").click();
+  }
   await desktop.locator("#threePlayerReplay").click();
   assert.match(await heading(desktop), /0\/3/);
   await desktop.locator("#threePlayerNext").click();
@@ -115,7 +117,9 @@ try {
   await desktop.reload();
   await desktop.locator(".three-player-cell").first().waitFor();
   assert.match(await heading(desktop), /1\/3/);
-  await desktop.locator(".three-player-history summary").click();
+  if (!(await desktop.locator(".three-player-history").evaluate(node => node.open))) {
+    await desktop.locator(".three-player-history summary").click();
+  }
   await desktop.locator("#threePlayerLive").click();
   assert.match(await heading(desktop), /Thục/);
   assert.equal(await desktop.locator("#threePlayerMoves li").count(), 3);
@@ -189,7 +193,9 @@ try {
   await cell(desktop, "W-e1").waitFor();
   assert.match(await heading(desktop), /Ngụy/);
   assert.equal(await desktop.locator(".three-player-elimination").count(), 1);
-  await desktop.locator(".three-player-history summary").click();
+  if (!(await desktop.locator(".three-player-history").evaluate(node => node.open))) {
+    await desktop.locator(".three-player-history summary").click();
+  }
   await desktop.locator(".three-player-elimination button").click();
   assert.match(await heading(desktop), /Xem lại/);
   assert.equal(await desktop.locator(".three-player-artwork [data-piece=white].is-frozen").count(), 1);

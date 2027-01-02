@@ -26,3 +26,15 @@ Baseline Production `aaefb925ecd8c6ea5c28bc0d8c9d0e54426c7bbd`. Candidate local 
 - Chú thích chỉ ở máy đang chơi và bắt đầu trống sau F5. 3PC dùng History/Replay của ván hiện tại và dữ liệu ván trước sẵn có trong phòng. Premove và Undo Online 3PC là N/A. Âm thanh Local 3PC dùng phạm vi hỗ trợ hiện hành.
 - 4PC giữ điều kiện kích thước thiết bị hiện có. Kết quả Pixel 7/iPhone 13 là giả lập Chrome. Preview Online nhiều người dùng PostgreSQL cô lập và dữ liệu demo. Modal Standard sử dụng adapter thử cục bộ.
 - Owner nghiệm thu bốn nhóm ảnh và tương tác chính gồm bố cục 3PC/Focus, modal Online, Chess960 `#134`, và chú thích ở các bàn. Sau khi Owner duyệt ảnh mới thực hiện checkpoint release riêng với Actions, SHA-256, smoke và mốc rollback `aaefb92`.
+
+## P6 · Phát hành cuối
+
+Owner đã duyệt bốn chỉnh sửa P6 và cho phép phát hành khi QA cùng ZIP cuối đạt gate. [Báo cáo P6](ICHESS_V3_P6_POLISH_REPORT.md)
+
+- [x] Phân nhóm cột phải 3PC, mở biên bản mặc định và giữ bàn ở 100% không cuộn.
+- [x] Gọn modal 3PC/Chess960 và giữ nút đóng 44×44 px, thao tác Ready, Escape và chọn vị trí.
+- [x] Canh Focus, badge và liên kết phụ. Giữ vị trí dọc của bàn qua thao tác Focus.
+- [x] So sánh bố cục trước/sau trên desktop, laptop, iPhone và Pixel giả lập.
+- [ ] Xác nhận Actions, commit Pages, SHA-256 và smoke của chính commit đã phát hành. Kết quả sau deploy ghi trong báo cáo release.
+
+Giới hạn presence 3PC từ P3 được chấp nhận cho đợt phát hành giao diện. Mốc rollback là commit Production `aaefb925ecd8c6ea5c28bc0d8c9d0e54426c7bbd`.

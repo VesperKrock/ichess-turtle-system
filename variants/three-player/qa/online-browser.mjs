@@ -176,7 +176,9 @@ try {
   await waitSeat(black.page, "black");
   assert.equal(await black.page.locator("[data-mute]").isChecked(), false);
   assert.deepEqual(await black.page.evaluate(() => window.sounds), []);
-  await white.page.locator(".three-player-history summary").click();
+  if (!(await white.page.locator(".three-player-history").evaluate(node => node.open))) {
+    await white.page.locator(".three-player-history summary").click();
+  }
   await white.page.locator("#threePlayerReplay").click();
   assert.equal(await cell(white.page, "W-e2").getAttribute("aria-pressed"), "false");
   await white.page.locator("#threePlayerNext").click();

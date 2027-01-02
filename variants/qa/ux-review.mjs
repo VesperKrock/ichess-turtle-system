@@ -11,6 +11,8 @@ const { chromium, devices } = await import(process.env.PLAYWRIGHT_MODULE ?
   pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : "playwright");
 const before = process.argv.includes("--before");
 const filter = process.env.ICHESS_UX_FILTER ? new RegExp(process.env.ICHESS_UX_FILTER, "i") : null;
+const p6 = process.argv.includes("--p6");
+const shotFilter = process.env.ICHESS_UX_SHOTS?.split(",").filter(Boolean);
 const stage = before ? "before" : "after";
 const out = process.env.ICHESS_UX_EVIDENCE ?? join(tmpdir(), "ichess-v3-ux-review");
 const shots = join(out, "screenshots");
@@ -48,8 +50,10 @@ async function open(query="",options=desktop) {
 }
 
 async function save(page,name,variant,theme="classic",appearance="light") {
+  if (shotFilter && !shotFilter.includes(name)) return;
   const file = name + "-" + stage + ".png";
-  await page.screenshot({ path:join(shots,file), fullPage:true, animations:"disabled" });
+  const fullPage = !p6 || !["chess960-room-iphone","3pc-online-lobby-pixel-dark"].includes(name);
+  await page.screenshot({ path:join(shots,file), fullPage, animations:"disabled" });
   const viewport = page.viewportSize();
   rows.push({ file,variant,width:viewport.width,height:viewport.height,theme,appearance,stage,scene:name });
 }
@@ -85,6 +89,23 @@ async function boardFits(page) {
     node.scrollWidth === node.clientWidth && node.getBoundingClientRect().bottom <= window.innerHeight));
 }
 
+async function p6Dialog(dialog, close, primary) {
+  const size = await dialog.evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    return { fits: rect.x >= 0 && rect.y >= 0 && rect.right <= innerWidth + 1 && rect.bottom <= innerHeight + 1,
+      horizontal: node.scrollWidth > node.clientWidth, scrollbar: getComputedStyle(node).scrollbarColor };
+  });
+  assert.ok(size.fits && !size.horizontal, JSON.stringify(size));
+  assert.notEqual(size.scrollbar,"auto");
+  const tap = await close.boundingBox();
+  assert.ok(tap.width >= 44 && tap.height >= 44);
+  const inset = await close.evaluate(node => getComputedStyle(node,"::before").insetBlockStart);
+  assert.equal(inset,"8px");
+  const action = await primary.boundingBox();
+  const card = await dialog.boundingBox();
+  assert.ok(action.y >= card.y && action.y + action.height <= card.y + card.height + 1,"Primary action is clipped");
+}
+
 async function scenario(name,run) {
   if (filter && !filter.test(name)) return;
   try {
@@ -116,17 +137,33 @@ try {
     const page = await open("?3pc=1&seats=human");
     await boardFits(page);
     await identify(page,"Cờ Vua 3 Người");
+    if (p6 && !before) {
+      assert.deepEqual(await page.locator(".three-player-panel-group h2").allTextContents(),["Trận đấu","Điều khiển","Tùy chỉnh"]);
+      await page.locator(".three-player-empty-history").waitFor();
+      assert.equal(await page.locator("#threePlayerReplay").isVisible(),false);
+      const move = await page.locator("#threePlayerReset").boundingBox();
+      const theme = await page.locator("#threePlayerTheme").boundingBox();
+      assert.ok(move.y < theme.y);
+    }
     await save(page,"3pc-local-desktop","3PC");
     await point(page,"W-e2");
     await three(page,"W-e4").and(page.locator(".is-target")).waitFor();
     await point(page,"W-e4");
-    await page.locator('.three-player-history summary').click();
+    if (!(await page.locator(".three-player-history").evaluate(node => node.open))) {
+      await page.locator(".three-player-history summary").click();
+    }
     await page.click("#threePlayerReplay");
     await save(page,"3pc-replay-desktop","3PC");
     await page.click("#threePlayerLive");
     if (!before) {
+      const normal = await page.locator(".three-player-viewport").boundingBox();
       await page.click("#threePlayerFocus");
       await boardFits(page);
+      if (p6) {
+        const focused = await page.locator(".three-player-viewport").boundingBox();
+        assert.ok(focused.width > normal.width,"Desktop Focus does not expand the board");
+        assert.ok(Math.abs(focused.y-normal.y) <= 4,"The Focus toggle shifts the board vertically");
+      }
       await save(page,"3pc-focus-desktop","3PC");
       await page.reload();
       await boardFits(page);
@@ -144,6 +181,12 @@ try {
     await scenario("3PC touch and responsive " + device,async () => {
       const page = await open("?3pc=1&seats=human",options);
       await boardFits(page);
+      if (p6 && !before) {
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        const title = await page.locator("#appTitle").boundingBox();
+        const badge = await label(page).boundingBox();
+        assert.ok(badge.y >= title.y + title.height);
+      }
       await save(page,"3pc-local-" + device,"3PC");
       await point(page,"W-e2","left",true);
       await three(page,"W-e4").and(page.locator(".is-target")).waitFor();
@@ -171,6 +214,10 @@ try {
   await scenario("3PC Online room, Ready and reconnect",async () => {
     const host = await open("?3pc=1&online=1",laptop);
     if (!before) await host.locator(".three-player-online-dialog[open]").waitFor();
+    if (p6 && !before) {
+      await p6Dialog(host.locator(".three-player-online-dialog"),host.locator('[data-command="close"]'),
+        host.locator('[data-form="host"] button'));
+    }
     await save(host,"3pc-online-lobby-laptop","3PC");
     await host.click('[data-form="host"] button');
     await host.locator('[data-room-code]').waitFor();
@@ -190,6 +237,14 @@ try {
     await guest.locator('[data-form="join"]').waitFor();
     await guest.click('[data-form="join"] button');
     await guest.click('[data-command="ready"]');
+    if (p6 && !before) {
+      await p6Dialog(guest.locator(".three-player-online-dialog"),guest.locator('[data-command="close"]'),
+        guest.locator('[data-command="ready"]'));
+      await guest.locator('[data-command="close"]').tap();
+      await guest.locator(".three-player-online-dialog:not([open])").waitFor({state:"attached"});
+      await guest.locator("#threePlayerRoom").tap();
+      await guest.locator(".three-player-online-dialog[open]").waitFor();
+    }
     await save(guest,"3pc-online-ready-iphone","3PC");
     await host.reload();
     if (!before) await host.locator(".three-player-online-dialog[open]").waitFor();
@@ -203,6 +258,10 @@ try {
     await page.click("#applySettingsButton");
     await page.click("#onlineCreateRoomButton");
     await room(page).waitFor();
+    if (p6 && !before) {
+      await p6Dialog(room(page).locator(".online-room-modal__card"),page.locator("#onlineRoomHeaderCloseButton"),
+        page.locator("#onlineInviteLinkButton"));
+    }
     await save(page,"chess960-room-laptop","Chess960");
     if (!before) {
       const code = await page.locator("#onlineRoomCodeValue").textContent();
@@ -241,6 +300,48 @@ try {
       await page.keyboard.press("Escape");
       assert.equal(await room(page).isVisible(),false);
     }
+  });
+
+  if (p6) await scenario("P6 Chess960 mobile room and touch close",async () => {
+    const page = await open("",iphone);
+    await choose(page,"chess960","online");
+    await page.selectOption("#chess960SetupMode","full-960");
+    await page.fill("#chess960Id","#134");
+    await page.click("#chess960ApplyId");
+    await page.waitForFunction(() => document.querySelector("#chess960Position").textContent.startsWith("#134"));
+    await page.click("#applySettingsButton");
+    await page.selectOption("#onlineTimePresetSelect","15+10");
+    await page.click("#onlineCreateRoomButton");
+    await room(page).waitFor();
+    if (!before) await p6Dialog(room(page).locator(".online-room-modal__card"),page.locator("#onlineRoomHeaderCloseButton"),
+      page.locator("#onlineInviteLinkButton"));
+    await save(page,"chess960-room-iphone","Chess960");
+    const code = await page.locator("#onlineRoomCodeValue").textContent();
+    await page.locator("#onlineRoomHeaderCloseButton").tap();
+    assert.equal(await room(page).isVisible(),false);
+    await page.locator("#chess960BackRoom").tap();
+    assert.equal(await page.locator("#onlineRoomCodeValue").textContent(),code);
+  });
+
+  if (p6) await scenario("P6 3PC Pixel dark room",async () => {
+    const page = await open("?3pc=1&online=1",{...pixel,colorScheme:"dark"});
+    const settings = page.locator(".three-player-online-dialog[open]");
+    await settings.waitFor();
+    assert.ok(await page.locator("body").evaluate(node => node.classList.contains("dark-theme")));
+    if (!before) {
+      await p6Dialog(settings,page.locator('[data-command="close"]'),page.locator('[data-form="host"] button'));
+      const select = await page.locator("#threePlayerRuleset").evaluate(node => {
+        const style = getComputedStyle(node);
+        return { scheme:style.colorScheme, background:style.backgroundColor };
+      });
+      assert.equal(select.scheme,"dark");
+      assert.notEqual(select.background,"rgb(255, 255, 255)");
+    }
+    await save(page,"3pc-online-lobby-pixel-dark","3PC","classic","dark");
+    await page.locator('[data-command="close"]').tap();
+    await page.locator(".three-player-online-dialog:not([open])").waitFor({state:"attached"});
+    await page.locator("#threePlayerRoom").tap();
+    await settings.waitFor();
   });
 
   for (const rules of ["FFA","Teams"]) {
