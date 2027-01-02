@@ -1,6 +1,6 @@
 # 3PC R3C · Release readiness
 
-**PARTIAL · chờ Owner bật admission bước 1.** Migration 3PC đã có ở Supabase `wbdegnlpcetjugkqaszn`. Edge `three-player-online` v2 active và đã xác thực wake credential. Cron riêng 3PC chạy thành công, pg_net gọi Edge trả `200`. Admission hiện đóng. Pages đang ở hotfix Bot `9ecd990`. [Báo cáo rollout](THREE_PLAYER_R3C_PRODUCTION_QA_REPORT.md)
+**PARTIAL · chờ Owner bật Bot Online.** Admission người thật đã mở và QA ba ghế trên Edge Production đã PASS cho hai luật thắng. Edge `three-player-online` metadata v3 giữ fingerprint bundle. Cron 3PC đã phán quyết timeout trong phòng QA. Pages vẫn ở hotfix Bot `9ecd990`. [Báo cáo rollout](THREE_PLAYER_R3C_PRODUCTION_QA_REPORT.md)
 
 ## Kết quả QA local
 
@@ -8,7 +8,7 @@
 - **R3A PASS local**. 17 test backend trong tổng số 217/217 Node regression, gồm 4PC server Bot. Deno kiểm bundle Edge.
 - **R3B PASS local**. 37/37 ca browser regression. Ca nhập thành Standard chờ thế FEN hiển thị xong trước khi đi, vì ô Xe h1 cũng có quân ở bàn khai cuộc. Sáu nhóm QA Online 3PC với SQL thật. Atomic R3 và Duck R5 qua bộ test chuyên biệt. Git xác nhận asset âm thanh và source 4PC không thay đổi.
 - **Bộ catalog mở rộng ngoài phạm vi**. `supabase-v2-local.test.mjs` tham chiếu `variants/tools/v2-catalog-readonly.sql`, file đã thiếu ở baseline `5b9d422`. Ca đó chưa đạt trong lượt chạy mở rộng.
-- **Preview**. [Preview candidate 3PC](http://127.0.0.1:8795/?3pc=1&online=1) dùng Edge Production. Admission đang đóng.
+- **Preview**. [Preview candidate 3PC](http://127.0.0.1:8795/?3pc=1&online=1) dùng Edge Production. Admission người thật đã mở, Bot Online còn tắt.
 - **Manifest**. SHA-256 nguồn băm theo Git blob, giữ định dạng byte chuẩn trong repo. SHA-256 bundle băm theo byte của gói Edge đã stage. Asset Audio đối chiếu nguyên vẹn với baseline `6a0da5e`.
 
 ## Gói phát hành
@@ -28,7 +28,7 @@
 
 1. Chụp trạng thái deployment Pages, SHA ba clip Audio R3/R5, quyền catalog và các job đang có. Lưu snapshot database chứa phòng bằng cơ chế backup có hạn chế truy cập.
 2. Đã áp riêng migration `20270102011519`; kiểm RLS và quyền đọc/ghi. Không áp lại. Snapshot đối chiếu job 4PC giữ cùng ID, lịch và fingerprint.
-3. Edge v2 giữ fingerprint bundle đã đối chiếu 10/10 hash. Localhost QA nhận `503 admission-closed` và đọc PostgREST. Cron riêng active và wake với Vault đã PASS. Owner bật admission ở checkpoint kế tiếp để chạy QA ba ghế, hai ruleset, F5, retry, History, Replay, timeout và tái đấu.
+3. Edge giữ fingerprint bundle đã đối chiếu 10/10 hash. Admission người thật đã trả HTTP 200 và QA managed đã qua ba ghế, hai luật thắng, F5, retry, History, Replay, timeout và tái đấu. Owner bật riêng Bot Online ở checkpoint tiếp theo.
 4. Dùng polling cho đợt phát hành này. Kiểm Cron/Vault/pg_net trên cùng project, dùng phòng QA. Đóng toàn bộ Chrome context và theo dõi Postgres ghi Bot/timeout. Chỉ mở ghế Bot công khai khi qua trình tự thử này.
 5. Chỉ push fast-forward Pages sau khi QA managed đã qua cửa Owner và các ca bắt buộc đạt. Xác minh Actions, commit Pages, hash asset và smoke trên website desktop/mobile. Giữ hotfix Pages `9ecd990` làm mốc tích hợp và rollback, với nguyên Audio R3/R5.
 

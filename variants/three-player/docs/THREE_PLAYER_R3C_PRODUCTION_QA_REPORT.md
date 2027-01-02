@@ -1,26 +1,30 @@
 # 3PC R3C · Production rollout
 
-**PARTIAL · chờ Owner mở admission cho phòng QA ba người.** Project `ichess-online`, ref `wbdegnlpcetjugkqaszn`. Pages đang phục vụ hotfix Bot `9ecd99042a606c236a607b74b23b2b7e4bf6f10a`. Frontend 3PC ở nhánh local. [Actions của hotfix](https://github.com/VesperKrock/ichess-turtle-system/actions/runs/53267083549)
+**PARTIAL · chờ Owner bật Bot Online.** Project `wbdegnlpcetjugkqaszn`. Pages vẫn phục vụ hotfix Turtle/Bee `9ecd99042a606c236a607b74b23b2b7e4bf6f10a`. Candidate runtime 3PC giữ checkpoint `475b433`. [GitHub Actions của hotfix](https://github.com/VesperKrock/ichess-turtle-system/actions/runs/53267083549)
 
-| Checkpoint | Kết quả có bằng chứng |
+| Gate | Kết quả có bằng chứng |
 | --- | --- |
-| Migration | **PASS.** `20270102011519` đã được áp một lần ở phiên rollout trước. Phiên này đọc history, kiểm RLS bật và quyền trực tiếp của anon/authenticated bị chặn. Bảng 3PC vẫn có 0 phòng tại lượt kiểm. |
-| Edge managed | **PASS khi admission đóng.** `three-player-online` ACTIVE v2, fingerprint `bd696beac2cbd81ebc2124686e2ebd08aa12d91e3e27c0fb18dcb8b41f0aa085` giữ nguyên so với bundle đã tải và đối chiếu 10/10 file. Không deploy lại. Chrome 1366×768 và 390×844 nhận `503 admission-closed`, `404 room-not-found` qua PostgREST và từ chối version luật cũ. |
-| Wake credential | **PASS.** Tên secret đã có trong Edge. Request thiếu credential nhận `403`. Request xác thực bằng file local nhận `200` với 0 thay đổi ván. Giá trị không nằm trong báo cáo, Git hoặc frontend. |
-| Cron và pg_net | **PASS hạ tầng.** Đã lưu hai mục Vault riêng 3PC và đăng ký job `ichess-three-player-wake`, ID 2, mỗi 2 giây. Lượt Cron gần nhất succeeded. Canary pg_net ID 30 gọi Edge qua Vault và nhận `200`, `committed=0`, không timeout. |
-| Luật, revision, đồng hồ | **PASS local.** 17/17 test backend dùng PostgreSQL cô lập với `green-3pc-local-v2`. Điều phối đồng hồ và CAS trên phòng Production sẽ được kiểm sau khi mở admission. |
-| Hồi quy | **PASS.** Bot hotfix 19/19 trên Pages. Atomic và Duck smoke Online thật. Canaries 4PC FFA và Teams đều có bốn ply, trong đó các Bot tiếp tục ghi sau khi đóng toàn bộ Chrome context. Job 4PC ID 1 vẫn dùng chu kỳ 5 giây, cùng fingerprint trước/sau và trạng thái succeeded. Bốn asset Audio Pages khớp SHA-256 baseline. |
-| Online ba người và Bot 3PC | **PARTIAL.** Backend local và đường wake managed đã được xác minh. Chưa tạo phòng 3PC Production hoặc kiểm Bot 3PC ghi nước trên project thật. |
-| Pages 3PC | **PARTIAL.** Candidate local có lựa chọn Local/Bot/Online trong picker iChess, đã ẩn Debug và fixture. Chỉ phần đăng ký picker và điều hướng cần hook vào app shell vì module 3PC chỉ nạp sau khi chọn biến thể. Mọi luật và gameplay 3PC vẫn nằm trong module riêng. |
+| Hiện trạng | **PASS.** History có migration `20270102011519`. Edge `three-player-online` ACTIVE, metadata v3, fingerprint bundle giữ `bd696beac2cbd81ebc2124686e2ebd08aa12d91e3e27c0fb18dcb8b41f0aa085`. Giữ nguyên bundle và migration. |
+| Admission thật | **PASS.** Edge trả HTTP 200 khi tạo phòng `636077`, mã sáu số. Đã rời phòng probe qua API. Request thử ghế Bot trả đúng `503 bots-disabled`. |
+| Online ba người | **PASS.** Ba context Chrome độc lập với hai viewport 1366×768 và 390×844. Đã nhập mã, chọn đúng Thục/Ngô/Ngụy, Ready, bắt đầu và đi đủ một vòng trong từng luật thắng. Edge từ chối token ngoài phòng và ghế sai lượt. |
+| Hạ gục đầu tiên thắng | **PASS.** Phòng `135344` có nước chiếu, chiếu hết thực sự, bỏ cuộc và timeout. Timeout do Cron ghi ở revision 11. Một phe thua, hai phe hòa kỹ thuật. |
+| Sinh tồn đến cuối cùng | **PASS.** Phòng `302959` kiểm timeout và loại phe trước lượt. Hai phe còn lại tiếp tục. Quân phe loại chặn đường, mất attack map và có thể bị bắt. Đã bắt Vua đông cứng, rồi xác nhận người cuối cùng thắng khi phe kia bỏ cuộc. |
+| Luật đặc biệt | **PASS.** Nhập thành cả hai phía, en passant và chọn từng quân phong cấp Hậu, Xe, Tượng, Mã qua UI. |
+| F5, retry, đồng hồ và biên bản | **PASS.** F5 đồng thời cả ba ghế, mất mạng rồi vào lại, mất ACK và retry cùng action ID. Một nước chỉ ghi một lần. Đồng hồ và `since` giữ nguyên qua F5. History, Replay và tái đấu đã kiểm. |
+| Cron và Bot server | **PASS hạ tầng, PARTIAL gameplay Bot.** Job 3PC ID 2 mỗi 2 giây và job 4PC ID 1 mỗi 5 giây đều ghi `succeeded`, fingerprint giữ nguyên. Wake đã xác thực bằng request thật, và timeout trên phòng thật chứng minh đường Cron → Vault → Edge đang xử lý. 23/23 Node test Bot/backend PASS. Chưa có phòng Bot 3PC managed vì cờ vẫn tắt. |
+| 4PC và Bot Turtle/Bee | **PASS tại build đang phục vụ.** Dùng bằng chứng 19/19 smoke Turtle/Bee của hotfix và canary 4PC FFA/Teams ghi ply sau khi đóng Chrome. Pages và bundle 4PC vẫn cùng commit/fingerprint đã kiểm. |
+| Tích hợp, Actions, SHA-256 và smoke Pages 3PC | **PARTIAL.** Chờ Bot Online gate. UI 3PC chưa được push. Khi tích hợp phải giữ các getter, chế độ Bot đã áp dụng và cache busting trong hotfix `9ecd990`. |
+
+## Phạm vi fixture
+
+14 checkpoint của suite người thật đã qua, với danh sách lỗi JavaScript và asset local rỗng. Thế cờ hiếm được nạp chỉ vào phòng QA do suite tạo, kiểm chủ phòng, mã phòng, match ID và revision trước mỗi lần ghi. Nước đi, timeout, quyền ghế và kết quả vẫn do Edge/Cron xác nhận. Ca timeout đặt thời lượng ngắn trong clock fixture để chờ server hết giờ thật. Kịch bản chờ UI đồng bộ revision trước khi bấm bỏ cuộc.
 
 ## Owner checkpoint
 
-Trong [Edge Functions Secrets](https://supabase.com/dashboard/project/wbdegnlpcetjugkqaszn/functions/secrets), đặt `THREE_PLAYER_ACCEPT_NEW_ROOMS=true` để test phòng QA ba người. Giữ `THREE_PLAYER_ALLOW_BOTS=false`. Sau khi Owner xác nhận, kiểm request thực tế rồi QA Ready, ba ghế, luật đặc biệt, F5, History/Replay, retry và tái đấu. Thử Bot server theo checkpoint riêng trước khi yêu cầu mở Bot Online.
+Trong [Supabase Edge Secrets](https://supabase.com/dashboard/project/wbdegnlpcetjugkqaszn/functions/secrets), đặt `THREE_PLAYER_ALLOW_BOTS=true` và giữ `THREE_PLAYER_ACCEPT_NEW_ROOMS=true`. Sau khi Owner xác nhận, dùng request thật rồi chạy canary một người + hai Bot, hai người + một Bot. Canary đóng toàn bộ Chrome context và kiểm các nước Bot ghi độc lập trên Supabase.
 
-[Preview candidate](http://127.0.0.1:8795/?3pc=1&online=1) dùng Edge Production. Chạy `node variants/three-player/qa/managed-preflight.mjs --running` để lặp lại kiểm tra khi admission còn đóng.
+[Preview candidate](http://127.0.0.1:8795/?3pc=1&online=1) dùng Edge Production. Lệnh kiểm người thật là `node variants/three-player/qa/managed-human.mjs --running`, với Playwright và Supabase CLI hiện có. Kết quả tại `%TEMP%/ichess-3pc-production-r3c/human-qa-final/results.json`.
 
 ## Rollback
 
-Đặt `THREE_PLAYER_ACCEPT_NEW_ROOMS=false` để đóng phòng mới. Nếu wake gặp lỗi, dừng riêng job `ichess-three-player-wake` và giữ bảng phòng. Mốc rollback giao diện sau khi tích hợp 3PC là hotfix `9ecd990`, giữ Audio R3/R5 và bản sửa Turtle/Bee. Job 4PC và các phòng cũ nằm ngoài phạm vi rollback.
-
-Bằng chứng nằm tại `%TEMP%/ichess-3pc-production-r3c/`. [Supabase Vault](https://supabase.com/docs/guides/database/vault) · [Supabase Cron](https://supabase.com/docs/guides/cron/quickstart)
+Có thể đóng riêng admission người hoặc Bot. Khi gặp lỗi wake, chỉ dừng job `ichess-three-player-wake`. Giữ dữ liệu phòng. Mốc rollback frontend là `9ecd990`, gồm hotfix Turtle/Bee và nguyên Audio R3/R5.
