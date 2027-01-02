@@ -24,7 +24,7 @@
     released: true,
     endpoint: window.IChessSupabaseConfig.url + "/functions/v1/three-player-online",
     key: window.IChessSupabaseConfig.anonKey,
-    bots: false
+    bots: true
   };
   window.IChessTwinOnlineConfig = {
     enabled: true,
