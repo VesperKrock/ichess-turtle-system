@@ -69,6 +69,9 @@ export function createOfflineController({ preferences, translate, renderMaterial
       return session.flipped ? { row: rank - 1, col: 7 - file } : { row: 8 - rank, col: file };
     }
   });
+  const noteTools = window.IChessBoardAnnotations.mountTools({
+    board, host: board.closest(".board-area"), annotations, language: () => preferences().language, kind: "twin-kings"
+  });
 
   function clearPointer() {
     const id = pointer?.id;
@@ -278,6 +281,7 @@ export function createOfflineController({ preferences, translate, renderMaterial
     const copy = labels(preferences().language);
     for (const node of document.querySelectorAll("[data-twin-label]")) node.textContent = copy[node.dataset.twinLabel];
     renderBoard();
+    noteTools.refresh();
     renderStatus();
     renderMoves();
     renderMaterial(displayedFrame().board);

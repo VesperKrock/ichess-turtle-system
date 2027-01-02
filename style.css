@@ -787,6 +787,25 @@ body:not(.dark-theme) .file-coordinates {
 
 .ichess-room-dialog::backdrop { background: rgba(15, 23, 42, 0.52); }
 
+.board-note-tools, .board-note-tools [data-note-options] {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+}
+.board-area > .board-note-tools { margin: 4px auto 0; }
+.board-note-tools [data-note-options][hidden],
+body:not(.twin-kings-active) [data-notes-board="twin-kings"],
+body.twin-kings-active [data-notes-board="standard"] { display: none; }
+.board-note-tools button, .board-note-tools select { min-height: 28px; padding: 3px 8px; font-size: .8rem; }
+.board-note-tools [aria-pressed="true"] { border-color: var(--status-border); background: var(--status-bg); }
+.board-note-tools [data-note-status] { color: var(--muted-text); }
+[data-square].is-annotation-source {
+  outline: 2px dashed var(--analysis-arrow, var(--selected-square));
+  outline-offset: -3px;
+}
+
 .online-room-modal__header,
 .online-time-edit-modal__header {
   display: grid;

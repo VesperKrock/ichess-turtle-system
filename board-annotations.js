@@ -80,6 +80,7 @@
     }
 
     return {
+      cellPosition: position,
       start(square) {
         startSquare = position(square) ? square : null;
       },
@@ -107,5 +108,142 @@
     };
   }
 
-  window.IChessBoardAnnotations = { create };
+  function createSelection(toggle, changed = () => {}) {
+    let source = null;
+    function reset() {
+      source = null;
+      changed(null);
+    }
+    return {
+      reset,
+      choose(square, arrow) {
+        if (!square) return;
+        if (!arrow) {
+          reset();
+          toggle(square, square);
+        } else if (source) {
+          if (source !== square) toggle(source, square);
+          reset();
+        } else {
+          source = square;
+          changed(source);
+        }
+      }
+    };
+  }
+
+  function mountTools({ board, host, annotations, language, kind }) {
+    const tools = document.createElement("div");
+    tools.className = "board-note-tools";
+    tools.dataset.notesBoard = kind;
+    tools.innerHTML = `<button type="button" data-note-toggle aria-pressed="false"></button>
+      <div data-note-options hidden>
+        <select data-note-kind><option value="circle"></option><option value="arrow"></option></select>
+        <button type="button" data-note-focus></button>
+        <button type="button" data-note-clear></button>
+        <small data-note-status role="status"></small>
+      </div>`;
+    host.append(tools);
+    const $ = selector => tools.querySelector(selector);
+    const toggle = $("[data-note-toggle]");
+    const options = $("[data-note-options]");
+    const select = $("[data-note-kind]");
+    const status = $("[data-note-status]");
+    let enabled = false;
+    let pointer = null;
+    let source = null;
+    const copy = (vi, en) => language() === "en" ? en : vi;
+    const cells = () => [...board.querySelectorAll("[data-square]")];
+    const squareFor = target => target.closest?.("[data-square]")?.dataset.square;
+    const selection = createSelection((from,to) => {
+      annotations.start(from);
+      if (annotations.finish(to)) annotations.draw();
+    }, from => {
+      source = from;
+      refresh();
+    });
+
+    function refresh() {
+      toggle.textContent = copy("Chú thích", "Annotations");
+      toggle.setAttribute("aria-pressed", String(enabled));
+      select.setAttribute("aria-label", copy("Kiểu chú thích", "Annotation type"));
+      select.options[0].textContent = copy("Vòng tròn", "Circle");
+      select.options[1].textContent = copy("Mũi tên", "Arrow");
+      $("[data-note-clear]").textContent = copy("Xóa", "Clear");
+      $("[data-note-focus]").textContent = copy("Chọn ô", "Focus board");
+      status.textContent = source ? copy("Chọn ô đích", "Choose a destination") :
+        select.value === "arrow" ? copy("Chọn hai ô", "Choose two squares") : copy("Chọn một ô", "Choose a square");
+      const reference = board.querySelector(".is-annotation-source");
+      if (reference?.dataset.square !== source) {
+        reference?.classList.remove("is-annotation-source");
+        if (source) cells().find(node => node.dataset.square === source)?.classList.add("is-annotation-source");
+      }
+    }
+
+    function setEnabled(next) {
+      enabled = next;
+      options.hidden = !next;
+      selection.reset();
+    }
+    const choose = square => {
+      if (annotations.cellPosition(square)) selection.choose(square, select.value === "arrow");
+    };
+    function focusCell(cell) {
+      if (!cell) return;
+      if (!cell.hasAttribute("tabindex")) cell.tabIndex = -1;
+      cell.focus({ preventScroll: true });
+    }
+    toggle.addEventListener("click", () => setEnabled(!enabled));
+    select.addEventListener("change", selection.reset);
+    $("[data-note-focus]").addEventListener("click", () => focusCell(cells().find(cell => annotations.cellPosition(cell.dataset.square))));
+    $("[data-note-clear]").addEventListener("click", () => {
+      selection.reset();
+      annotations.clear();
+    });
+    board.addEventListener("pointerdown", event => {
+      if (!enabled || !event.isPrimary || event.button !== 0) return;
+      const square = squareFor(event.target);
+      if (!square) return;
+      pointer = { id:event.pointerId, square, x:event.clientX, y:event.clientY };
+      event.stopImmediatePropagation();
+    }, true);
+    board.addEventListener("pointerup", event => {
+      if (pointer?.id !== event.pointerId) return;
+      if (Math.hypot(event.clientX-pointer.x,event.clientY-pointer.y) < 9) choose(pointer.square);
+      pointer = null;
+      event.stopImmediatePropagation();
+    }, true);
+    board.addEventListener("pointercancel", () => { pointer = null; }, true);
+    board.addEventListener("click", event => {
+      if (!enabled || !squareFor(event.target)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.detail === 0) choose(squareFor(event.target));
+    }, true);
+    board.addEventListener("keydown", event => {
+      if (!enabled) return;
+      const square = squareFor(event.target);
+      const at = annotations.cellPosition(square);
+      if (!at) return;
+      const direction = { ArrowLeft:[0,-1], ArrowRight:[0,1], ArrowUp:[-1,0], ArrowDown:[1,0] }[event.key];
+      if (event.key === "Enter" || event.key === " ") choose(square);
+      else if (event.key === "Escape") {
+        setEnabled(false);
+        toggle.focus();
+      } else if (direction) {
+        const [dr,dc] = direction;
+        const next = cells().find(cell => {
+          const point = annotations.cellPosition(cell.dataset.square);
+          return point?.row === at.row + dr && point.col === at.col + dc;
+        });
+        focusCell(next);
+      } else return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
+    refresh();
+    return { refresh };
+  }
+
+  window.IChessBoardAnnotations = { create, createSelection, mountTools };
 })();

@@ -34,7 +34,8 @@ const COPY = {
   level: ["Mức Bot", "Bot level"], resumeBot: ["Tiếp tục Bot", "Resume bots"],
   focus: ["Chế độ tập trung", "Focus mode"], exitFocus: ["Thoát tập trung", "Exit focus"],
   scoresheet: ["Biên bản trận đấu", "Scoresheet"], emptyHistory: ["Chưa có nước đi", "No moves yet"],
-  annotations: ["Chú thích bàn", "Board annotations"], clearNotes: ["Xóa chú thích", "Clear annotations"]
+  annotations: ["Chú thích bàn", "Board annotations"], clearNotes: ["Xóa chú thích", "Clear annotations"],
+  noteKind: ["Kiểu chú thích", "Annotation type"], circle: ["Vòng tròn", "Circle"], arrow: ["Mũi tên", "Arrow"]
 };
 const RULESET_EN = { "first-checkmate": "First checkmate wins", "last-survivor": "Last survivor wins" };
 const LEVEL_LABELS = { easy: ["Dễ", "Easy"], medium: ["Vừa", "Medium"], hard: ["Khó", "Hard"] };
@@ -125,6 +126,11 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     <label class="three-player-debug-control"><input id="threePlayerDebug" type="checkbox"><span data-copy="debug"></span></label>
     <div class="three-player-note-controls" hidden>
       <label class="three-player-debug-control"><input id="threePlayerAnnotate" type="checkbox"><span data-copy="annotations"></span></label>
+      <label id="threePlayerNoteSettings" hidden><span data-copy="noteKind"></span>
+        <select id="threePlayerNoteKind"><option value="circle" data-copy="circle"></option>
+          <option value="arrow" data-copy="arrow"></option></select>
+      </label>
+      <small id="threePlayerNotePrompt" role="status"></small>
       <button id="threePlayerClearNotes" type="button" data-copy="clearNotes"></button>
     </div>
     <div class="three-player-inspection">
@@ -256,8 +262,11 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   const checkLayer = svgNode("g", { class: "three-player-checks", "aria-hidden": "true" }, svg);
   const artwork = svgNode("g", { class: "three-player-artwork", "aria-hidden": "true" }, svg);
   const marks = svgNode("g", { class: "three-player-marks", "aria-hidden": "true" }, svg);
-  const noteLayer = online ? svgNode("g", { class: "three-player-notes", "aria-hidden": "true" }, svg) : null;
+  const noteLayer = playing ? svgNode("g", { class: "three-player-notes", "aria-hidden": "true" }, svg) : null;
   const notes = new Map();
+  const noteKind = panel.querySelector("#threePlayerNoteKind");
+  const notePrompt = panel.querySelector("#threePlayerNotePrompt");
+  let noteSource = null;
   if (noteLayer) {
     const marker = svgNode("marker", { id: "three-player-note-head", viewBox: "0 0 10 10",
       markerWidth: 4, markerHeight: 4, refX: 9, refY: 5, orient: "auto" }, defs);
@@ -268,6 +277,8 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   function clearBoardNotes() {
     notes.clear();
     noteLayer?.replaceChildren();
+    noteSelection.reset();
+    clearNotes.disabled = true;
   }
 
   function toggleBoardNote(from, to) {
@@ -275,6 +286,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     if (notes.has(key)) {
       notes.get(key).remove();
       notes.delete(key);
+      clearNotes.disabled = notes.size === 0;
       return;
     }
     const [x, y] = POLYGONS[from].center;
@@ -285,7 +297,24 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
       notes.set(key, svgNode("line", { x1: x, y1: y, x2, y2,
         "marker-end": "url(#three-player-note-head)" }, noteLayer));
     }
+    clearNotes.disabled = false;
   }
+  const noteSelection = window.IChessBoardAnnotations.createSelection(toggleBoardNote, source => {
+    if (noteSource) nodes.get(noteSource)?.classList.remove("is-annotation-source");
+    noteSource = source;
+    if (source) nodes.get(source)?.classList.add("is-annotation-source");
+    updateNotePrompt();
+  });
+  function updateNotePrompt() {
+    notePrompt.textContent = !annotate.checked ? "" : noteSource ? bi("Chọn ô đích", "Choose a destination") :
+      noteKind.value === "arrow" ? bi("Chọn hai ô", "Choose two squares") : bi("Chọn một ô", "Choose a square");
+  }
+  annotate.addEventListener("change", () => {
+    panel.querySelector("#threePlayerNoteSettings").hidden = !annotate.checked;
+    noteSelection.reset();
+  });
+  noteKind.addEventListener("change", noteSelection.reset);
+  clearNotes.disabled = true;
   clearNotes.addEventListener("click", clearBoardNotes);
   const coordinates = svgNode("g", { class: "three-player-coordinates", "aria-hidden": "true" }, svg);
   const debugLayer = svgNode("g", { class: "three-player-debug", "aria-hidden": "true" }, svg);
@@ -473,6 +502,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
       node.textContent = bi(...COPY[node.dataset.copy]);
     }
     scoresheetTitle.textContent = bi(...COPY.scoresheet);
+    updateNotePrompt();
     paintFocus();
     for (const node of promotionDialog.querySelectorAll("[data-copy]")) node.textContent = bi(...COPY[node.dataset.copy]);
     if (playLocal) panel.querySelector("#threePlayerReset").textContent = bi("Bắt đầu ván mới", "New game");
@@ -772,19 +802,23 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   svg.addEventListener("pointerdown", event => {
     if (!event.isPrimary) return;
     const from = pointerCell(event);
-    const marking = noteLayer && from && (event.button === 2 || event.button === 0 && annotate.checked);
+    const marking = noteLayer && from && (event.button === 2 ? "right" : event.button === 0 && annotate.checked ? "tap" : null);
     if (!marking && event.button !== 0) return;
-    if (noteLayer && annotate.checked && !marking) return;
     gesture = { id: event.pointerId, from, marking, x: event.clientX, y: event.clientY,
       offset, moved: false };
     svg.setPointerCapture(event.pointerId);
   });
 
   svg.addEventListener("pointermove", event => {
-    if (gesture?.id !== event.pointerId || gesture.marking) return;
+    if (gesture?.id !== event.pointerId || gesture.marking === "right") return;
     const dx = event.clientX - gesture.x;
     const dy = event.clientY - gesture.y;
     if (!gesture.moved && Math.hypot(dx, dy) < 6) return;
+    if (gesture.marking === "tap") {
+      gesture.moved = true;
+      if (scale > 1) pan([gesture.offset[0] + dx, gesture.offset[1] + dy]);
+      return;
+    }
     if (!gesture.moved) {
       gesture.moved = true;
       if (selectable(gesture.from)) {
@@ -812,8 +846,10 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   svg.addEventListener("pointerup", event => {
     if (gesture?.id !== event.pointerId) return;
     const to = pointerCell(event);
-    if (gesture.marking) {
+    if (gesture.marking === "right") {
       if (to) toggleBoardNote(gesture.from, to);
+    } else if (gesture.marking === "tap") {
+      if (!gesture.moved && to === gesture.from) noteSelection.choose(to, noteKind.value === "arrow");
     } else if (!gesture.moved || (selectable(gesture.from) && targets.includes(to))) activate(to);
     cancelPointer();
   });
@@ -823,7 +859,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   svg.addEventListener("pointercancel", cancelPointer);
   svg.addEventListener("lostpointercapture", cancelPointer);
   function activateFocusedCell(id) {
-    if (noteLayer && annotate.checked) toggleBoardNote(id, id);
+    if (noteLayer && annotate.checked) noteSelection.choose(id, noteKind.value === "arrow");
     else activate(id);
   }
   cellLayer.addEventListener("click", event => {
@@ -844,6 +880,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     } else if (event.key === " " || event.key === "Enter") {
       activateFocusedCell(id);
     } else if (event.key === "Escape") {
+      noteSelection.reset();
       selected = null;
       render();
     } else {
@@ -865,6 +902,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     }
     reset.addEventListener("click", () => {
       bot.cancel();
+      clearBoardNotes();
       const chosen = ruleset.value;
       session = fixture ? newSession(chosen, { ...fixture.opening(), rulesetId: chosen }) : newSession(chosen);
       botPaused = false;

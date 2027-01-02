@@ -139,6 +139,11 @@ body.three-player-preview > main {
 }
 .three-player-cell.can-select,
 .three-player-cell.is-target { cursor: pointer; }
+.three-player-cell.is-annotation-source {
+  stroke: var(--analysis-arrow, var(--selected-square));
+  stroke-width: 4px;
+  stroke-dasharray: 5 3;
+}
 
 .three-player-artwork,
 .three-player-highlights,

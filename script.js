@@ -459,6 +459,9 @@ document.addEventListener("DOMContentLoaded", function () {
     board, columns: 8,
     positionOf: square => /^[a-h][1-8]$/.test(square) ? squareToDisplay(square) : null
   });
+  const boardNoteTools = window.IChessBoardAnnotations.mountTools({
+    board, host: boardArea, annotations, language: () => language, kind: "standard"
+  });
 
   const pieces = {
     wp: "♙",
@@ -3636,6 +3639,7 @@ document.addEventListener("DOMContentLoaded", function () {
       document.documentElement.lang = language === "vi" ? "vi" : "en";
     }
     updateLanguageUI();
+    boardNoteTools.refresh();
   }
 
   function applyTheme() {

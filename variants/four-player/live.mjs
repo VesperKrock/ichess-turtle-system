@@ -128,6 +128,9 @@ export function openFourPlayer(host, callbacks, resume = false) {
   let focusMode = read(FOCUS_KEY) === "1";
   const annotations = window.IChessBoardAnnotations.create({ board, columns:14,
     positionOf: square => displayCell(squareIndex(square),session.rotation) });
+  const noteTools = window.IChessBoardAnnotations.mountTools({
+    board, host: root.querySelector(".review-tools"), annotations, language: () => preferences.language, kind: "four-player"
+  });
 
   const activeGame = () => session.game;
   const seatName = seat => session.players[seat].name || seatLabels(preferences.language)[seat];
@@ -270,6 +273,7 @@ export function openFourPlayer(host, callbacks, resume = false) {
       recent:game.ply ? game.frame() : null,interactive:true,language,focusSquare:atFocus});
     if (atFocus) board.querySelector('[data-square="' + atFocus + '"]')?.focus({preventScroll:true});
     annotations.draw();
+    noteTools.refresh();
     renderSeats();
     renderRecord();
     const {result,turn,round} = state;
