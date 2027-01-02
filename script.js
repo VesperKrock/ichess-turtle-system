@@ -7854,8 +7854,9 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   };
 
+  // Restoring a session or switching variants can replace the game object.
   window.Turtle2BotContext = {
-    game: game,
+    get game() { return game; },
     pieceValues: pieceValues,
     oppositeColor: oppositeColor,
     getKingSquare: getKingSquare,
@@ -7865,7 +7866,7 @@ document.addEventListener("DOMContentLoaded", function () {
   };
 
   window.Turtle3BotContext = {
-    game: game,
+    get game() { return game; },
     pieceValues: pieceValues,
     oppositeColor: oppositeColor,
     getKingSquare: getKingSquare,
@@ -7875,7 +7876,7 @@ document.addEventListener("DOMContentLoaded", function () {
   };
 
   window.Bee1BotContext = {
-    game: game,
+    get game() { return game; },
     pieceValues: pieceValues,
     oppositeColor: oppositeColor,
     getKingSquare: getKingSquare,
@@ -8048,7 +8049,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function getBotMove(chessGame, color) {
-    const mode = modeSelect.value;
+    const mode = getCurrentMode();
 
     if (mode === "bee-3") {
       return getBee3MainThreadMove(chessGame, color);
