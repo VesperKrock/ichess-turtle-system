@@ -32,6 +32,8 @@ const COPY = {
   next: ["Tiến một nước", "Next move"], live: ["Về ván hiện tại", "Back to game"],
   promotion: ["Phong cấp", "Promotion"], cancel: ["Hủy", "Cancel"],
   level: ["Mức Bot", "Bot level"], resumeBot: ["Tiếp tục Bot", "Resume bots"],
+  focus: ["Chế độ tập trung", "Focus mode"], exitFocus: ["Thoát tập trung", "Exit focus"],
+  scoresheet: ["Biên bản trận đấu", "Scoresheet"], emptyHistory: ["Chưa có nước đi", "No moves yet"],
   annotations: ["Chú thích bàn", "Board annotations"], clearNotes: ["Xóa chú thích", "Clear annotations"]
 };
 const RULESET_EN = { "first-checkmate": "First checkmate wins", "last-survivor": "Last survivor wins" };
@@ -50,6 +52,7 @@ const RESULT_LABELS = {
   "unverified-king-position": ["Cần nước đi hợp lệ để xác nhận phán quyết Vua", "King ruling requires a verified move"]
 };
 const TARGET_KEY = "ichessVariants.three-player.showLegalMoves";
+const FOCUS_KEY = "ichessVariants.three-player.focus";
 const seatFromCode = { w: "white", r: "red", b: "black" };
 
 function svgNode(name, attributes = {}, parent) {
@@ -85,7 +88,11 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
 
   const stage = document.createElement("section");
   stage.className = "three-player-stage";
-  stage.innerHTML = `<div class="three-player-viewport" tabindex="0"></div>`;
+  stage.innerHTML = `<div class="three-player-viewport" tabindex="0"></div>
+    <div class="three-player-workbench">
+      <button id="threePlayerFocus" type="button" aria-pressed="false"></button>
+      <div class="three-player-focus-seats" hidden></div>
+    </div>`;
   const panel = document.createElement("section");
   panel.className = "three-player-panel mode-panel";
   panel.innerHTML = `
@@ -142,6 +149,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
           <button type="button" id="threePlayerNext" data-copy="next" hidden></button>
           <button type="button" id="threePlayerLive" data-copy="live" hidden></button>
         </div>
+        <p class="three-player-empty-history" data-copy="emptyHistory"></p>
         <ol id="threePlayerMoves"></ol>
       </details>
     </div>
@@ -156,13 +164,25 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     </dialog>`);
 
   const seats = panel.querySelector(".three-player-seats");
+  const left = boardArea.closest(".game-layout").querySelector(".left-panel");
+  const scoresheet = document.createElement("section");
+  scoresheet.className = "three-player-scoresheet";
+  scoresheet.hidden = !playing;
+  const scoresheetTitle = document.createElement("h2");
+  const historyPanel = panel.querySelector(".three-player-history");
+  scoresheet.append(scoresheetTitle, historyPanel);
+  left.prepend(scoresheet);
+  const focusButton = stage.querySelector("#threePlayerFocus");
+  const focusSeats = stage.querySelector(".three-player-focus-seats");
   for (const seat of SEATS) {
     const item = document.createElement("div");
     item.dataset.seat = seat;
     const name = document.createElement("strong");
     name.textContent = SEAT_LABELS[seat];
     const original = document.createElement("small");
-    item.append(name, original);
+    const state = document.createElement("span");
+    state.className = "three-player-seat-state";
+    item.append(name, original, state);
     seats.append(item);
   }
   panel.querySelector(".three-player-exit").href = exitUrl;
@@ -203,11 +223,11 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   const undo = panel.querySelector("#threePlayerUndo");
   const redo = panel.querySelector("#threePlayerRedo");
   const claim = panel.querySelector("#threePlayerClaim");
-  const replay = panel.querySelector("#threePlayerReplay");
-  const prev = panel.querySelector("#threePlayerPrev");
-  const next = panel.querySelector("#threePlayerNext");
-  const live = panel.querySelector("#threePlayerLive");
-  const history = panel.querySelector("#threePlayerMoves");
+  const replay = scoresheet.querySelector("#threePlayerReplay");
+  const prev = scoresheet.querySelector("#threePlayerPrev");
+  const next = scoresheet.querySelector("#threePlayerNext");
+  const live = scoresheet.querySelector("#threePlayerLive");
+  const history = scoresheet.querySelector("#threePlayerMoves");
   const promotionDialog = stage.querySelector(".three-player-promotion");
   const zoom = panel.querySelector("#threePlayerZoom");
   const debug = panel.querySelector("#threePlayerDebug");
@@ -324,6 +344,22 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   let scale = 1;
   let offset = [0, 0];
   const bi = (vi, en) => language === "vi" ? vi : en;
+  let focused = false;
+  try { focused = localStorage.getItem(FOCUS_KEY) === "1"; } catch {}
+  function paintFocus() {
+    focusButton.setAttribute("aria-pressed", String(focused));
+    focusButton.textContent = bi(...COPY[focused ? "exitFocus" : "focus"]);
+    document.body.classList.toggle("three-player-focus", focused);
+    focusSeats.hidden = !focused || !playing;
+    if (focused && playing) focusSeats.append(seats);
+    else if (seats.parentElement !== panel) panel.prepend(seats);
+  }
+  focusButton.addEventListener("click", () => {
+    focused = !focused;
+    try { localStorage.setItem(FOCUS_KEY, focused ? "1" : "0"); } catch {}
+    paintFocus();
+    if (focused) stage.scrollIntoView({ block: "nearest" });
+  });
   let session;
   let storageError = false;
   let legacySave = false;
@@ -433,7 +469,11 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     viewport.setAttribute("aria-label", bi("Kéo để di chuyển bàn khi phóng to", "Drag to pan when zoomed in"));
     seats.setAttribute("aria-label", bi("Thứ tự lượt", "Turn order"));
     languageButton.textContent = bi("English", "Tiếng Việt");
-    for (const node of panel.querySelectorAll("[data-copy]")) node.textContent = bi(...COPY[node.dataset.copy]);
+    for (const node of [...panel.querySelectorAll("[data-copy]"), ...scoresheet.querySelectorAll("[data-copy]")]) {
+      node.textContent = bi(...COPY[node.dataset.copy]);
+    }
+    scoresheetTitle.textContent = bi(...COPY.scoresheet);
+    paintFocus();
     for (const node of promotionDialog.querySelectorAll("[data-copy]")) node.textContent = bi(...COPY[node.dataset.copy]);
     if (playLocal) panel.querySelector("#threePlayerReset").textContent = bi("Bắt đầu ván mới", "New game");
     for (const select of Object.values(controllerInputs)) select.options[0].textContent = bi(...HUMAN);
@@ -511,17 +551,21 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
       const out = !position.activeSeats.includes(seat) || result?.loser === seat;
       item.classList.toggle("is-eliminated", out);
       const label = item.querySelector("small");
+      const state = item.querySelector(".three-player-seat-state");
+      const rosterEntry = onlineRoom?.seats[seat];
+      label.textContent = players[seat] === "bot" ? "Bot" + (playLocal ? " · " + bi(...LEVEL_LABELS[level]) : "") :
+        online && !rosterEntry ? bi("Ghế trống", "Open seat") : bi(...HUMAN);
       if (out) {
-        label.textContent = bi("Đã bị loại", "Eliminated");
+        state.textContent = bi("Đã bị loại", "Eliminated");
       } else if (online && onlineRoom?.phase === "lobby") {
-        const entry = onlineRoom.seats[seat];
-        label.textContent = entry?.kind === "bot" ? "Bot" : entry?.ready ? bi("Sẵn sàng", "Ready") :
-          entry ? bi("Đang chờ", "Waiting") : bi("Ghế trống", "Open seat");
+        state.textContent = rosterEntry?.ready ? bi("Sẵn sàng", "Ready") : rosterEntry ? bi("Đang chờ", "Waiting") : "";
       } else if (players[seat] === "bot") {
         const thinking = botThinking || onlineRoom?.phase === "playing";
-        label.textContent = thinking && position.turn === seat ? bi("Đang tính", "Thinking") : "Bot";
+        state.textContent = thinking && position.turn === seat && !result && session.review === null ?
+          bi("Đang suy nghĩ", "Thinking") : "";
       } else {
-        label.textContent = bi(...BOARD_LABELS[seat]);
+        state.textContent = position.turn === seat && !result && (!online || onlineRoom?.phase === "playing") ?
+          bi("Đến lượt", "To move") : "";
       }
       if (!result && position.turn === seat && (!online || onlineRoom?.phase === "playing")) item.setAttribute("aria-current", "true");
       else item.removeAttribute("aria-current");
@@ -566,6 +610,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     prev.disabled = session.review === 0;
     next.disabled = session.review === session.cursor;
     history.replaceChildren();
+    scoresheet.querySelector(".three-player-empty-history").hidden = session.cursor !== 0;
     function historyRow(index, label, event = false) {
       const row = document.createElement("li");
       if (event) row.className = "three-player-elimination";
@@ -577,13 +622,21 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
       row.append(button);
       history.append(row);
     }
+    let round = 1;
+    let previousSeat = -1;
     for (let index = 1; index <= session.cursor; index++) {
       const frame = session.frame(index);
       const previous = session.frame(index - 1);
       const move = frame.lastMove;
       const claimed = frame.ply === previous.ply;
       if (!claimed || frame.result) {
-        historyRow(index, claimed ? outcome(frame.result) : `${frame.ply}. ${SEAT_LABELS[move.seat]} · ${moveLabel(frame)}`);
+        if (!claimed) {
+          const seat = SEATS.indexOf(move.seat);
+          if (seat <= previousSeat) round++;
+          previousSeat = seat;
+        }
+        historyRow(index, claimed ? outcome(frame.result) :
+          `${bi("Vòng", "Round")} ${round} · ${SEAT_LABELS[move.seat]} · ${moveLabel(frame)}`);
       }
       for (const defeat of frame.eliminations.slice(previous.eliminations.length)) {
         const who = SEAT_LABELS[defeat.seat];
