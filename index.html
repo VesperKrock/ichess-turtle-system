@@ -126,6 +126,28 @@
         </dialog>
       </div>
       <aside class="side-panel">
+        <div id="chess960SetupSlot" hidden>
+          <section id="chess960SetupField" aria-labelledby="chess960SetupTitle" hidden>
+            <div class="chess960-setup-heading">
+              <h2 id="chess960SetupTitle">Thế xuất phát Chess960</h2>
+              <strong id="chess960Position" aria-live="polite" tabindex="-1"></strong>
+            </div>
+            <label>
+              <span id="chess960SetupLabel">Kiểu xáo trộn</span>
+              <select id="chess960SetupMode">
+                <option value="fixed-king">Vua cố định</option>
+                <option value="full-960">Chess960 chuẩn</option>
+              </select>
+            </label>
+            <div class="chess960-setup-actions">
+              <input id="chess960Id" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="#134" aria-describedby="chess960IdMessage">
+              <button id="chess960ApplyId" type="button">Dùng mã</button>
+              <button id="chess960Shuffle" type="button">Xáo trộn</button>
+            </div>
+            <small id="chess960IdMessage" role="status" hidden></small>
+            <button id="chess960BackRoom" type="button" hidden>Thông tin bàn</button>
+          </section>
+        </div>
         <div class="mode-panel">
           <label>
             <span id="chessTypeLabel">Loại cờ</span>
@@ -145,19 +167,6 @@
               <option value="atomic">Cờ Nổ</option>
             </select>
           </label>
-          <div id="chess960SetupSlot" hidden>
-            <div id="chess960SetupField" hidden>
-              <label>
-                <span id="chess960SetupLabel">Kiểu xáo trộn</span>
-                <select id="chess960SetupMode">
-                  <option value="fixed-king">Vua cố định</option>
-                  <option value="full-960">Chess960 chuẩn</option>
-                </select>
-              </label>
-              <button id="chess960Shuffle" type="button">Xáo trộn</button>
-              <small id="chess960Position" aria-live="polite"></small>
-            </div>
-          </div>
           <label id="standardModeField">
             <span id="modeLabel">Chế độ</span>
             <select id="modeSelect">
@@ -390,7 +399,7 @@
               <strong id="onlineStatusValue">Đang chờ người chơi vào bàn...</strong>
             </div>
           </div>
-          <div id="chess960RoomSetupSlot" hidden></div>
+          <button id="onlineChess960SetupButton" type="button" hidden>Thế xuất phát Chess960</button>
           <div id="onlineTimeProposalPanel" class="online-time-proposal-panel hidden" aria-live="polite">
             <strong id="onlineTimeProposalTitle">Đề xuất đổi thời gian</strong>
             <span id="onlineTimeProposalText">Đối thủ muốn đổi thời gian thành ...</span>

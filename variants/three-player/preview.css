@@ -249,6 +249,14 @@ body.three-player-preview > main {
 .three-player-preferences button { min-height: 32px; }
 .three-player-online,
 .three-player-online form { display: grid; gap: 8px; min-width: 0; }
+.three-player-online { gap: 12px; }
+.three-player-online .online-room-modal__header h2 { font-size: clamp(1.08rem, 4.5vw, 1.5rem); }
+.three-player-online-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.three-player-online-tabs [aria-pressed="true"] { border-color: var(--status-border); background: var(--status-bg); }
+.three-player-panel .three-player-room-sound { display: flex; align-items: center; gap: 6px; }
+.three-player-online [data-online-message]:empty { display: none; }
+.three-player-online [data-online-message] { color: var(--muted-text); }
+.three-player-online .online-room-code-copy { width: auto; height: auto; font-size: .85rem; }
 .three-player-online p { margin: 0; overflow-wrap: anywhere; }
 .three-player-online input[name="code"] { width: 100%; font-variant-numeric: tabular-nums; }
 .three-player-online fieldset { min-width: 0; }

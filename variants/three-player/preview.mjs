@@ -931,6 +931,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     loadOnlineReplay(null);
     onlineLobby = mountLobby(panel, {
       bi, config: onlineConfig, code: /^\d{6}$/.test(roomCode ?? "") ? roomCode : null,
+      rulesetField: ruleset.closest("label"),
       change: receiveOnline, soundEnabled, setSound: setOnlineSound,
       busyChange(value) { onlineBusy = value; },
       reviewPast(match) {

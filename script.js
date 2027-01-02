@@ -84,6 +84,14 @@ document.addEventListener("DOMContentLoaded", function () {
   const chess960SetupField = document.getElementById("chess960SetupField");
   const chess960SetupMode = document.getElementById("chess960SetupMode");
   const chess960Shuffle = document.getElementById("chess960Shuffle");
+  const chess960Id = document.getElementById("chess960Id");
+  const chess960ApplyId = document.getElementById("chess960ApplyId");
+  const chess960Phone = matchMedia("(max-width: 760px)");
+  const chess960MobileSlot = document.createElement("div");
+  chess960MobileSlot.id = "chess960MobileSetupSlot";
+  chess960MobileSlot.hidden = true;
+  boardArea.querySelector(".board-frame").before(chess960MobileSlot);
+  let chess960IdMessage = null;
   const twinModeSelect = document.getElementById("twinKingsModeSelect");
   const twinColorSelect = document.getElementById("twinKingsColorSelect");
   const variantNotice = document.getElementById("variantNotice");
@@ -249,6 +257,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const onlineSwitchSeatButton = document.getElementById("onlineSwitchSeatButton");
   const onlineReadyButton = document.getElementById("onlineReadyButton");
   const onlineRoomCloseButton = document.getElementById("onlineRoomCloseButton");
+  let onlineRoomReturnFocus = null;
   const onlineModalLeaveButton = document.getElementById("onlineModalLeaveButton");
   const DEBUG_CLICK_TO_MOVE = false;
   let boardThemeButton = null;
@@ -1455,6 +1464,12 @@ document.addEventListener("DOMContentLoaded", function () {
     chess960Preview: { vi: "Xem trước thế Chess960", en: "Chess960 preview" },
     chess960Castle: { vi: "Nhập thành: đưa Vua vào ô Xe.", en: "To castle, move the king onto the rook." },
     chess960SetupFailed: { vi: "Chưa đổi được thế xuất phát. Hãy thử lại.", en: "Could not change the starting position. Please try again." },
+    chess960SetupTitle: { vi: "Thế xuất phát Chess960", en: "Chess960 starting position" },
+    chess960IdLabel: { vi: "Mã thế cờ", en: "Position ID" },
+    chess960UseId: { vi: "Dùng mã", en: "Use ID" },
+    chess960InvalidId: { vi: "Nhập mã từ 0 đến 959, ví dụ #134.", en: "Enter an ID from 0 to 959, for example #134." },
+    chess960InvalidFixed: { vi: "Mã này không có trong Vua cố định. Chọn Full 960 để dùng đúng mã.",
+      en: "This ID is unavailable in Fixed King. Select Full 960 to use it." },
     duckPiece: { vi: "Vịt", en: "Duck" },
     duckPlace: { vi: "Hãy đặt Vịt", en: "Place the duck" },
     duckReminder: { vi: "Thôi đừng chọc bạn Vịt nữa, tập trung đánh cờ đi! 🦆", en: "Stop teasing the duck and focus on your game! 🦆" },
@@ -5897,13 +5912,20 @@ document.addEventListener("DOMContentLoaded", function () {
 
     updateOnlineRoomModal();
     if (onlineRoomModal) {
+      const wasOpen = isOnlineRoomModalOpen();
+      if (!wasOpen) onlineRoomReturnFocus = document.activeElement;
       onlineRoomModal.classList.remove("hidden");
+      if (!wasOpen) onlineRoomHeaderCloseButton?.focus({ preventScroll: true });
     }
   }
 
   function closeOnlineRoomModal() {
     if (onlineRoomModal) {
+      const wasOpen = isOnlineRoomModalOpen();
       onlineRoomModal.classList.add("hidden");
+      if (wasOpen && onlineRoomReturnFocus?.getClientRects().length) {
+        onlineRoomReturnFocus.focus({ preventScroll: true });
+      }
     }
     closeOnlineRoomTimeEditor();
   }
@@ -8477,16 +8499,21 @@ document.addEventListener("DOMContentLoaded", function () {
     const room = game.variantId === "chess960" && isOnlineMode() ? getOnlineRoomSnapshot() : null;
     const setup = room?.setup ?? chess960Preview?.setup ?? (game.variantId === "chess960" ? game.setup : null);
     const settingsSlot = document.getElementById("chess960SetupSlot");
-    const roomSlot = document.getElementById("chess960RoomSetupSlot");
-    const slot = room ? roomSlot : settingsSlot;
+    const slot = chess960Phone.matches ? chess960MobileSlot : settingsSlot;
     const visible = Boolean(setup && (room || choosingExtraGame() === "chess960"));
     if (chess960SetupField.parentElement !== slot) slot.append(chess960SetupField);
     settingsSlot.hidden = !visible || slot !== settingsSlot;
-    roomSlot.hidden = !visible || slot !== roomSlot;
+    chess960MobileSlot.hidden = !visible || slot !== chess960MobileSlot;
     chess960SetupField.hidden = !visible;
+    const onlineSetup = document.getElementById("onlineChess960SetupButton");
+    const backRoom = document.getElementById("chess960BackRoom");
+    onlineSetup.hidden = backRoom.hidden = !visible || !room;
+    onlineSetup.textContent = t("chess960SetupTitle");
+    backRoom.textContent = t("onlineTableInfo");
     if (!visible) return;
     const editable = chess960SetupEditable(room);
     document.getElementById("chess960SetupLabel").textContent = t("chess960Mode");
+    document.getElementById("chess960SetupTitle").textContent = t("chess960SetupTitle");
     document.getElementById("chess960Position").textContent = "#" + setup.id +
       (!editable && !room ? " · " + t("chess960Castle") : "");
     updateSelectOptionText(chess960SetupMode, { "fixed-king": t("chess960Fixed"), "full-960": t("chess960Full") });
@@ -8494,21 +8521,48 @@ document.addEventListener("DOMContentLoaded", function () {
     chess960SetupMode.disabled = !editable;
     chess960Shuffle.textContent = t("chess960Shuffle");
     chess960Shuffle.disabled = !editable;
+    chess960ApplyId.textContent = t("chess960UseId");
+    chess960Id.setAttribute("aria-label", t("chess960IdLabel"));
+    chess960ApplyId.disabled = chess960Id.disabled = !editable;
+    chess960Shuffle.closest(".chess960-setup-actions").hidden = !editable;
+    const message = document.getElementById("chess960IdMessage");
+    message.hidden = !editable || !chess960IdMessage;
+    message.textContent = chess960IdMessage ? t(chess960IdMessage) : "";
+    chess960Id.setAttribute("aria-invalid", String(Boolean(chess960IdMessage && chess960IdMessage !== "chess960SetupFailed")));
   }
 
-  async function shuffleChess960(mode) {
+  async function updateChess960Position(mode, enteredId) {
     const room = game.variantId === "chess960" && isOnlineMode() ? getOnlineRoomSnapshot() : null;
     if (!chess960SetupEditable(room)) return;
     const old = room?.setup ?? chess960Preview?.setup ?? game.setup;
-    const next = extraRules.chess960().shuffle(mode, old?.id);
+    const codec = extraRules.chess960();
+    let next;
+    chess960IdMessage = null;
+    if (enteredId === undefined) {
+      next = codec.shuffle(mode, old?.id);
+    } else {
+      const entry = /^#?([0-9]{1,3})$/.exec(enteredId.trim());
+      const id = entry && Number(entry[1]);
+      if (!entry || !codec.ids("full-960").includes(id)) chess960IdMessage = "chess960InvalidId";
+      else if (!codec.ids(mode).includes(id)) chess960IdMessage = "chess960InvalidFixed";
+      if (chess960IdMessage) {
+        renderChess960Setup();
+        return;
+      }
+      next = codec.setup(mode, id);
+      if (old?.id === id && old.mode === mode) {
+        renderChess960Setup();
+        return;
+      }
+    }
     if (room) {
       chess960SetupSubmitting = true;
       renderChess960Setup();
       try {
         const result = await extraOnlineAdapter.updateSetup(next);
-        if (!result.ok) showTemporaryStatus("chess960SetupFailed", null, 2000);
+        if (!result.ok) chess960IdMessage = "chess960SetupFailed";
       } catch {
-        showTemporaryStatus("chess960SetupFailed", null, 2000);
+        chess960IdMessage = "chess960SetupFailed";
       } finally {
         chess960SetupSubmitting = false;
       }
@@ -11861,6 +11915,24 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 
   document.addEventListener("keydown", function (event) {
+    if (isOnlineRoomModalOpen() && onlineTimeEditModal?.classList.contains("hidden")) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeOnlineRoomModal();
+        return;
+      }
+      if (event.key === "Tab") {
+        const controls = [...onlineRoomModal.querySelectorAll("button:not(:disabled), input:not(:disabled), select:not(:disabled)")]
+          .filter(control => control.getClientRects().length && !control.closest("[hidden],.hidden"));
+        const edge = event.shiftKey ? controls[0] : controls.at(-1);
+        if (controls.length && (!onlineRoomModal.contains(document.activeElement) || edge === document.activeElement)) {
+          event.preventDefault();
+          (event.shiftKey ? controls.at(-1) : controls[0]).focus();
+        }
+        return;
+      }
+    }
+    if (threePlayerPreview && document.querySelector("dialog[open]")) return;
     if (event.key === "Escape") {
       if (twinKingsActive) {
         closeSettingsPopover();
@@ -11921,8 +11993,26 @@ document.addEventListener("DOMContentLoaded", function () {
   applySettingsButton.addEventListener("click", applySelectedGame);
   chessTypeSelect.addEventListener("change", changeChessType);
   variantSelect.addEventListener("change", changeChessType);
-  chess960SetupMode?.addEventListener("change", () => shuffleChess960(chess960SetupMode.value));
-  chess960Shuffle?.addEventListener("click", () => shuffleChess960(chess960SetupMode.value));
+  chess960SetupMode.addEventListener("change", () => updateChess960Position(chess960SetupMode.value));
+  chess960Shuffle.addEventListener("click", () => updateChess960Position(chess960SetupMode.value));
+  const applyChess960Id = () => updateChess960Position(chess960SetupMode.value, chess960Id.value);
+  chess960ApplyId.addEventListener("click", applyChess960Id);
+  chess960Id.addEventListener("keydown", event => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    applyChess960Id();
+  });
+  chess960Id.addEventListener("input", () => {
+    if (!chess960IdMessage) return;
+    chess960IdMessage = null;
+    renderChess960Setup();
+  });
+  chess960Phone.addEventListener("change", renderChess960Setup);
+  document.getElementById("onlineChess960SetupButton").addEventListener("click", () => {
+    closeOnlineRoomModal();
+    (chess960SetupMode.disabled ? document.getElementById("chess960Position") : chess960SetupMode).focus();
+  });
+  document.getElementById("chess960BackRoom").addEventListener("click", openOnlineRoomModal);
   twinModeSelect.addEventListener("change", changeChessType);
   twinColorSelect.addEventListener("change", changeChessType);
   modeSelect.addEventListener("change", function () {

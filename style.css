@@ -763,7 +763,29 @@ body:not(.dark-theme) .file-coordinates {
   color: var(--text-color);
   box-shadow: 0 24px 54px rgba(0, 0, 0, 0.28);
   text-align: left;
+  scrollbar-width: thin;
+  scrollbar-color: var(--status-border) var(--panel-bg);
 }
+
+.ichess-room-dialog {
+  box-sizing: border-box;
+  width: min(calc(100% - 32px), 440px);
+  max-height: min(calc(100dvh - 32px), 620px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--status-border) var(--panel-bg);
+  padding: 16px;
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  background: var(--panel-bg);
+  color: var(--text-color);
+  box-shadow: 0 24px 54px rgba(0, 0, 0, 0.28);
+  text-align: start;
+  font: inherit;
+}
+
+.ichess-room-dialog::backdrop { background: rgba(15, 23, 42, 0.52); }
 
 .online-room-modal__header,
 .online-time-edit-modal__header {
@@ -3800,7 +3822,43 @@ body.dark-theme button:disabled {
 
 #chess960SetupField:not([hidden]) {
   display: grid;
-  gap: 6px;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  background: var(--panel-bg);
+  color: var(--text-color);
+  text-align: start;
+}
+
+.chess960-setup-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+.chess960-setup-heading h2 { margin: 0; font-size: .95rem; }
+.chess960-setup-heading strong { font-size: .85rem; color: var(--muted-text); }
+.chess960-setup-actions:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(48px, 1fr) auto auto;
+  gap: 5px;
+}
+.chess960-setup-actions input {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  padding-inline: 6px;
+}
+.chess960-setup-actions button { padding-inline: 7px; }
+#chess960MobileSetupSlot:not([hidden]) { width: min(100%, var(--board-size)); }
+#chess960Id[aria-invalid="true"] { outline: 2px solid var(--selected-square); }
+#chess960BackRoom { justify-self: start; }
+#chess960SetupSlot[hidden], #chess960MobileSetupSlot[hidden] { display: none; }
+
+@media (max-width: 380px) {
+  #chess960SetupField:not([hidden]) { gap: 5px; padding: 6px 8px; }
 }
 
 #chess960SetupField label {

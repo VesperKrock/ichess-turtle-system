@@ -46,8 +46,8 @@ async function contexts() {
 const panel = page => page.locator(".three-player-online");
 const button = (page, id) => page.locator('[data-command="' + id + '"]');
 const cell = (page, id) => page.locator('[data-cell="' + id + '"]');
-const waitState = (page, phase) => page.locator('.three-player-online[data-phase="' + phase + '"]').waitFor();
-const waitSeat = (page, seat) => page.locator('.three-player-online[data-you="' + seat + '"]').waitFor();
+const waitState = (page, phase) => page.locator('.three-player-online[data-phase="' + phase + '"]').waitFor({ state:"attached" });
+const waitSeat = (page, seat) => page.locator('.three-player-online[data-you="' + seat + '"]').waitFor({ state:"attached" });
 const waitTurn = (page, seat) => page.locator('.three-player-seats [data-seat="' + seat + '"][aria-current=true]').waitFor();
 async function point(board, id) {
   return cell(board.page, id).evaluate((node, [x, y]) => {
@@ -56,8 +56,14 @@ async function point(board, id) {
   }, POLYGONS[id].center);
 }
 async function click(board, id) {
+  await board.page.locator(".three-player-viewport").scrollIntoViewIfNeeded();
   const coords = await point(board, id);
   await (board.touch ? board.page.touchscreen.tap(...coords) : board.page.mouse.click(...coords));
+}
+async function roomInfo(page) {
+  if (!await page.locator(".three-player-online-dialog").evaluate(dialog => dialog.open)) {
+    await page.click("#threePlayerRoom");
+  }
 }
 async function move(board, from, to) {
   await click(board, from);
@@ -179,9 +185,13 @@ try {
   await waitState(red.page, "finished");
   assert.match(await white.page.locator(".three-player-inspection p").textContent(), /Thua: Thục.*Hòa kỹ thuật: Ngô, Ngụy/);
   assert.equal((await store.read(code)).match.actions.length, 4);
-  for (const { page } of players) await button(page, "rematch").click();
+  for (const { page } of players) {
+    await roomInfo(page);
+    await button(page, "rematch").click();
+  }
   await waitState(white.page, "playing");
   assert.equal(await white.page.locator(".three-player-artwork image").count(), 48);
+  await roomInfo(white.page);
   await button(white.page, "past").click();
   await white.page.locator("#threePlayerLive").waitFor();
   await white.page.locator("#threePlayerLive").click();
@@ -215,6 +225,7 @@ try {
       assert.deepEqual(database.match.position.activeSeats, ["red", "black"]);
       assert.equal(await black.page.locator('[data-piece="white"].is-frozen').count(), 1);
       await black.page.screenshot({ path: join(output, "mobile-elimination.png"), fullPage: true });
+      await roomInfo(black.page);
       black.page.once("dialog", dialog => dialog.accept());
       await button(black.page, "forfeit").click();
       await waitState(red.page, "finished");

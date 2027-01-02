@@ -324,9 +324,11 @@ async function online() {
     await modal(black).waitFor();
     assert.equal(await shownSetup(black), 518);
     assert.ok(await black.locator("#chess960Shuffle").isDisabled());
+    await white.click("#onlineChess960SetupButton");
     await shuffleTo(white, mode, id);
     await black.waitForFunction(value => document.querySelector("#chess960Position").textContent === "#" + value, id);
     await picture(white, "online-lobby-" + mode);
+    await white.click("#chess960BackRoom");
     await white.click("#onlineReadyButton");
     await black.locator("#onlineWhiteValue").getByText(/sẵn sàng|ready/i).waitFor();
     await black.click("#onlineReadyButton");

@@ -82,7 +82,7 @@
   font-size: clamp(12px,1.4vw,20px);
 }
 
-#fp-online-dialog { width:min(552px,calc(100vw - 36px)); box-sizing:border-box; max-height:94dvh; overflow:auto; padding:20px; }
+#fp-online-dialog { width:min(500px,calc(100vw - 32px)); }
 #fp-online-dialog form,
 #fp-room {
   display: grid;

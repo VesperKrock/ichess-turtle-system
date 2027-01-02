@@ -10,6 +10,14 @@ const WORDS = {
   start: ["Bắt đầu", "Start"], leave: ["Rời sảnh", "Leave lobby"], forfeit: ["Bỏ cuộc", "Resign"],
   rematch: ["Tái đấu", "Rematch"], draw: ["Đề nghị hòa", "Offer draw"],
   invite: ["Sao chép lời mời", "Copy invite"], copied: ["Đã sao chép", "Invite copied"],
+  copyCode: ["Sao chép mã", "Copy code"], codeCopied: ["Đã sao chép mã", "Code copied"],
+  close: ["Đóng", "Close"], info: ["Thông tin bàn", "Table information"],
+  connecting: ["Đang kết nối…", "Connecting…"], sending: ["Đang gửi…", "Sending…"],
+  playing: ["Đang chơi", "In progress"], finished: ["Đã kết thúc", "Finished"],
+  missing: ["Không tìm thấy phòng. Kiểm tra lại mã.", "Room not found. Check the code."],
+  seatUnavailable: ["Ghế này đã có người. Hãy chọn ghế khác.", "This seat is taken. Choose another seat."],
+  closed: ["Chưa thể tạo phòng mới.", "New rooms are currently unavailable."],
+  botsDisabled: ["Chưa thể tạo phòng có Bot.", "Bot rooms are currently unavailable."],
   another: ["Phòng khác", "Another room"], past: ["Xem ván trước", "Review previous game"],
   mute: ["Âm thanh", "Sound"], quiet: ["Đang mất kết nối · chờ thử lại", "Disconnected · retrying"],
   invalid: ["Mã phòng gồm sáu chữ số.", "Enter a six-digit room code."],
@@ -18,15 +26,35 @@ const WORDS = {
   err: ["Máy chủ chưa nhận thao tác", "Server action declined"]
 };
 
-export function mountLobby(parent, { bi, config, code, change, busyChange, reviewPast, soundEnabled, setSound }) {
+const ERROR_MESSAGES = {
+  "room-not-found": "missing", "seat-unavailable": "seatUnavailable", "admission-closed": "closed",
+  "bots-disabled": "botsDisabled"
+};
+
+export function mountLobby(parent, { bi, config, code, change, busyChange, reviewPast, soundEnabled, setSound, rulesetField }) {
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.id = "threePlayerRoom";
+  trigger.setAttribute("aria-haspopup", "dialog");
+  const dialog = document.createElement("dialog");
+  dialog.className = "ichess-room-dialog three-player-online-dialog";
+  dialog.setAttribute("aria-labelledby", "threePlayerRoomTitle");
   const panel = document.createElement("section");
   panel.className = "three-player-online";
   panel.innerHTML = `
-    <form data-form="observe">
+    <header class="online-room-modal__header">
+      <h2 id="threePlayerRoomTitle" data-text="info"></h2>
+      <button class="online-room-modal__x" type="button" data-command="close">×</button>
+    </header>
+    <div class="three-player-online-tabs">
+      <button type="button" data-tab="create" data-text="host"></button>
+      <button type="button" data-tab="join" data-text="observe"></button>
+    </div>
+    <form data-form="observe" class="online-room-info">
       <label><span data-text="code"></span><input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label>
       <button data-text="observe"></button>
     </form>
-    <form data-form="host">
+    <form data-form="host" class="online-room-info">
       <label><span data-text="seat"></span><select name="seat"></select></label>
       <div class="three-player-clock-settings">
         <label><span data-text="minutes"></span><select name="minutes"></select></label>
@@ -35,17 +63,22 @@ export function mountLobby(parent, { bi, config, code, change, busyChange, revie
       <fieldset><legend data-text="bots"></legend><div data-bot-seats></div></fieldset>
       <button data-text="host"></button>
     </form>
-    <div data-room hidden>
-      <div class="three-player-online-room">
-        <strong data-room-code></strong>
-        <button type="button" data-command="invite" data-text="invite"></button>
+    <div data-room class="online-room-info" hidden>
+      <div class="online-room-code-section">
+        <span class="online-room-code-label" data-text="code"></span>
+        <div class="online-room-code-card">
+          <strong class="online-room-code-value" data-room-code></strong>
+          <button type="button" data-command="copy" class="online-room-code-copy" data-text="copyCode"></button>
+        </div>
       </div>
       <p data-you></p>
+      <p data-room-state></p>
       <form data-form="join" hidden>
         <label><span data-text="seat"></span><select name="seat"></select></label>
         <button data-text="fill"></button>
       </form>
       <div class="three-player-online-actions">
+        <button type="button" data-command="invite" data-text="invite"></button>
         <button type="button" data-command="ready"></button>
         <button type="button" data-command="start" data-text="start"></button>
         <button type="button" data-command="leave" data-text="leave"></button>
@@ -56,13 +89,15 @@ export function mountLobby(parent, { bi, config, code, change, busyChange, revie
         <button type="button" data-command="another" data-text="another"></button>
       </div>
     </div>
-    <label class="three-player-debug-control"><input type="checkbox" data-mute><span data-text="mute"></span></label>
+    <label class="three-player-room-sound"><input type="checkbox" data-mute><span data-text="mute"></span></label>
     <p data-online-message role="status"></p>`;
-  parent.prepend(panel);
+  dialog.append(panel);
+  parent.prepend(trigger, dialog);
   const query = selector => panel.querySelector(selector);
   const form = name => query('[data-form="' + name + '"]');
   const command = name => query('[data-command="' + name + '"]');
   const host = form("host");
+  host.prepend(rulesetField);
   const input = form("observe").elements.code;
   const join = form("join").elements.seat;
   const text = name => bi(...WORDS[name]);
@@ -71,6 +106,8 @@ export function mountLobby(parent, { bi, config, code, change, busyChange, revie
   let busy = false;
   let timeOffset = 0;
   let message = null;
+  let reading = Boolean(code);
+  let tab = code ? "join" : "create";
   let ruleset = "first-checkmate";
   const option = (value, label = value) => new Option(label, value);
   const botNodes = [];
@@ -104,6 +141,8 @@ export function mountLobby(parent, { bi, config, code, change, busyChange, revie
   host.elements.seat.addEventListener("change", syncBotSeat);
   syncBotSeat();
   const mute = query("[data-mute]");
+  const soundLabel = mute.closest("label");
+  trigger.after(soundLabel);
   const soundKey = "iChess.3pc.online.sound";
   try {
     const preference = localStorage.getItem(soundKey);
@@ -115,6 +154,15 @@ export function mountLobby(parent, { bi, config, code, change, busyChange, revie
     try { localStorage.setItem(soundKey, event.target.checked ? "on" : "off"); } catch {}
   });
   if (code) input.value = code;
+  const open = () => { if (!dialog.open) dialog.showModal(); };
+  trigger.addEventListener("click", open);
+  command("close").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => trigger.focus({ preventScroll: true }));
+  for (const button of panel.querySelectorAll("[data-tab]")) button.addEventListener("click", () => {
+    tab = button.dataset.tab;
+    paint();
+    (tab === "join" ? input : host.elements.seat).focus();
+  });
 
   function paintClock() {
     const match = current?.match;
@@ -131,7 +179,10 @@ export function mountLobby(parent, { bi, config, code, change, busyChange, revie
 
   function paint() {
     mute.checked = soundEnabled();
+    soundLabel.querySelector("[data-text]").textContent = text("mute");
     for (const node of panel.querySelectorAll("[data-text]")) node.textContent = text(node.dataset.text);
+    trigger.textContent = text("info");
+    command("close").setAttribute("aria-label", text("close"));
     const own = current?.you;
     const lobby = current?.phase === "lobby";
     const active = current?.phase === "playing" && current.match.position.activeSeats.includes(own);
@@ -144,6 +195,8 @@ export function mountLobby(parent, { bi, config, code, change, busyChange, revie
       panel.dataset.revision = current.revision;
       query("[data-room-code]").textContent = current.code;
       query("[data-you]").textContent = own ? text("you") + " · " + SEAT_LABELS[own] : text("observer");
+      query("[data-room-state]").textContent = text(finished ? "finished" :
+        current.phase === "playing" ? "playing" : current.phase === "paused" ? "paused" : "games");
       command("ready").textContent = text(current.seats[own]?.ready ? "unready" : "ready");
       const available = SEATS.filter(seat => !current.seats[seat]);
       const choice = join.value;
@@ -153,35 +206,49 @@ export function mountLobby(parent, { bi, config, code, change, busyChange, revie
       }
       form("join").hidden = !lobby || Boolean(own) || !available.length;
     }
-    host.hidden = form("observe").hidden = Boolean(current);
+    query(".three-player-online-tabs").hidden = Boolean(current);
+    host.hidden = Boolean(current) || tab !== "create";
+    form("observe").hidden = Boolean(current) || tab !== "join";
+    for (const button of panel.querySelectorAll("[data-tab]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.tab === tab));
+    }
     command("ready").hidden = command("leave").hidden = !lobby || !own;
     command("start").hidden = !lobby || !own || current.host !== own;
     command("forfeit").hidden = command("draw").hidden = !active;
     command("rematch").hidden = !finished || !own;
     command("past").hidden = !current?.past;
-    for (const button of panel.querySelectorAll("button")) button.disabled = busy;
+    for (const button of panel.querySelectorAll("button")) {
+      button.disabled = button.dataset.command !== "close" && (busy || reading);
+    }
     if (current) {
       command("start").disabled ||= !SEATS.every(seat => current.seats[seat]?.ready);
       command("rematch").disabled ||= current.match?.rematch.includes(own) ?? false;
       command("draw").disabled ||= current.match?.offers.includes(own) ?? false;
     }
-    query("[data-online-message]").textContent = !message ? "" : Object.hasOwn(WORDS, message) ? text(message) :
-      text("err") + " · " + message;
+    query("[data-online-message]").textContent = message?.startsWith("http") ? message :
+      message ? text(Object.hasOwn(WORDS, message) ? message : ERROR_MESSAGES[message] ?? "err") :
+      reading ? text("connecting") : busy ? text("sending") : "";
     paintClock();
   }
 
   const api = onlineClient({
     ...config, code,
     changed(next, update) {
+      const enteredGame = current?.phase !== "playing" && next.phase === "playing";
       current = next;
+      reading = false;
       timeOffset = next.serverNow - Date.now();
       if (update.fresh) change(next, update);
+      if (enteredGame && dialog.open) dialog.close();
       paint();
     },
     connection(state) {
       const didChange = busy !== state.busy;
       busy = state.busy;
-      if (state.error) message = state.error === "network" ? "quiet" : state.error;
+      if (state.error) {
+        reading = false;
+        message = state.error === "network" ? "quiet" : state.error;
+      }
       else if (state.connected && message === "quiet") message = null;
       if (didChange) busyChange(busy);
       paint();
@@ -199,6 +266,8 @@ export function mountLobby(parent, { bi, config, code, change, busyChange, revie
       return;
     }
     message = null;
+    reading = true;
+    paint();
     api.observe(input.value);
   });
   host.addEventListener("submit", event => {
@@ -221,11 +290,16 @@ export function mountLobby(parent, { bi, config, code, change, busyChange, revie
   command("leave").onclick = async () => {
     if (await intent("leave")) command("another").click();
   };
-  command("past").onclick = () => reviewPast(current.past);
+  command("past").onclick = () => {
+    reviewPast(current.past);
+    dialog.close();
+  };
   command("another").onclick = () => {
     if (!api.exit()) return;
     current = null;
     message = null;
+    reading = false;
+    tab = "join";
     change(null, { fresh: true, sound: false });
     paint();
   };
@@ -234,8 +308,16 @@ export function mountLobby(parent, { bi, config, code, change, busyChange, revie
     catch { message = location.href; }
     paint();
   };
+  command("copy").onclick = async () => {
+    try { await navigator.clipboard.writeText(current.code); message = "codeCopied"; }
+    catch { message = "err"; }
+    paint();
+  };
   setInterval(paintClock, 250);
   paint();
-  queueMicrotask(api.tick);
+  queueMicrotask(() => {
+    open();
+    api.tick();
+  });
   return { paint, intent, setRuleset: value => { ruleset = value; } };
 }

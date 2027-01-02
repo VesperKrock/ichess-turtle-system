@@ -54,6 +54,7 @@ function parseCode(raw) {
 export function mountOnline(root,config,{language,accept,disconnect,announce,visible,refresh}) {
   const dialog = node("dialog");
   dialog.id="fp-online-dialog";
+  dialog.className="ichess-room-dialog";
   dialog.setAttribute("aria-labelledby","fp-online-title");
   dialog.innerHTML=markup;
   root.querySelector(".four-shell").append(dialog);
