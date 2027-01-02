@@ -513,9 +513,9 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
       node.setAttribute("aria-pressed", String(id === selected));
       node.setAttribute("aria-label", [id, piece && bi(...PIECES[piece.type]) + " " + SEAT_LABELS[piece.seat],
         checked && bi("đang bị chiếu", "in check"), target && bi("ô đích", "destination")].filter(Boolean).join(", "));
-      if (id === selected || id === position.lastMove?.from || id === position.lastMove?.to) {
+      if (id === position.lastMove?.from || id === position.lastMove?.to) {
         const points = POLYGONS[id].points.map(([px, py]) => [x + (px - x) * .87, y + (py - y) * .87]);
-        svgNode("polygon", { points: pointsAttribute(points), class: "three-player-outline " + (id === selected ? "is-selected" : "is-last") }, highlights);
+        svgNode("polygon", { points: pointsAttribute(points), class: "three-player-outline is-last" }, highlights);
       }
       if (checked) svgNode("circle", { cx: x, cy: y, r: 24 }, checkLayer);
       if (piece) {

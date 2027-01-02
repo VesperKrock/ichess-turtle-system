@@ -62,20 +62,25 @@ body.three-player-preview > main {
   pointer-events: none;
 }
 
-.three-player-cell[data-color="light"] { fill: var(--board-light); }
-.three-player-cell[data-color="dark"] { fill: var(--board-dark); }
+/* Keep browser focus on SVG buttons and paint its indicator on the polygon. */
+.three-player-cell:focus { outline: none; }
+.three-player-cell[data-color="light"] { --cell-color: var(--board-light); }
+.three-player-cell[data-color="dark"] { --cell-color: var(--board-dark); }
+.three-player-cell { fill: var(--cell-color); }
+.three-player-cell.is-selected {
+  fill: color-mix(in srgb, var(--selected-square) 54%, var(--cell-color));
+}
 .three-player-outline {
   fill: none;
   stroke-width: 5px;
   stroke-linejoin: round;
 }
-.three-player-outline.is-selected { stroke: var(--selected-square); }
 .three-player-outline.is-last { stroke: var(--last-move); }
 .three-player-cell:focus-visible {
-  stroke: var(--selected-square);
+  stroke: color-mix(in srgb, var(--selected-square) 54%, var(--text-color));
   stroke-width: 3px;
   stroke-linejoin: round;
-  outline: none;
+  stroke-dasharray: 5 3;
 }
 .three-player-cell.can-select,
 .three-player-cell.is-target { cursor: pointer; }
