@@ -141,45 +141,6 @@ h1 {
   margin: 0 0 8px;
 }
 
-.app-status-row { display: contents; }
-
-.app-variant-badge {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-end: 0;
-  padding: 3px 8px;
-  border: 1px solid var(--status-border);
-  border-radius: 7px;
-  background: var(--status-bg);
-  color: var(--status-text);
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.25;
-  text-align: center;
-}
-
-@media (max-width: 600px) {
-  .app-status-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(74px, 26%);
-    align-items: center;
-    gap: 5px;
-    margin-bottom: 10px;
-  }
-  .app-status-row #status {
-    min-width: min(160px, 100%);
-    max-width: 100%;
-    margin-bottom: 0;
-  }
-  .app-status-row .app-variant-badge {
-    position: static;
-    justify-self: end;
-    padding-block: 1px;
-    line-height: 1.15;
-  }
-  body.embed-mode .app-status-row { margin-bottom: 4px; }
-}
-
 #status {
   width: fit-content;
   min-width: 160px;

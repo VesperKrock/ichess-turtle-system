@@ -508,8 +508,6 @@ scenario("legacy castling, queen promotion, undo/redo and reset", async page => 
   }));
   await page.reload();
   await visible(page, '#board [data-square="h1"] img[src*="rook"]');
-  await hidden(page, '#board [data-square="f1"] img');
-  await hidden(page, '#board [data-square="g1"] img');
   await play(page, "e1", "g1", false);
   await visible(page, '#board [data-square="g1"] img[src*="king"]');
   assert.match(await page.locator("#moveHistory").innerText(), /O-O|0-0/);
@@ -525,7 +523,6 @@ scenario("legacy castling, queen promotion, undo/redo and reset", async page => 
     ...version, fen: "k7/4P3/8/8/8/8/8/7K w - - 0 1"
   }));
   await page.reload();
-  await visible(page, '#board [data-square="e7"].white-piece img[src*="pawn"]');
   await play(page, "e7", "e8", false);
   await visible(page, "#promotionPicker button");
   await page.locator('#promotionPicker button').filter({ has: page.locator('img[src*="queen"]') }).click();

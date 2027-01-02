@@ -23,7 +23,7 @@ try {
     await page.goto(origin);
     await page.locator("#board .square").first().waitFor();
     assert.equal(await page.locator("#appTitle").textContent(), "Cờ Vua Truyền Cảm Hứng");
-    assert.equal(await page.locator("#appVariantBadge").textContent(), "Cờ Tiêu Chuẩn");
+    assert.equal(await page.locator("#appVariantBadge").count(), 0);
     await page.screenshot({ path: join(output, "standard-" + width + ".png") });
     const standard = await page.locator("#board").boundingBox();
     await page.goto(origin + "/?3pc=1");

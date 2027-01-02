@@ -8,7 +8,7 @@ import { ONLINE_ROTATION_KEY, onlineConfig } from "./online/client.mjs?v=4pc-r3"
 const BUDGET = 350;
 const ONLINE_ACTIVE = "ichessVariants.four-player.onlineActive.v1";
 const labels = {
-  title:["Cờ Vua Truyền Cảm Hứng","Inspirational Chess"], variant:["Cờ Vua 4 Người","Four-Player Chess"],
+  title:["Cờ Vua Truyền Cảm Hứng","Inspiring Chess"], variant:["Cờ vua 4 người","Four-Player Chess"],
   review:["Phân tích ván","Analyze game"], focus:["Chế độ tập trung","Focus mode"], exitFocus:["Thoát chế độ tập trung","Exit focus mode"],
   record:["Biên bản trận đấu","Scoresheet"], history:["Lịch sử ván","Game history"], historySub:["Xem các ván đã lưu","View saved games"],
   settings:["Cài đặt","Settings"], chessType:["Loại cờ","Chess type"], variantType:["Biến thể","Variant"],
@@ -67,7 +67,7 @@ const markup = '<div class="four-shell"><div class="app">' +
   '<div class="actions"><button data-action="rotate" data-label="rotate"></button><button data-action="light" data-label="light"></button>' +
   '<button data-action="undo" data-label="undo"></button><button data-action="redo" data-label="redo"></button></div>' +
   '<button data-action="language" data-label="language"></button><button data-action="resume" data-label="resume" hidden></button></section></aside></div>' +
-  '<footer data-label="credit"></footer></div><section class="mobile-gate"><strong>iChess</strong><span class="gate-variant" data-label="variant"></span><h1 data-label="title"></h1><p data-label="mobile"></p>' +
+  '<footer data-label="credit"></footer></div><section class="mobile-gate"><strong>iChess</strong><h1 data-label="variant"></h1><p data-label="mobile"></p>' +
   '<button data-action="switch" data-label="switch"></button></section>' +
   '<dialog id="fp-setup" aria-labelledby="fp-setup-title"><form id="fp-setup-form"><div class="panel-title"><h2 id="fp-setup-title" data-label="setup"></h2>' +
   '<button type="button" data-action="cancelSetup" data-label="close"></button></div><div class="setup-fields">' +

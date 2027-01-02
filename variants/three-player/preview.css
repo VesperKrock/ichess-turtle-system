@@ -1,3 +1,42 @@
+.three-player-status-row { display: contents; }
+
+.three-player-variant-badge {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  padding: 3px 8px;
+  border: 1px solid var(--status-border);
+  border-radius: 7px;
+  background: var(--status-bg);
+  color: var(--status-text);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+}
+
+@media (max-width: 600px) {
+  .three-player-status-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(74px, 26%);
+    align-items: center;
+    gap: 5px;
+    margin-bottom: 10px;
+  }
+  .three-player-status-row #status {
+    min-width: min(160px, 100%);
+    max-width: 100%;
+    margin-bottom: 0;
+  }
+  .three-player-status-row .three-player-variant-badge {
+    position: static;
+    justify-self: end;
+    padding-block: 1px;
+    line-height: 1.15;
+  }
+  body.embed-mode .three-player-status-row { margin-bottom: 4px; }
+}
+
 body.three-player-preview > main {
   width: min(calc(100% - 20px), 1080px);
   margin-block: 12px;

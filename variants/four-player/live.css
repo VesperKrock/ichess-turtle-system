@@ -48,16 +48,7 @@
 .four-shell .settings .actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
 .four-shell .settings .actions button { white-space:normal; }
 .four-shell .settings .active-control { border-color:var(--primary); }
-.four-shell .match-heading,
-.four-shell .gate-variant {
-  justify-self: end;
-  white-space: normal;
-  width: fit-content;
-  padding: 3px 8px;
-  border: 1px solid currentColor;
-  border-radius: 7px;
-}
-.four-shell .gate-variant { float: right; }
+.four-shell .match-heading { white-space:normal; }
 .four-shell .turn { max-width:98%; border-color:var(--seat-accent,var(--edge)); font-size:13px; }
 .four-shell .fp-turn-bar { display:flex; gap:4px; align-items:center; justify-content:center; max-width:100%; }
 #fp-stop-watch { font-size:11px; white-space:nowrap; }
