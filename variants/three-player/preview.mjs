@@ -8,6 +8,8 @@ import { REVIEW_SCENES } from "./review-scenes.mjs";
 import { PLAYTESTS } from "./playtest-positions.mjs";
 import { LEVELS } from "./bot.mjs";
 import { createBotController } from "./bot-controller.mjs";
+import { mountLobby } from "./online/lobby.mjs";
+import { onlineReplay } from "./online/client.mjs";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const PIECES = { k: ["Vua", "King"], q: ["Hậu", "Queen"], r: ["Xe", "Rook"],
@@ -37,6 +39,8 @@ const HUMAN = ["Người", "Human"];
 const ALL_HUMAN = { white: "human", red: "human", black: "human" };
 const DEFAULT_PLAYERS = { white: "human", red: "bot", black: "bot" };
 const RESULT_LABELS = {
+  timeout: ["Hết giờ", "Time expired"], forfeit: ["Bỏ cuộc", "Resignation"],
+  agreement: ["Đồng thuận", "Agreement"],
   checkmate: ["Chiếu hết", "Checkmate"], "capturable-king": ["Vua có thể bị bắt", "Capturable king"],
   "last-survivor": ["Sinh tồn đến cuối cùng", "Last survivor"], stalemate: ["Hết nước hợp lệ", "Stalemate"],
   "insufficient-material": ["Không đủ quân còn hoạt động", "Insufficient active material"],
@@ -66,7 +70,9 @@ function pointsAttribute(points) {
 }
 
 export async function openPreview({ boardArea, sidePanel, status, boardTheme, language, showLegalMoves,
-  setLanguage, setBoardTheme, assetPath, exitUrl, playLocal, switchUrl, fixtureName }) {
+  setLanguage, setBoardTheme, assetPath, exitUrl, playLocal, switchUrl, fixtureName,
+  online, onlineConfig, onlineUrl, roomCode, playOnlineSound, soundEnabled, setOnlineSound }) {
+  const playing = playLocal || online;
   const stylesheet = document.createElement("link");
   stylesheet.rel = "stylesheet";
   stylesheet.href = new URL("./preview.css", import.meta.url);
@@ -157,6 +163,10 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   panel.querySelector(".three-player-exit").href = exitUrl;
   const switchLink = panel.querySelector(".three-player-switch");
   switchLink.href = switchUrl;
+  const onlineLink = document.createElement("a");
+  onlineLink.hidden = !onlineConfig || online;
+  if (onlineConfig) onlineLink.href = onlineUrl;
+  panel.querySelector(".three-player-exit").before(onlineLink);
   const themeSelect = panel.querySelector("#threePlayerTheme");
   for (const id of Object.keys(THEMES)) themeSelect.add(new Option("", id));
   themeSelect.value = boardTheme;
@@ -164,9 +174,9 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   for (const id of Object.keys(REVIEW_SCENES)) sceneSelect.add(new Option("", id));
   const ruleset = panel.querySelector("#threePlayerRuleset");
   for (const id of Object.keys(RULESETS)) ruleset.add(new Option("", id));
-  sceneSelect.closest("label").hidden = playLocal;
-  ruleset.closest("label").hidden = !playLocal;
-  panel.querySelector(".three-player-game-controls").hidden = !playLocal;
+  sceneSelect.closest("label").hidden = playing;
+  ruleset.closest("label").hidden = !playing;
+  panel.querySelector(".three-player-game-controls").hidden = !playing;
   const setup = panel.querySelector(".three-player-setup");
   setup.hidden = !playLocal;
   const roster = panel.querySelector(".three-player-roster");
@@ -278,7 +288,12 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   let storageError = false;
   let legacySave = false;
   let routes = [];
-  let players;
+  let players = ALL_HUMAN;
+  let onlineRoom = null;
+  let onlineLobby = null;
+  let onlineBusy = false;
+  let archive = null;
+  let replayId = null;
   let level = "medium";
   let botPaused = false;
   let botThinking = false;
@@ -308,6 +323,43 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     for (const seat of SEATS) controllerInputs[seat].value = players[seat];
   }
 
+  function loadOnlineReplay(match) {
+    if (!match) {
+      session = newSession((onlineRoom?.rulesetId ?? ruleset.value) || "first-checkmate");
+      replayId = null;
+      return;
+    }
+    let review = match.id === replayId ? session?.review : null;
+    const frames = onlineReplay(match);
+    replayId = match.id;
+    session = {
+      state: match.position,
+      get cursor() { return frames.length - 1; },
+      get review() { return review; },
+      get view() { return review === null ? match.position : frames[review]; },
+      frame: index => frames[index],
+      drawReason: () => match.drawReason,
+      seek(index) {
+        if (index !== null && (index < 0 || index >= frames.length)) return false;
+        review = index;
+        return true;
+      }
+    };
+  }
+
+  function receiveOnline(room, { sound }) {
+    const alreadyReviewing = session?.review != null;
+    onlineRoom = room;
+    players = room ? Object.fromEntries(SEATS.map(seat => [seat, room.seats[seat]?.kind])) : ALL_HUMAN;
+    ruleset.disabled = Boolean(room);
+    if (room) ruleset.value = room.rulesetId;
+    selected = null;
+    if (!archive) loadOnlineReplay(room?.match);
+    const move = room?.match?.position.lastMove;
+    if (sound && move && !alreadyReviewing) playOnlineSound(move.captured ? "capture" : "move");
+    render();
+  }
+
   function canThink(state) {
     return playLocal && session.state === state && session.review === null && !state.result &&
       !botPaused && players[state.turn] === "bot" && ruleset.value === state.rulesetId;
@@ -335,7 +387,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   }
 
   function translate() {
-    if (!playLocal) status.textContent = bi("Xem trước R0.1 · Bàn A", "R0.1 preview · Board A");
+    if (!playing) status.textContent = bi("Xem trước R0.1 · Bàn A", "R0.1 preview · Board A");
     svg.setAttribute("aria-label", bi("Bàn lục giác 96 ô", "96-cell hexagonal board"));
     viewport.setAttribute("aria-label", bi("Kéo để di chuyển bàn khi phóng to", "Drag to pan when zoomed in"));
     seats.setAttribute("aria-label", bi("Thứ tự lượt", "Turn order"));
@@ -352,7 +404,9 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     const legacy = panel.querySelector("#threePlayerLegacy");
     legacy.hidden = !legacySave;
     legacy.textContent = bi("Bản lưu R1 được giữ riêng theo phiên bản luật cũ.", "The R1 save is preserved under its original rules version.");
-    switchLink.textContent = playLocal ? bi("Xem sơ đồ nước đi", "Explore move diagrams") : bi("Chơi ván 3 người", "Play a three-player game");
+    onlineLink.textContent = bi("Chơi Online 3PC", "Play 3PC online");
+    onlineLobby?.paint();
+    switchLink.textContent = online ? bi("Chơi cùng máy", "Play locally") : playLocal ? bi("Xem sơ đồ nước đi", "Explore move diagrams") : bi("Chơi ván 3 người", "Play a three-player game");
     for (const option of themeSelect.options) option.textContent = bi(...THEMES[option.value]);
     for (const option of sceneSelect.options) option.textContent = bi(REVIEW_SCENES[option.value].label, SCENE_EN[option.value]);
     for (const option of ruleset.options) option.textContent = bi(RULESETS[option.value].label, RULESET_EN[option.value]);
@@ -365,10 +419,10 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
       info.textContent = `${bi(...PIECES[selectedPiece.type])} ${SEAT_LABELS[selectedPiece.seat]} · ${selected}`;
       if (showTargets.checked) info.textContent += ` · ${targets.length} ${bi("ô đích", "destinations")}`;
     } else if (position.lastMove) {
-      const label = playLocal ? bi("Nước vừa đi", "Last move") : bi("Nước vừa thử", "Last move");
+      const label = playing ? bi("Nước vừa đi", "Last move") : bi("Nước vừa thử", "Last move");
       info.textContent = `${label} ${position.lastMove.from} → ${position.lastMove.to}`;
-    } else if (!playLocal || !position.result) {
-      info.textContent = playLocal ? bi("Chạm hoặc kéo quân của phe đến lượt.", "Tap or drag a piece of the side to move.")
+    } else if (!playing || !position.result) {
+      info.textContent = playing ? bi("Chạm hoặc kéo quân của phe đến lượt.", "Tap or drag a piece of the side to move.")
         : bi("Chạm hoặc kéo quân để thử nước đi.", "Tap or drag a piece to try a move.");
     } else {
       info.textContent = "";
@@ -392,7 +446,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   }
 
   function outcome(result) {
-    const label = bi(...RESULT_LABELS[result.reason]);
+    const label = bi(...RESULT_LABELS[result.trigger ?? result.reason]);
     if (result.kind === "draw") return bi("Hòa · ", "Draw · ") + label;
     if (result.kind === "pending") return label;
     return bi(`${SEAT_LABELS[result.winner]} thắng · `, `${SEAT_LABELS[result.winner]} wins · `) + label;
@@ -415,12 +469,17 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
       const label = item.querySelector("small");
       if (out) {
         label.textContent = bi("Đã bị loại", "Eliminated");
+      } else if (online && onlineRoom?.phase === "lobby") {
+        const entry = onlineRoom.seats[seat];
+        label.textContent = entry?.kind === "bot" ? "Bot" : entry?.ready ? bi("Sẵn sàng", "Ready") :
+          entry ? bi("Đang chờ", "Waiting") : bi("Ghế trống", "Open seat");
       } else if (players[seat] === "bot") {
-        label.textContent = botThinking && position.turn === seat ? bi("Đang tính", "Thinking") : "Bot";
+        const thinking = botThinking || onlineRoom?.phase === "playing";
+        label.textContent = thinking && position.turn === seat ? bi("Đang tính", "Thinking") : "Bot";
       } else {
         label.textContent = bi(...BOARD_LABELS[seat]);
       }
-      if (!result && position.turn === seat) item.setAttribute("aria-current", "true");
+      if (!result && position.turn === seat && (!online || onlineRoom?.phase === "playing")) item.setAttribute("aria-current", "true");
       else item.removeAttribute("aria-current");
     }
   }
@@ -436,9 +495,14 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     const result = position.result;
     if (viewing) status.textContent = `${bi("Xem lại", "Review")} · ${session.review}/${session.cursor}`;
     else if (result) status.textContent = outcome(result);
+    else if (online && onlineRoom?.phase !== "playing") status.textContent = onlineRoom?.phase === "paused" ?
+      bi("Ván tạm dừng", "Match paused") : bi("Sảnh Online 3PC", "3PC online lobby");
     else status.textContent = `${bi("Lượt", "Turn")} · ${SEAT_LABELS[position.turn]}`;
     const drawReason = session.drawReason();
     renderSeats();
+    if (result?.drawnSeats) info.textContent += bi(
+      ` Thua: ${SEAT_LABELS[result.loser]}. Hòa kỹ thuật: ${result.drawnSeats.map(seat => SEAT_LABELS[seat]).join(", ")}.`,
+      ` Loss: ${SEAT_LABELS[result.loser]}. Technical draw: ${result.drawnSeats.map(seat => SEAT_LABELS[seat]).join(", ")}.`);
     if (result?.third) info.textContent += bi(` Thua: ${SEAT_LABELS[result.loser]}. Hạng giữa: ${SEAT_LABELS[result.third]}.`,
       ` Loser: ${SEAT_LABELS[result.loser]}. Third seat: ${SEAT_LABELS[result.third]}.`);
     if (ruleset.value !== session.state.rulesetId) info.textContent += bi(" Bấm Bắt đầu ván mới để áp dụng chế độ thắng.",
@@ -446,11 +510,13 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     if (storageError) info.textContent += bi(" Không lưu được ván trên trình duyệt.", " The browser could not save this game.");
     undo.disabled = viewing || session.cursor === 0;
     redo.disabled = viewing || session.cursor === session.length;
-    claim.hidden = viewing || !drawReason || players[position.turn] === "bot";
+    claim.hidden = viewing || !drawReason || players[position.turn] === "bot" ||
+      Boolean(online && (onlineRoom?.phase !== "playing" || onlineRoom.you !== position.turn));
+    claim.disabled = onlineBusy;
     resumeBot.hidden = viewing || !botPaused || Boolean(result) || players[position.turn] !== "bot" ||
       ruleset.value !== position.rulesetId;
     if (drawReason) claim.title = bi(...RESULT_LABELS[drawReason]);
-    replay.hidden = viewing;
+    replay.hidden = viewing || Boolean(online && !onlineRoom?.match);
     replay.disabled = !session.cursor;
     prev.hidden = next.hidden = live.hidden = !viewing;
     prev.disabled = session.review === 0;
@@ -472,27 +538,31 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
       const previous = session.frame(index - 1);
       const move = frame.lastMove;
       const claimed = frame.ply === previous.ply;
-      historyRow(index, claimed ? outcome(frame.result) : `${frame.ply}. ${SEAT_LABELS[move.seat]} · ${moveLabel(frame)}`);
+      if (!claimed || frame.result) {
+        historyRow(index, claimed ? outcome(frame.result) : `${frame.ply}. ${SEAT_LABELS[move.seat]} · ${moveLabel(frame)}`);
+      }
       for (const defeat of frame.eliminations.slice(previous.eliminations.length)) {
         const who = SEAT_LABELS[defeat.seat];
         const credit = SEAT_LABELS[defeat.creditedTo];
         const label = bi(`${who} bị loại, ghi công ${credit}`, `${who} eliminated, credit to ${credit}`);
-        historyRow(index, label + " · " + bi(...RESULT_LABELS[defeat.reason]), true);
+        historyRow(index, (credit ? label : bi(`${who} bị loại`, `${who} eliminated`)) +
+          " · " + bi(...RESULT_LABELS[defeat.reason]), true);
       }
     }
   }
 
   function selectable(id) {
     const piece = position.pieces[id];
-    return piece && (!playLocal || !position.result && session.review === null &&
-      piece.seat === position.turn && players[position.turn] === "human");
+    return piece && (!playing || !position.result && session.review === null &&
+      piece.seat === position.turn && players[position.turn] === "human" &&
+      (!online || !onlineBusy && onlineRoom?.phase === "playing" && onlineRoom.you === position.turn));
   }
 
   function render() {
-    if (playLocal) position = session.view;
-    routes = selected && selectable(selected) && playLocal ? legalMoves(position, selected) : [];
+    if (playing) position = session.view;
+    routes = selected && selectable(selected) && playing ? legalMoves(position, selected) : [];
     targets = selected && selectable(selected) ?
-      (playLocal ? [...new Set(routes.map(move => move.to))] : previewMoves(position, selected)) : [];
+      (playing ? [...new Set(routes.map(move => move.to))] : previewMoves(position, selected)) : [];
     artwork.replaceChildren();
     highlights.replaceChildren();
     checkLayer.replaceChildren();
@@ -522,11 +592,11 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
         const group = drawPiece(artwork, piece, x, y, 44);
         group.classList.toggle("is-frozen", !position.activeSeats.includes(piece.seat));
       }
-      const capture = playLocal ? routes.some(move => move.to === id && move.capturedAt) : piece;
+      const capture = playing ? routes.some(move => move.to === id && move.capturedAt) : piece;
       if (target) svgNode("circle", { cx: x, cy: y, r: capture ? 24 : 8, class: capture ? "is-capture" : "" }, marks);
     }
     inspect(checking);
-    if (playLocal) renderGame();
+    if (playing) renderGame();
   }
 
   function loadScene() {
@@ -544,7 +614,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   function activate(id) {
     if (id) focusId = id;
     if (targets.includes(id)) {
-      if (playLocal) {
+      if (playing) {
         const matches = routes.filter(move => move.to === id);
         if (matches.length > 1) choosePromotion(matches);
         else commitMove(matches[0]);
@@ -559,6 +629,10 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   }
 
   function commitMove(move) {
+    if (online) {
+      if (move && selectable(move.from)) onlineLobby.intent("move", { from: move.from, to: move.to, promotion: move.promotion });
+      return false;
+    }
     if (!session.play(move)) return false;
     selected = null;
     botPaused = false;
@@ -743,6 +817,39 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
       render();
       scheduleBot();
     });
+  } else if (online) {
+    reset.hidden = undo.hidden = redo.hidden = true;
+    loadOnlineReplay(null);
+    onlineLobby = mountLobby(panel, {
+      bi, config: onlineConfig, code: /^\d{6}$/.test(roomCode ?? "") ? roomCode : null,
+      change: receiveOnline, soundEnabled, setSound: setOnlineSound,
+      busyChange(value) { onlineBusy = value; },
+      reviewPast(match) {
+        archive = match;
+        loadOnlineReplay(match);
+        session.seek(session.cursor);
+        selected = null;
+        render();
+      }
+    });
+    ruleset.addEventListener("change", () => onlineLobby.setRuleset(ruleset.value));
+    claim.addEventListener("click", () => onlineLobby.intent("claim"));
+    function seek(index) {
+      selected = null;
+      if (index === null && archive) {
+        archive = null;
+        loadOnlineReplay(onlineRoom?.match);
+      }
+      session.seek(index);
+      render();
+    }
+    replay.addEventListener("click", () => seek(0));
+    prev.addEventListener("click", () => seek(session.review - 1));
+    next.addEventListener("click", () => seek(session.review + 1));
+    live.addEventListener("click", () => seek(null));
+    history.addEventListener("click", event => {
+      if (event.target.dataset.frame) seek(Number(event.target.dataset.frame));
+    });
   } else {
     reset.addEventListener("click", loadScene);
   }
@@ -777,7 +884,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   new ResizeObserver(() => pan(offset)).observe(viewport);
 
   translate();
-  if (playLocal) render();
+  if (playing) render();
   else loadScene();
   boardArea.prepend(stage);
   sidePanel.prepend(panel);

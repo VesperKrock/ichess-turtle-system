@@ -12359,15 +12359,37 @@ document.addEventListener("DOMContentLoaded", function () {
     exitUrl.searchParams.delete("3pc");
     exitUrl.searchParams.delete("play");
     exitUrl.searchParams.delete("fixture");
-    const playLocal = fourParams.get("play") === "1";
+    const onlineConfig = window.IChessThreePlayerOnline?.endpoint ? window.IChessThreePlayerOnline : null;
+    const online = onlineConfig && fourParams.get("online") === "1";
+    const onlineRealtime = online && onlineConfig.realtimeUrl && onlineConfig.key && window.supabase?.createClient ?
+      window.supabase.createClient(onlineConfig.realtimeUrl, onlineConfig.key, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+      }) : null;
+    exitUrl.searchParams.delete("online");
+    exitUrl.searchParams.delete("room");
+    const playLocal = !online && fourParams.get("play") === "1";
     const switchUrl = new URL(location.href);
+    switchUrl.searchParams.delete("online");
+    switchUrl.searchParams.delete("room");
     if (playLocal) switchUrl.searchParams.delete("play");
     else switchUrl.searchParams.set("play", "1");
+    const onlineUrl = new URL(location.href);
+    onlineUrl.searchParams.set("online", "1");
+    onlineUrl.searchParams.delete("play");
+    onlineUrl.searchParams.delete("fixture");
     import("./variants/three-player/preview.mjs").then(({ openPreview }) => openPreview({
       boardArea, sidePanel, status, boardTheme, language,
       showLegalMoves: readThreePlayerMovePreference(),
       setLanguage, setBoardTheme: applyBoardTheme, assetPath: getIChessPieceAssetPath, exitUrl,
-      playLocal, switchUrl, fixtureName: fourParams.get("fixture")
+      playLocal, switchUrl, fixtureName: fourParams.get("fixture"),
+      online, onlineConfig: onlineConfig && { ...onlineConfig, realtime: onlineRealtime },
+      onlineUrl, roomCode: fourParams.get("room"),
+      playOnlineSound: playMoveSound, soundEnabled: () => soundEnabled,
+      setOnlineSound(enabled) {
+        soundEnabled = enabled;
+        if (!enabled) Object.values(gameSoundPlayers).forEach(player => player.pause());
+        updateIconControls();
+      }
     })).catch(error => {
       console.error("3PC preview failed to load", error);
       status.textContent = "Chưa mở được bản xem trước Cờ vua 3 người.";

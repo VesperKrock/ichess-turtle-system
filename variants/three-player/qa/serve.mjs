@@ -17,11 +17,12 @@ const rootFiles = new Set([
 const assetDirectories = /^(assets|bots|replay|variants\/(extra-check|twin-kings|four-player|three-player))\//;
 const cdnScript = /<script src="https:\/\/cdn\.jsdelivr\.net\/npm\/@supabase\/supabase-js@2" defer><\/script>/g;
 
-export async function servePreview(port = 0) {
+export async function servePreview(port = 0, { online = null } = {}) {
   const server = createServer(async (request, response) => {
     try {
-      if (!["GET", "HEAD"].includes(request.method)) return response.writeHead(405).end();
       const url = new URL(request.url, "http://127.0.0.1");
+      if (url.pathname === "/api/three-player" && online) return await online(request, response, server.address().port);
+      if (!["GET", "HEAD"].includes(request.method)) return response.writeHead(405).end();
       const route = url.pathname.slice(1);
       const asset = !route || route.endsWith("/") ? route + "index.html" : route;
       if (asset === "favicon.ico") return response.writeHead(204).end();
@@ -32,6 +33,7 @@ export async function servePreview(port = 0) {
       let body;
       if (asset === "supabase-config.js" || asset === "supabase-config.public.js") {
         body = 'window.IChessOnlineBackendMode = "mock";';
+        if (online) body += 'window.IChessThreePlayerOnline = { endpoint: "/api/three-player", bots: true };';
       } else {
         body = await readFile(path.join(root, asset));
         if (type.startsWith("text/html")) body = body.toString("utf8").replace(cdnScript, "");
