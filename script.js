@@ -97,8 +97,11 @@ document.addEventListener("DOMContentLoaded", function () {
   let fourPlayerUi;
   if (fourPlayerQa) variantSelect.add(new Option("Cờ vua 4 người", "four-player"));
   const threePlayerLocal = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
-  const threePlayerPreview = threePlayerLocal && fourParams.get("3pc") === "1";
-  if (threePlayerLocal) variantSelect.add(new Option("Cờ vua 3 người (R0)", "three-player"));
+  const threePlayerConfig = window.IChessThreePlayerOnline;
+  const threePlayerReleased = threePlayerConfig?.released === true;
+  const threePlayerAvailable = threePlayerLocal || threePlayerReleased;
+  const threePlayerPreview = threePlayerAvailable && fourParams.get("3pc") === "1";
+  if (threePlayerAvailable) variantSelect.add(new Option("Cờ Vua 3 Người", "three-player"));
   let twinKingsUi;
   let twinOnlineUi;
   let parseOnlineLocator;
@@ -8332,7 +8335,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function choosingThreePlayer() {
-    return threePlayerLocal && chessTypeSelect.value === "variants" && variantSelect.value === "three-player";
+    return threePlayerAvailable && chessTypeSelect.value === "variants" && variantSelect.value === "three-player";
   }
 
   function readThreePlayerMovePreference() {
@@ -8666,6 +8669,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const extraDraft = choosingExtraGame();
     const fourDraft = choosingFourPlayer();
     const threeDraft = choosingThreePlayer();
+    const threeMode = threeDraft && threePlayerReleased;
     const text = {
       load: vi ? "Chưa tải được Song Vương. Hãy thử lại." : "Twin Kings could not load. Try again.",
       restore: vi ? "Chưa khôi phục được ván Song Vương. Bản lưu vẫn còn." : "The Twin Kings game could not be restored. Your save is still available.",
@@ -8683,16 +8687,17 @@ document.addEventListener("DOMContentLoaded", function () {
     });
     updateSelectOptionText(variantSelect, { "twin-kings": vi ? "Song Vương" : "Twin Kings",
       "four-player": vi ? "Cờ vua 4 người" : "Four-Player Chess",
-      "three-player": vi ? "Cờ vua 3 người (R0)" : "Three-Player Chess (R0)",
+      "three-player": vi ? "Cờ Vua 3 Người" : "Three-Player Chess",
       ...Object.fromEntries(Object.entries(extraRules.names).map(([id, names]) => [id, names[language]])) });
+    if (threeMode && threePlayerConfig?.endpoint) ensureOption(twinModeSelect, "online");
     updateSelectOptionText(twinModeSelect, {
-      local: vi ? "2 người cùng máy" : "Local Multiplayer",
+      local: threeMode ? (vi ? "3 người cùng máy" : "Three players locally") : vi ? "2 người cùng máy" : "Local Multiplayer",
       bot: extraDraft === "chess960" ? "Bot" : extraDraft ? t("extraBot") : vi ? "Người chơi vs Bot" : "Player vs Bot",
-      online: vi ? "2 người chơi Online" : "Online Multiplayer"
+      online: threeMode ? (vi ? "3 người Online" : "Three players online") : vi ? "2 người chơi Online" : "Online Multiplayer"
     });
     updateSelectOptionText(twinColorSelect, { w: t("white"), b: t("black"), random: t("randomPlayer") });
     const onlineOption = twinModeSelect.querySelector('option[value="online"]');
-    if (onlineOption) onlineOption.hidden = Boolean(extraDraft && !extraOnlineConfig?.enabled);
+    if (onlineOption) onlineOption.hidden = threeMode ? !threePlayerConfig?.endpoint : Boolean(extraDraft && !extraOnlineConfig?.enabled);
     if (extraDraft && !extraOnlineConfig?.enabled && twinModeSelect.value === "online") twinModeSelect.value = "local";
     document.getElementById("variantField").hidden = !draft && !fourDraft && !threeDraft && !extraDraft;
     chessTypeSelect.disabled = variantRestoring;
@@ -8700,7 +8705,7 @@ document.addEventListener("DOMContentLoaded", function () {
     twinModeSelect.disabled = variantRestoring;
     twinColorSelect.disabled = variantRestoring;
     document.getElementById("standardModeField").hidden = Boolean(draft || fourDraft || threeDraft || extraDraft);
-    document.getElementById("twinKingsModeField").hidden = !draft && !extraDraft;
+    document.getElementById("twinKingsModeField").hidden = !draft && !extraDraft && !threeMode;
     document.getElementById("twinKingsColorField").hidden = (!draft && !extraDraft) || twinModeSelect.value !== "bot";
     resetButton.textContent = twinKingsActive && !vi ? "Play again" : t("reset");
     const message = variantMessage || ((draft || fourDraft || threeDraft) && isInOnlineRoom() ? "online" : null);
@@ -8945,7 +8950,13 @@ document.addEventListener("DOMContentLoaded", function () {
       if (!twinKingsActive && !fourPlayerUi) saveMainGameSession();
       const url = new URL(location.href);
       url.searchParams.set("3pc", "1");
-      url.searchParams.set("play", "1");
+      const mode = threePlayerReleased ? twinModeSelect.value : "local";
+      if (mode === "online" && threePlayerConfig?.endpoint) {
+        url.searchParams.set("online", "1");
+      } else {
+        url.searchParams.set("play", "1");
+        if (threePlayerReleased && mode === "local") url.searchParams.set("seats", "human");
+      }
       location.assign(url);
       return;
     }
@@ -12359,7 +12370,7 @@ document.addEventListener("DOMContentLoaded", function () {
     exitUrl.searchParams.delete("3pc");
     exitUrl.searchParams.delete("play");
     exitUrl.searchParams.delete("fixture");
-    const onlineConfig = window.IChessThreePlayerOnline?.endpoint ? window.IChessThreePlayerOnline : null;
+    const onlineConfig = threePlayerConfig?.endpoint ? threePlayerConfig : null;
     const online = onlineConfig && fourParams.get("online") === "1";
     const onlineRealtime = online && onlineConfig.realtimeUrl && onlineConfig.key && window.supabase?.createClient ?
       window.supabase.createClient(onlineConfig.realtimeUrl, onlineConfig.key, {
@@ -12367,7 +12378,8 @@ document.addEventListener("DOMContentLoaded", function () {
       }) : null;
     exitUrl.searchParams.delete("online");
     exitUrl.searchParams.delete("room");
-    const playLocal = !online && fourParams.get("play") === "1";
+    exitUrl.searchParams.delete("seats");
+    const playLocal = !online && (threePlayerReleased || fourParams.get("play") === "1");
     const switchUrl = new URL(location.href);
     switchUrl.searchParams.delete("online");
     switchUrl.searchParams.delete("room");
@@ -12381,7 +12393,8 @@ document.addEventListener("DOMContentLoaded", function () {
       boardArea, sidePanel, status, boardTheme, language,
       showLegalMoves: readThreePlayerMovePreference(),
       setLanguage, setBoardTheme: applyBoardTheme, assetPath: getIChessPieceAssetPath, exitUrl,
-      playLocal, switchUrl, fixtureName: fourParams.get("fixture"),
+      playLocal, switchUrl, fixtureName: threePlayerReleased ? null : fourParams.get("fixture"),
+      released: threePlayerReleased, humanSeats: fourParams.get("seats") === "human",
       online, onlineConfig: onlineConfig && { ...onlineConfig, realtime: onlineRealtime },
       onlineUrl, roomCode: fourParams.get("room"),
       playOnlineSound: playMoveSound, soundEnabled: () => soundEnabled,

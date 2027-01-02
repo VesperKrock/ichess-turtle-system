@@ -17,7 +17,8 @@ const rootFiles = new Set([
 const assetDirectories = /^(assets|bots|replay|variants\/(extra-check|twin-kings|four-player|three-player))\//;
 const cdnScript = /<script src="https:\/\/cdn\.jsdelivr\.net\/npm\/@supabase\/supabase-js@2" defer><\/script>/g;
 
-export async function servePreview(port = 0, { online = null } = {}) {
+export async function servePreview(port = 0, { online = null, managed = null } = {}) {
+  const upstream = managed ? " " + new URL(managed.endpoint).origin : "";
   const server = createServer(async (request, response) => {
     try {
       const url = new URL(request.url, "http://127.0.0.1");
@@ -34,13 +35,14 @@ export async function servePreview(port = 0, { online = null } = {}) {
       if (asset === "supabase-config.js" || asset === "supabase-config.public.js") {
         body = 'window.IChessOnlineBackendMode = "mock";';
         if (online) body += 'window.IChessThreePlayerOnline = { endpoint: "/api/three-player", bots: true };';
+        if (managed) body += "window.IChessThreePlayerOnline = " + JSON.stringify(managed) + ";";
       } else {
         body = await readFile(path.join(root, asset));
         if (type.startsWith("text/html")) body = body.toString("utf8").replace(cdnScript, "");
       }
       response.writeHead(200, {
         "Content-Type": type, "Cache-Control": "no-store",
-        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self'; connect-src 'self'; worker-src 'self'"
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self'; connect-src 'self'" + upstream + "; worker-src 'self'"
       });
       response.end(request.method === "HEAD" ? undefined : body);
     } catch {

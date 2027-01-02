@@ -20,6 +20,12 @@
     url: window.IChessSupabaseConfig.url + "/functions/v1/extra-8x8-online",
     publishableKey: window.IChessSupabaseConfig.anonKey
   };
+  window.IChessThreePlayerOnline = {
+    released: true,
+    endpoint: window.IChessSupabaseConfig.url + "/functions/v1/three-player-online",
+    key: window.IChessSupabaseConfig.anonKey,
+    bots: false
+  };
   window.IChessTwinOnlineConfig = {
     enabled: true,
     url: window.IChessSupabaseConfig.url + "/functions/v1/tk-online",

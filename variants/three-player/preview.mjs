@@ -72,7 +72,7 @@ function pointsAttribute(points) {
 
 export async function openPreview({ boardArea, sidePanel, status, boardTheme, language, showLegalMoves,
   setLanguage, setBoardTheme, assetPath, exitUrl, playLocal, switchUrl, fixtureName,
-  online, onlineConfig, onlineUrl, roomCode, playOnlineSound, soundEnabled, setOnlineSound }) {
+  online, onlineConfig, onlineUrl, roomCode, playOnlineSound, soundEnabled, setOnlineSound, released, humanSeats }) {
   const playing = playLocal || online;
   const stylesheet = document.createElement("link");
   stylesheet.rel = "stylesheet";
@@ -168,6 +168,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   panel.querySelector(".three-player-exit").href = exitUrl;
   const switchLink = panel.querySelector(".three-player-switch");
   switchLink.href = switchUrl;
+  switchLink.hidden = Boolean(released && !online);
   const onlineLink = document.createElement("a");
   onlineLink.hidden = !onlineConfig || online;
   if (onlineConfig) onlineLink.href = onlineUrl;
@@ -210,6 +211,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   const promotionDialog = stage.querySelector(".three-player-promotion");
   const zoom = panel.querySelector("#threePlayerZoom");
   const debug = panel.querySelector("#threePlayerDebug");
+  if (released) debug.closest("label").remove();
   const showTargets = panel.querySelector("#threePlayerTargets");
   const annotate = panel.querySelector("#threePlayerAnnotate");
   const clearNotes = panel.querySelector("#threePlayerClearNotes");
@@ -346,7 +348,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
       if (session) settings = JSON.parse(data)?.settings;
       legacySave = JSON.parse(localStorage.getItem(LEGACY_LOCAL_KEY))?.ruleVersion === "green-3pc-local-v1";
     } catch {}
-    const defaultPlayers = session || fixture ? ALL_HUMAN : DEFAULT_PLAYERS;
+    const defaultPlayers = session || fixture || humanSeats ? ALL_HUMAN : DEFAULT_PLAYERS;
     players = settings?.players;
     if (!SEATS.every(seat => ["human", "bot"].includes(players?.[seat])) ||
         !SEATS.some(seat => players[seat] === "human")) players = { ...defaultPlayers };
@@ -437,8 +439,11 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
     for (const select of Object.values(controllerInputs)) select.options[0].textContent = bi(...HUMAN);
     for (const option of levelSelect.options) option.textContent = bi(...LEVEL_LABELS[option.value]);
     const fixtureLabel = panel.querySelector("#threePlayerFixture");
-    fixtureLabel.hidden = !fixture;
-    if (fixture) fixtureLabel.textContent = bi(...fixture.labels) + " · " + bi(...fixture.hint);
+    if (released) fixtureLabel?.remove();
+    else {
+      fixtureLabel.hidden = !fixture;
+      if (fixture) fixtureLabel.textContent = bi(...fixture.labels) + " · " + bi(...fixture.hint);
+    }
     if (playLocal) updateSetupSummary();
     const legacy = panel.querySelector("#threePlayerLegacy");
     legacy.hidden = !legacySave;

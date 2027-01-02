@@ -3,8 +3,12 @@ import { supabaseStore } from "./postgres-store.mjs";
 
 const url = Deno.env.get("SUPABASE_URL");
 const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-const origins = new Set((Deno.env.get("THREE_PLAYER_ALLOWED_ORIGINS") ?? "").split(",").map(value => value.trim()).filter(Boolean));
-const browserKey = Deno.env.get("THREE_PLAYER_BROWSER_KEY");
+const production = url === "https://wbdegnlpcetjugkqaszn.supabase.co";
+const defaultOrigins = production ? "https://vesperkrock.github.io,http://127.0.0.1:8795" : "";
+const origins = new Set((Deno.env.get("THREE_PLAYER_ALLOWED_ORIGINS") ?? defaultOrigins)
+  .split(",").map(value => value.trim()).filter(Boolean));
+const publishableKeys = JSON.parse(Deno.env.get("SUPABASE_PUBLISHABLE_KEYS") ?? "{}");
+const browserKey = Deno.env.get("THREE_PLAYER_BROWSER_KEY") ?? publishableKeys.default;
 const tickSecret = Deno.env.get("THREE_PLAYER_WAKE_SECRET");
 if (!url || !key || !origins.size || !browserKey || tickSecret && tickSecret.length < 32) {
   throw new Error("Missing 3PC Edge configuration");
