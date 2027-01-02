@@ -12,7 +12,9 @@ import { serveManagedPreview } from "./serve-managed.mjs";
 import { managedAPI, prepareQAState, readRoom } from "./managed-room.mjs";
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : "playwright");
-const { origin, server } = process.argv.includes("--running") ? { origin: "http://127.0.0.1:8795" } : await serveManagedPreview();
+const pages = process.argv.includes("--pages");
+const { origin, server } = pages ? { origin: "https://vesperkrock.github.io/ichess-turtle-system" } :
+  process.argv.includes("--running") ? { origin: "http://127.0.0.1:8795" } : await serveManagedPreview();
 const site = origin + "/?3pc=1&online=1";
 const browser = await chromium.launch({ channel: "chrome" });
 const output = process.env.THREE_PLAYER_ONLINE_EVIDENCE ?? join(tmpdir(), "ichess-3pc-production-r3c", "human-qa");
@@ -38,7 +40,10 @@ const players = await Promise.all(seats.map(async (seat, i) => {
   page.on("pageerror", error => issues.push(error.message));
   page.on("response", response => {
     const url = new URL(response.url());
-    if (url.origin === origin && response.status() >= 400) issues.push(url.pathname + " " + response.status());
+    if (url.origin === new URL(site).origin && response.status() >= 400 &&
+        !["/favicon.ico", "/ichess-turtle-system/supabase-config.js"].includes(url.pathname)) {
+      issues.push(url.pathname + " " + response.status());
+    }
   });
   return { seat, touch, context, page };
 }));

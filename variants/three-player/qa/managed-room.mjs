@@ -23,7 +23,7 @@ export async function readRoom(key, code, credential) {
 
 // QA setup only. Fence the write to this run's authenticated creator, match and revision.
 // All gameplay, adjudication, and timeout writes are sent through the public APIs or Cron.
-export function prepareQAState(output, view, creatorToken, { position, timeoutMs } = {}) {
+export function prepareQAState(output, view, creatorToken, { position, timeoutMs, expireWaitingSeats = false } = {}) {
   assert.match(view.code, /^\d{6}$/);
   assert.match(creatorToken ?? "", /^[0-9a-f]{64}$/);
   assert.equal(view.you, "white");
@@ -36,7 +36,10 @@ export function prepareQAState(output, view, creatorToken, { position, timeoutMs
   if (opening) assert.equal(opening.result, null);
   const creator = createHash("sha256").update(creatorToken).digest("hex");
   const turn = opening?.turn ?? view.match.position.turn;
-  const left = { ...view.match.clock.left, ...(timeoutMs ? { [turn]: timeoutMs } : {}) };
+  assert.ok(!expireWaitingSeats || (timeoutMs && turn === "white" && view.rulesetId === "last-survivor" &&
+    ["red", "black"].every(seat => view.seats[seat]?.kind === "bot")));
+  const left = { ...view.match.clock.left, ...(expireWaitingSeats ? { red: 0, black: 0 } : {}),
+    ...(timeoutMs ? { [turn]: timeoutMs } : {}) };
   assert.ok(Object.hasOwn(left, turn));
   assert.ok(Object.values(left).every(value => Number.isSafeInteger(value) && value >= 0));
   const patch = opening ? { opening, position: opening, keys: [positionKey(opening)], count: 1 } : {};
