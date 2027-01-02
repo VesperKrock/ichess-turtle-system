@@ -31,7 +31,8 @@ const COPY = {
   replay: ["Xem lại", "Review"], prev: ["Lùi một nước", "Previous move"],
   next: ["Tiến một nước", "Next move"], live: ["Về ván hiện tại", "Back to game"],
   promotion: ["Phong cấp", "Promotion"], cancel: ["Hủy", "Cancel"],
-  level: ["Mức Bot", "Bot level"], resumeBot: ["Tiếp tục Bot", "Resume bots"]
+  level: ["Mức Bot", "Bot level"], resumeBot: ["Tiếp tục Bot", "Resume bots"],
+  annotations: ["Chú thích bàn", "Board annotations"], clearNotes: ["Xóa chú thích", "Clear annotations"]
 };
 const RULESET_EN = { "first-checkmate": "First checkmate wins", "last-survivor": "Last survivor wins" };
 const LEVEL_LABELS = { easy: ["Dễ", "Easy"], medium: ["Vừa", "Medium"], hard: ["Khó", "Hard"] };
@@ -115,6 +116,10 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
       <button id="threePlayerLanguage" type="button"></button>
     </div>
     <label class="three-player-debug-control"><input id="threePlayerDebug" type="checkbox"><span data-copy="debug"></span></label>
+    <div class="three-player-note-controls" hidden>
+      <label class="three-player-debug-control"><input id="threePlayerAnnotate" type="checkbox"><span data-copy="annotations"></span></label>
+      <button id="threePlayerClearNotes" type="button" data-copy="clearNotes"></button>
+    </div>
     <div class="three-player-inspection">
       <p role="status" aria-live="polite"></p>
       <div class="three-player-targets"></div>
@@ -206,6 +211,8 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   const zoom = panel.querySelector("#threePlayerZoom");
   const debug = panel.querySelector("#threePlayerDebug");
   const showTargets = panel.querySelector("#threePlayerTargets");
+  const annotate = panel.querySelector("#threePlayerAnnotate");
+  const clearNotes = panel.querySelector("#threePlayerClearNotes");
   const languageButton = panel.querySelector("#threePlayerLanguage");
   try { showLegalMoves = JSON.parse(localStorage.getItem(TARGET_KEY)) ?? showLegalMoves; } catch {}
   showTargets.checked = showLegalMoves;
@@ -227,6 +234,37 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   const checkLayer = svgNode("g", { class: "three-player-checks", "aria-hidden": "true" }, svg);
   const artwork = svgNode("g", { class: "three-player-artwork", "aria-hidden": "true" }, svg);
   const marks = svgNode("g", { class: "three-player-marks", "aria-hidden": "true" }, svg);
+  const noteLayer = online ? svgNode("g", { class: "three-player-notes", "aria-hidden": "true" }, svg) : null;
+  const notes = new Map();
+  if (noteLayer) {
+    const marker = svgNode("marker", { id: "three-player-note-head", viewBox: "0 0 10 10",
+      markerWidth: 4, markerHeight: 4, refX: 9, refY: 5, orient: "auto" }, defs);
+    svgNode("path", { d: "M0 0 L10 5 L0 10Z" }, marker);
+    annotate.closest(".three-player-note-controls").hidden = false;
+  }
+
+  function clearBoardNotes() {
+    notes.clear();
+    noteLayer?.replaceChildren();
+  }
+
+  function toggleBoardNote(from, to) {
+    const key = from + "/" + to;
+    if (notes.has(key)) {
+      notes.get(key).remove();
+      notes.delete(key);
+      return;
+    }
+    const [x, y] = POLYGONS[from].center;
+    if (from === to) {
+      notes.set(key, svgNode("circle", { cx: x, cy: y, r: 22 }, noteLayer));
+    } else {
+      const [x2, y2] = POLYGONS[to].center;
+      notes.set(key, svgNode("line", { x1: x, y1: y, x2, y2,
+        "marker-end": "url(#three-player-note-head)" }, noteLayer));
+    }
+  }
+  clearNotes.addEventListener("click", clearBoardNotes);
   const coordinates = svgNode("g", { class: "three-player-coordinates", "aria-hidden": "true" }, svg);
   const debugLayer = svgNode("g", { class: "three-player-debug", "aria-hidden": "true" }, svg);
   const dragLayer = svgNode("g", { class: "three-player-drag", "aria-hidden": "true" }, svg);
@@ -349,6 +387,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
 
   function receiveOnline(room, { sound }) {
     const alreadyReviewing = session?.review != null;
+    if (room?.code !== onlineRoom?.code || room?.match?.id !== onlineRoom?.match?.id) clearBoardNotes();
     onlineRoom = room;
     players = room ? Object.fromEntries(SEATS.map(seat => [seat, room.seats[seat]?.kind])) : ALL_HUMAN;
     ruleset.disabled = Boolean(room);
@@ -673,15 +712,18 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   }
 
   svg.addEventListener("pointerdown", event => {
-    if (!event.isPrimary || event.button !== 0) return;
+    if (!event.isPrimary) return;
     const from = pointerCell(event);
-    gesture = { id: event.pointerId, from, x: event.clientX, y: event.clientY,
+    const marking = noteLayer && from && (event.button === 2 || event.button === 0 && annotate.checked);
+    if (!marking && event.button !== 0) return;
+    if (noteLayer && annotate.checked && !marking) return;
+    gesture = { id: event.pointerId, from, marking, x: event.clientX, y: event.clientY,
       offset, moved: false };
     svg.setPointerCapture(event.pointerId);
   });
 
   svg.addEventListener("pointermove", event => {
-    if (gesture?.id !== event.pointerId) return;
+    if (gesture?.id !== event.pointerId || gesture.marking) return;
     const dx = event.clientX - gesture.x;
     const dy = event.clientY - gesture.y;
     if (!gesture.moved && Math.hypot(dx, dy) < 6) return;
@@ -712,13 +754,22 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
   svg.addEventListener("pointerup", event => {
     if (gesture?.id !== event.pointerId) return;
     const to = pointerCell(event);
-    if (!gesture.moved || (selectable(gesture.from) && targets.includes(to))) activate(to);
+    if (gesture.marking) {
+      if (to) toggleBoardNote(gesture.from, to);
+    } else if (!gesture.moved || (selectable(gesture.from) && targets.includes(to))) activate(to);
     cancelPointer();
+  });
+  if (noteLayer) svg.addEventListener("contextmenu", event => {
+    if (pointerCell(event)) event.preventDefault();
   });
   svg.addEventListener("pointercancel", cancelPointer);
   svg.addEventListener("lostpointercapture", cancelPointer);
+  function activateFocusedCell(id) {
+    if (noteLayer && annotate.checked) toggleBoardNote(id, id);
+    else activate(id);
+  }
   cellLayer.addEventListener("click", event => {
-    if (event.detail === 0 && event.target.dataset.cell) activate(event.target.dataset.cell);
+    if (event.detail === 0 && event.target.dataset.cell) activateFocusedCell(event.target.dataset.cell);
   });
   cellLayer.addEventListener("keydown", event => {
     const id = event.target.dataset.cell;
@@ -733,7 +784,7 @@ export async function openPreview({ boardArea, sidePanel, status, boardTheme, la
         nodes.get(next).focus();
       }
     } else if (event.key === " " || event.key === "Enter") {
-      activate(id);
+      activateFocusedCell(id);
     } else if (event.key === "Escape") {
       selected = null;
       render();

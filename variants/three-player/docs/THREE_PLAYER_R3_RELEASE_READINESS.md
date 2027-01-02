@@ -6,7 +6,7 @@
 
 - **R2.1 PASS**. Sáu theme, 216 lượt chọn theo ma trận hai viewport × sáu theme × ba phe × sáu loại quân, focus bàn phím, drag và touch. Giữ evaluator R2 sau phép thử cùng seed và ngân sách.
 - **R3A PASS local**. 17 test backend trong tổng số 217/217 Node regression, gồm 4PC server Bot. Deno kiểm bundle Edge.
-- **R3B PASS local**. 37/37 browser regression cũ. Sáu nhóm QA Online 3PC với SQL thật. Atomic R3 và Duck R5 qua bộ test chuyên biệt. Git xác nhận asset âm thanh và source 4PC không thay đổi.
+- **R3B PASS local**. 37/37 ca browser regression. Ca nhập thành Standard chờ thế FEN hiển thị xong trước khi đi, vì ô Xe h1 cũng có quân ở bàn khai cuộc. Sáu nhóm QA Online 3PC với SQL thật. Atomic R3 và Duck R5 qua bộ test chuyên biệt. Git xác nhận asset âm thanh và source 4PC không thay đổi.
 - **Bộ catalog mở rộng ngoài phạm vi**. `supabase-v2-local.test.mjs` tham chiếu `variants/tools/v2-catalog-readonly.sql`, file đã thiếu ở baseline `5b9d422`. Ca đó chưa đạt trong lượt chạy mở rộng.
 - **Preview**. [3PC Online local](http://127.0.0.1:8794/?3pc=1&online=1) · [3PC cùng máy và Bot local](http://127.0.0.1:8793/?3pc=1&play=1).
 - **Manifest**. SHA-256 nguồn băm theo Git blob, giữ định dạng byte chuẩn trong repo. SHA-256 bundle băm theo byte của gói Edge đã stage. Asset Audio đối chiếu nguyên vẹn với baseline `6a0da5e`.

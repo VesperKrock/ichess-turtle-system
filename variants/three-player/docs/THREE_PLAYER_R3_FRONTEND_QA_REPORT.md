@@ -4,6 +4,7 @@
 
 - Tạo phòng mã `000042`, hai context tham gia theo link, Ready và bắt đầu. Người chưa đến lượt không chọn được quân.
 - Kéo quân ở desktop, chạm ở mobile, kiểm lượt ba phe, mất ACK và retry cùng action ID. Thấy một nước chính thức và một âm thanh ở ghế quan sát nước mới.
+- Chú thích SVG cục bộ theo ID ô. Nhấp phải để khoanh ô, kéo phải để vẽ mũi tên. Trên mobile, bật Chú thích bàn rồi chạm hoặc kéo. Kiểm lớp này không chặn nước đi và không hiện sang ghế khác.
 - F5 giữ ghế, bàn và đồng hồ. Mất mạng không xử bỏ cuộc. Mute giữ qua F5. History và Replay mở trong app shell.
 - First Checkmate timeout ghi người thua và hai phe hòa kỹ thuật. Ba người có thể bỏ phiếu tái đấu gần đồng thời, tạo ván mới và xem lại ván trước.
 - Các ván fixture riêng kiểm nhập thành, phong cấp, en passant và loại phe qua giao diện. Chơi từ hai phe sống, xác nhận bỏ cuộc và thấy kết quả cuối.

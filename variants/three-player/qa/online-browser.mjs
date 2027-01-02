@@ -110,6 +110,22 @@ try {
   assert.ok(board.fit && board.bottom <= 844 && board.overflow === "clip");
   await click(red, "W-e2");
   assert.equal(await cell(red.page, "W-e2").getAttribute("aria-pressed"), "false");
+  await white.page.mouse.click(...await point(white, "W-e4"), { button: "right" });
+  assert.equal(await white.page.locator(".three-player-notes circle").count(), 1);
+  await white.page.mouse.move(...await point(white, "W-e2"));
+  await white.page.mouse.down({ button: "right" });
+  await white.page.mouse.move(...await point(white, "W-e4"), { steps: 5 });
+  await white.page.mouse.up({ button: "right" });
+  assert.equal(await white.page.locator(".three-player-notes line").count(), 1);
+  assert.equal(await red.page.locator(".three-player-notes circle,.three-player-notes line").count(), 0);
+  await black.page.locator("#threePlayerAnnotate").check();
+  await black.page.locator(".three-player-viewport").scrollIntoViewIfNeeded();
+  await click(black, "W-e4");
+  assert.equal(await black.page.locator(".three-player-notes circle").count(), 1);
+  await black.page.locator("#threePlayerClearNotes").click();
+  await black.page.locator("#threePlayerAnnotate").uncheck();
+  await black.page.locator(".three-player-viewport").scrollIntoViewIfNeeded();
+  assert.equal(await black.page.locator(".three-player-notes circle").count(), 0);
   const retryIds = [];
   let dropped = false;
   await white.page.route("**/api/three-player", async route => {
