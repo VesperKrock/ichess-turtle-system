@@ -207,6 +207,22 @@ function adjudicate(position, verifiedMove) {
   return current;
 }
 
+// Server-only administrative transition. Local chess moves keep their existing rules.
+export function adjudicateOnlineForfeit(position, seat, reason) {
+  if (position.result || !position.activeSeats.includes(seat) || !["timeout", "forfeit"].includes(reason)) return null;
+  const survivors = position.activeSeats.filter(other => other !== seat);
+  if (position.rulesetId === "last-survivor") {
+    const next = resolveDefeat(position, seat, null, [], reason);
+    // The position and removal come from the server's verified sequence.
+    return next.result ? { ...next, result: { ...next.result, trigger: reason } } : adjudicate(next, true);
+  }
+  const defeat = { seat, creditedTo: null, checkingSeats: [], ply: position.ply, reason };
+  const scoreBySeat = Object.fromEntries(SEATS.map(other => [other, other === seat ? 0 : survivors.length === 1 ? 1 : .5]));
+  const result = survivors.length === 1 ? { kind: "win", reason, loser: seat, winner: survivors[0], scoreBySeat } :
+    { kind: "draw", reason, loser: seat, drawnSeats: survivors, scoreBySeat };
+  return { ...position, result, eliminations: [...position.eliminations, defeat] };
+}
+
 export function settlePosition(position) {
   return adjudicate(position, false);
 }
